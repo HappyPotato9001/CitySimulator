@@ -42,7 +42,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
   3. Implement the Studio-only synthetic size estimator/generator and record real small/medium/large bytes. If large saves approach the cap, propose compaction savings and migration impact before coding it; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
   4. Complete the separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests. The result ledger is [TEST_PLAN.md](TEST_PLAN.md); every item is currently **Not run**.
   5. Verify mobile/tablet/real-phone safe areas and touch, then collect MicroProfiler/instance/memory results before choosing player caps or supported devices.
-  6. Run formatter, linter, and analyzer after approved project-local tool installation; versions and hash-checked commands are in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
+  6. Run formatter, linter, and analyzer using the verified repo-local tools; current formatter check exposed a parse error now fixed, with full formatting/lint/analyzer runs pending. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
   7. Select and clear an original public title and listing art; see [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
 - The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented. Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
 
@@ -71,3 +71,5 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 - The proposed slot storage and legacy-copy protocol is in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md). Slot selection and legacy migration are not implemented; occupied-slot replacement needs an owner decision before any implementation that could overwrite a city.
 - Large-city measurement and compaction gates are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md). No synthetic-size measurements exist yet; compaction is not implemented.
 - Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). No tools have been installed.
+
+

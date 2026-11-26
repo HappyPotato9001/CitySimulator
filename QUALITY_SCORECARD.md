@@ -5,7 +5,7 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Area | Score | Evidence and limits |
 |---|---:|---|
 | Code quality | 2/5 | Services and shared modules exist with typed public APIs and a hardened bootstrap; a formatter/linter/analyzer were unavailable, so Luau diagnostics and broad cleanup remain outstanding. |
-| Tooling | 2/5 | Rojo 7.7.0 builds the place. StyLua, Selene, and Luau analysis are not installed; no Wally manifest/dependency exists. |
+| Tooling | 2/5 | Rojo 7.7.0 builds the place. StyLua check found a Luau parse error in SimulationService; fixed and Rojo build passed. Formatting remains incomplete, then lint and static analysis are pending. No Wally manifest/dependency exists. |
 | UI consistency | 2/5 | A shared Theme and reusable Components exist; visual states, touch targets, safe areas, text scaling, and common device sizes were not verified in Studio. |
 | World visuals | 2/5 | Procedural roads/buildings/vehicles and visual-quality options exist; instance counts, lighting review, low-end performance, and LOD behavior are unmeasured. |
 | Accessibility | 1/5 | Reduced-motion and visual-quality options exist, but safe-area behavior, 44×44 touch targets, color-independent overlays, and screen-reader behavior are unverified. |
@@ -44,4 +44,6 @@ Studio verification is tracked in `TEST_PLAN.md`; every row currently starts as 
 3. Run invalid remote payload cases (NaN/infinity, invalid kinds, oversized/deep tables, out-of-map cells, guest forbidden calls) and confirm no mutation or unhandled server error.
 4. Verify new and legacy city/district/transit names are filtered, and that a filtering failure uses safe text or rejects the new name.
 5. Test representative phone, tablet, and desktop sizes; then profile small/medium/large cities with MicroProfiler and record instance count, server tick time, client FPS, and memory.
+
+
 

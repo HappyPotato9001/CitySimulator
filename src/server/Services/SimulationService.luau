@@ -709,6 +709,14 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			)
 		end
 		local dist = DistrictService.getDistrictAt(x, z)
+		local districtMessage = ""
+		if dist then
+			districtMessage = string.format(
+				"\nDistrict: %s · Theme: %s",
+				dist.name,
+				tostring(dist.policies.ArchTheme or "Traditional")
+			)
+		end
 		return {
 			kind = "building",
 			x = x,
@@ -733,15 +741,7 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 				if PublicServiceService.isCovered("Healthcare", x, z) then "Y" else "N",
 				if PublicServiceService.isCovered("Education", x, z) then "Y" else "N",
 				if PublicServiceService.isCovered("Waste", x, z) then "Y" else "N",
-				if dist then
-					string.format(
-						"\nDistrict: %s · Theme: %s",
-						dist.name,
-						tostring(dist.policies.ArchTheme or "Traditional")
-					)
-				else
-					""
-				end
+				districtMessage
 			),
 			utilities = bld.utilities,
 			districtId = if dist then dist.id else nil,
