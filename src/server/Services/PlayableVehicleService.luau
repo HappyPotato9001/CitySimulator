@@ -386,7 +386,7 @@ function PlayableVehicleService.spawnFleet()
 	local run = GameplayModeConfig.RUNWAY_ORIGIN
 	vehicles[planeId] = buildPlane(planeId, cellWorld(run.x + 2, run.z, 1))
 
-	print(string.format("[PlayableVehicleService] Fleet ready cars+heli+plane"))
+	print("[PlayableVehicleService] Fleet ready cars+heli+plane")
 end
 
 function PlayableVehicleService.countPersonalCars(userId: number): number

@@ -161,8 +161,8 @@ local setTrafficOverlay: (boolean) -> ()
 local clearCityView: () -> ()
 local setCityView: (string?) -> ()
 
-local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2): Frame
-	return Components.panel(parent, name, size, pos, false)
+local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2, elevated: boolean?): Frame
+	return Components.panel(parent, name, size, pos, elevated or false)
 end
 
 local function label(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2?): TextLabel

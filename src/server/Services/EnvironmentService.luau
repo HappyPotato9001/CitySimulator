@@ -126,9 +126,7 @@ function EnvironmentService.getActiveEffects(): { string }
 	if def.roadSpeedMult < 0.99 then
 		table.insert(effects, string.format("Road speeds ×%.2f", def.roadSpeedMult))
 	end
-	if (def.tourismMult or 1) < 0.98 then
-		table.insert(effects, string.format("Tourism ×%.2f", def.tourismMult))
-	elseif (def.tourismMult or 1) > 1.02 then
+	if math.abs((def.tourismMult or 1) - 1) > 0.02 then
 		table.insert(effects, string.format("Tourism ×%.2f", def.tourismMult))
 	end
 	if (def.happinessDelta or 0) ~= 0 then
