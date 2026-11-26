@@ -372,6 +372,21 @@ local function safeRemoteArgs(...: any): boolean
 	return true
 end
 
+local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
+	RequestState = true,
+	RequestSaveStatus = true,
+	RequestMilestones = true,
+	QuerySelection = true,
+	QueryCitizen = true,
+	RequestNearestVehicle = true,
+	RequestGarageInfo = true,
+	GetConstructionHistory = true,
+	RequestEventCenter = true,
+	ExitVehicle = true,
+	ExitInterior = true,
+	SetGameplayMode = true,
+}
+
 local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
 	remote.OnServerInvoke = function(player: Player, ...)
 		if not rateOk(player, name) then
@@ -379,6 +394,11 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 		end
 		if not safeRemoteArgs(...) then
 			return { ok = false, message = "Invalid request data" }
+		end
+		if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded()
+			and not READ_ONLY_AFTER_HOST_LEAVE[name]
+		then
+			return { ok = false, message = "The host ended this city session. Rejoin a server to start a new city." }
 		end
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
@@ -837,6 +857,9 @@ end)
 
 remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, payload: any)
 	if not rateOk(player, "AircraftInput") or not safeRemoteArgs(payload) then
+		return
+	end
+	if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
 		return
 	end
 	pcall(function()

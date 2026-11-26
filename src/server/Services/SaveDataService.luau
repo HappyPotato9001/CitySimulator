@@ -82,6 +82,7 @@ local lockThread: thread? = nil
 local progressionModule: any = nil
 local initialized = false
 local loadingPlayer: Player? = nil
+local sessionEnded = false
 
 local function storeKey(userId: number): string
 	return SaveConfig.KEY_PREFIX .. tostring(userId)
@@ -688,6 +689,11 @@ function SaveDataService.beginSession(player: Player)
 	if not initialized or player.Parent ~= Players then
 		return
 	end
+	if sessionEnded then
+		broadcastStatus(player)
+		EconomyService.notify(player, lastMessage or "This city session has ended.", "warning")
+		return
+	end
 	if loadingPlayer == player then
 		return
 	end
@@ -830,29 +836,25 @@ function SaveDataService.endSession(player: Player)
 		end
 		return
 	end
-	if loadSucceeded and dirty then
-		SaveDataService.saveNow("leave")
-	elseif loadSucceeded then
-		SaveDataService.saveNow("leave") -- flush playtime even if not dirty? only if dirty to avoid spam
-	end
+	local finalSaveOk = if loadSucceeded then SaveDataService.saveNow("leave") else false
 	releaseLock()
 	ownerPlayer = nil
 	EconomyService.setOwnerPlayer(nil)
-	ready = false
+	ready = true
+	loading = false
+	loadSucceeded = false
+	sessionEnded = true
+	SimulationService.setSpeed(0)
+	TrafficSimulationService.setPaused(true)
 	SimulationService.setWorldReady(false)
-	lastMessage = "Host left"
+	lastMessage = if finalSaveOk
+		then "Host left — city saved and this session has ended."
+		else "Host left — session ended; the last successful save was preserved."
 	broadcastStatus(nil)
+end
 
-	-- Transfer to next player if any
-	local remaining = Players:GetPlayers()
-	for _, p in remaining do
-		if p ~= player then
-			task.defer(function()
-				SaveDataService.beginSession(p)
-			end)
-			return
-		end
-	end
+function SaveDataService.isSessionEnded(): boolean
+	return sessionEnded
 end
 
 function SaveDataService.getStatusFor(player: Player): Types.SaveStatusSnapshot
