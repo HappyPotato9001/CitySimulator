@@ -1,0 +1,7 @@
+std = "roblox"
+
+[rules]
+deprecated = "warn"
+incorrect_standard_library_use = "deny"
+unbalanced_assignments = "warn"
+unused_variable = "warn"

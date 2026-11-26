@@ -73,7 +73,7 @@ None beyond Rojo sync / Play. No new remotes (reuses `CityStateUpdated`, `SetDis
 1. Citizen routines affect **presentation NPCs only** — authoritative population remains building occupancy.
 2. Charts are Frame bars, not a charting library.
 3. District tax adj applies equal R/C/I for simplicity (still real policy fields).
-4. Full CS2-grade supply-chain visualization not expanded beyond existing Phase 9 Economy panel.
+4. Full supply-chain visualization not expanded beyond the existing Phase 9 Economy panel.
 5. No schema bump — history/agents remain transient.
 
 ---

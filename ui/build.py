@@ -158,7 +158,7 @@ def s_style():
     ref = "ref.png"
     pal = "ref_palette.png"
     out = "<div class='stylepage'>"
-    out += "<header><h1>STYLE STUDY</h1><span>Measured from the supplied Cities: Skylines interface reference</span></header>"
+    out += "<header><h1>STYLE STUDY</h1><span>Measured from the supplied city-management interface reference</span></header>"
     out += f"<div class='style-reference'><img src='{ref}'><img class='palette' src='{pal}'></div>"
     out += "<div class='token-notes'><h2>READ FROM THE REFERENCE</h2>"
     out += "<p>Panel sample: <b>#2b4154</b> (43% of selected UI crop)</p><p>Secondary surfaces: <b>#1f2d37</b>, <b>#425868</b></p>"

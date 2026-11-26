@@ -39,6 +39,7 @@ Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes 
 - Extended the existing WHY panel with one live-state-based next suggestion and a button that selects/opens the suggested construction tool; it does not place or fund actions. Placement network failures now tell the player the server did not confirm the action and suggest retrying.
 - Fixed the host departure lock-loss/runtime issues in the preceding committed fix batch.
 - Updated README and publishing notes to state the current release blockers.
+- Added server-side broadcast-safe TextService filtering for city, district, and bus-route names, including legacy saved values; filtering failures use safe generated names for loaded data.
 
 ## Files changed
 

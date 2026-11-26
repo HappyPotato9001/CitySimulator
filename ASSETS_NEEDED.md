@@ -12,4 +12,4 @@ The current build uses procedural Parts, Roblox built-in materials/fonts, and Fr
 | Ambient city audio | Optional city ambience | No SoundIds are configured; remain silent when empty. |
 | Building/vehicle mesh packs | Higher visual variety | Not used. Requires creator-supplied/licensed models and a separate performance review before integration. |
 
-Do not add Cities: Skylines, Paradox, or Colossal Order branding or extracted game assets. Use an original product name, logo, and art direction before public release.
+Use original or licensed names, logos, art, audio, and models. Do not add third-party game branding or extracted assets. Choose an original product name and art direction before public release.

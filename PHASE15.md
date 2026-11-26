@@ -1,4 +1,4 @@
-# Phase 15 — Premium Cities: Skylines–Inspired UI
+# Phase 15 — City Management UI
 
 ## Summary
 
@@ -17,7 +17,7 @@ Phase 15 keeps the hardened `init.client.luau` (timed waits, `pcall` around cont
 
 | File | Change |
 |------|--------|
-| `src/shared/Theme.luau` | CS2-inspired tokens, tighter layout, `applyPanelStyle` |
+| `src/shared/Theme.luau` | City-management theme tokens, tighter layout, `applyPanelStyle` |
 | `src/shared/IconConfig.luau` | **New** — glyphs + empty `imageId` slots (no invented rbxassetids) |
 | `src/client/UI/Components.luau` | **New** — panels, icon buttons, tool tiles, scroll grid |
 | `src/client/UI/ConstructionDock.luau` | **New** — category dock + contextual tool grid |

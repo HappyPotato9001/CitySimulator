@@ -8,7 +8,7 @@
 - AI and playable vehicles used separate crude Part kits with inconsistent proportions.
 - Construction dock mixed transit/landscaping into Buildings; inspect competed with the demand panel for left-side space.
 
-Git: repository has no commits yet — changes are in the working tree only (no automatic backup commit was made).
+Historical note: this report was written before the current Git history was established. The repository now has committed history; use `git log` for the current record.
 
 ## 2. Files changed or created
 
@@ -56,7 +56,7 @@ Git: repository has no commits yet — changes are in the working tree only (no 
 
 | Item | Status |
 |------|--------|
-| CS2-inspired HUD / dock | Implemented (Phase 15 + 16 polish) |
+| City-management HUD / dock | Implemented (Phase 15 + 16 polish) |
 | Pitched residential roofs | Implemented |
 | Road curbs / edges / crosswalks | Implemented |
 | Shared AI vehicle visuals | Implemented |

@@ -19,7 +19,20 @@ Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblo
 5. Build roads, zones, utilities, and services; save; stop the server; start another server and verify the city restores.
 6. Check server and client Output for `[Server]` / `[Client]` errors and warnings. Confirm the loading overlay clears and the HUD appears on desktop and mobile.
 7. Test on a separate test experience before enabling public access. DataStore names are shared by every server in the experience, so avoid testing destructive save changes on live player data.
-8. Follow the full [Phase 17 manual test checklist](PHASE17.md#studio-manual-test-checklist), including remote validation, flight controls, tutorial gating, and the growth explanation panel.
+8. Follow the full [Phase 17 manual test checklist](PHASE17.md#studio-manual-test-checklist), including remote validation, flight controls, tutorial gating, and the growth explanation panel. Confirm city, district, and transit route labels are filtered, including when loading an existing save.
+
+## Rollout and emergency runbook
+
+1. Keep the production experience private while completing a separate published test experience. Do not enable Studio API access against production player data for destructive tests.
+2. Record the exact Rojo build/commit, test results, DataStore names, and the owner account used for the release candidate. Back up or export any test data you need before schema work.
+3. Release to a small, controlled audience first. Watch server/client errors, save status, lock contention, save-size warnings, and player reports before expanding access.
+4. If players report missing cities or saves fail: set the experience private or disable joins in Creator Dashboard, stop further releases, and do not run a reset/migration against live keys. Preserve the last good DataStore values and server logs; investigate in the test experience.
+5. If the current release is unstable, restore the last known-good place version through Creator Dashboard version history. Reopen access only after a new test-experience save/rejoin and multiplayer pass succeeds.
+6. If a remote exploit or unsafe content is suspected, close the experience first, then patch and verify the server-side path. Do not rely on client UI hiding or a client-only toggle.
+
+## Content maturity questionnaire notes
+
+Answer the Creator Dashboard questionnaire from the actual published build. Review violence/disasters and emergency scenarios, user-generated text (city/district names are filtered through Roblox TextService), social/co-op interactions, simulated gambling/purchases if ever added, and any user data or external links. Re-answer after a content or monetization change; do not infer answers from the game's city-builder genre alone.
 
 ## Current release blockers
 

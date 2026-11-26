@@ -1,4 +1,8 @@
-# City Simulator project (Phases 1–17)
+# City Simulator project
+
+Current source and release status are documented in `PHASE17.md`. Historical implementation notes remain in `PHASE10.md`–`PHASE16.md` and may describe older behavior; current code and the latest phase report are authoritative.
+
+Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), and [remote security audit](REMOTE_AUDIT.md). Current release blockers, scorecard, and hand tests are in [PUBLISHING.md](PUBLISHING.md) and [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md).
 
 ## Phase 14 — Living metropolis & event center
 
@@ -92,9 +96,9 @@ See **[PHASE10.md](PHASE10.md)** for full deliverables, Studio setup, test check
 
 ---
 
-# Roblox City Simulator (Phases 1–5)
+## Project foundation (Phases 1–5)
 
-Cities: Skylines–inspired city builder for **Roblox Studio + Luau**.
+Procedural city-building and management experience for **Roblox Studio + Luau**.
 
 ## Phase 17 — Stability, remote safety & release pass
 
@@ -125,12 +129,12 @@ Optional original/licensed art and audio needs are listed in [ASSETS_NEEDED.md](
 ### Ownership model
 - **One shared city per server.**
 - **First joiner is host** — their `UserId` keys the DataStore save.
-- Guests can build on the host’s city; **only the host’s save is written**.
+- Guests join the host’s shared city in view-only mode by default. The host may enable building for the current session; **only the host’s save is written**.
 - **Session lock** (`CitySimulator_Lock_v1`) prevents two servers from overwriting the same host save. Locks refresh while online and expire after ~90s without refresh.
 - Failed loads **never** auto-save an empty city over existing data.
 
-### Save schema **v1** (`SaveBlobV1`)
-Stores: city name, owner, timestamps, playtime, day/simSpeed, ID counters, money, taxes, milestones, tutorial/settings, roads, zones, utility conduits/facilities, buildings (no derived utilities), bus stops/routes.
+### Save schema **v4** (`SaveBlobV1`)
+Stores city metadata (including the additive game version), progression/settings, economy, roads, zones, utility conduits/facilities, buildings, transit, services, districts, terrain, traffic controls, policy, resource/trade/tourism state, environment, mega-projects, and landscaping. Validation migrates older schemas additively; a failed or corrupt load must not overwrite the existing value.
 
 **Not saved:** vehicles, path caches, utility component graphs, budget breakdown (recomputed).
 
@@ -170,8 +174,8 @@ Stores: city name, owner, timestamps, playtime, day/simSpeed, ID counters, money
 - Lock steal is TTL-based (not instantaneous failover).  
 - Memory fallback when DataStores unavailable.  
 - Performance not MicroProfiler-measured in this environment.  
-- Tutorial Next advances steps without verifying each world action.  
-- No monetization / no Phase 6 services.  
+- One active shared city per server; no per-player slots or title menu.
+- No monetization.
 
 ---
 

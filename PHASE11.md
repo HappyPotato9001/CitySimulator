@@ -20,7 +20,7 @@
 | **UX** | First Citizen tip; wider mode bar; garage + citizen panels |
 
 ### Not claimed complete
-- CS2-quality mesh buildings
+- High-detail custom mesh buildings
 - Full R15 animated NPCs for every resident
 - Enterable interiors for every building
 - Bus/emergency player-drive handoff from AI traffic
