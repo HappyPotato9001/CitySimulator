@@ -29,6 +29,18 @@ Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblo
 - Large-city Part counts and frame time have not been measured. Set conservative test caps and profile before choosing max players or supported devices.
 - Confirm the public title and branding are original and available before configuring the Creator Dashboard listing. See [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
 
+## Creator Dashboard checklist
+
+- [ ] Choose a cleared original experience title; `City Simulator` is a working folder/project label only.
+- [ ] Add original description, icon, thumbnails, and tags. Draft copy/art direction is in [PHASE17.md](PHASE17.md); create/licence the assets before upload.
+- [ ] Set max players only after host/guest and performance tests; current world model allows one active host city per server.
+- [ ] Select supported devices only after desktop and mobile emulator tests pass; landscape is configured but touch usability is not verified.
+- [ ] Complete the content maturity questionnaire based on actual gameplay and user-generated content features.
+- [ ] Review privacy/data collection disclosures. The game uses Roblox DataStores for city saves; source references no AnalyticsService events, no monetization, no ProcessReceipt, and no external links.
+- [ ] Enable API Services only in a separate published test experience for DataStore tests; verify live DataStore behavior in the intended production experience after rollout planning.
+- [ ] Set private-server access and pricing only after visiting/co-op behavior is implemented and tested.
+- [ ] Review accessibility, text readability, color contrast, and community-standard compliance on supported screen sizes.
+
 ## Release limitations
 
 - The game currently uses one shared city per server. The first player owns that server's saved city; independent city slots and a title/menu flow are not implemented.

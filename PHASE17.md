@@ -77,6 +77,11 @@ Scores reflect current code, not planned work. `1` = largely absent; `5` = relea
 
 | Area | Score | Current evidence / limit |
 |---|---:|---|
+| First-minute clarity | 2/5 | Shorter required tutorial and next-action tool jump added; still no title/menu, highlighted plot, or Studio comprehension test. |
+| Core loop | 3/5 | Road/zone/growth/economy loop and server-authoritative rewards exist; time to first building is unmeasured. |
+| Feedback / juice | 2/5 | Placement feedback, toasts, demand display, and milestone notification exist; no reliable first-home celebration, cost floaters, or full sound manager. |
+| Progression | 3/5 | Milestones, goals, and city stages exist; short/session/long goal pacing is not tuned with players. |
+| Replayability | 2/5 | Sandbox/scenarios/daily challenges/photo mode/city sharing are not implemented. |
 | Stability | 2/5 | Hardened boot, remote wrapper, lock-loss handling, and Rojo build. Studio runtime and multiplayer remain unverified. |
 | Saves | 2/5 | v4 validation/migration, session lock, autosave, and payload cap. No slots, byte compaction/chunking, or live DataStore verification. |
 | UI | 2/5 | Existing management HUD and layered panels; no main menu/slot flow, responsive safe-area proof, or full Frame-built icon pass. |
@@ -84,6 +89,28 @@ Scores reflect current code, not planned work. `1` = largely absent; `5` = relea
 | Gameplay depth | 3/5 | Aggregate economy, demand, services, transit, events, districts, and construction tools. No full per-citizen simulation or advanced road geometry. |
 | Mobile | 1/5 | Landscape orientation configured; touch layout, safe areas, UIScale, and emulator behavior not verified. |
 | Monetization readiness | 1/5 | No monetization implementation. This is safe from receipt exploits today, but no purchase/receipt flows exist. |
+
+## Store page and visual direction drafts
+
+The title below is a **working placeholder**. Choose and clear an original name before publishing.
+
+**Working title:** `City Simulator` (not cleared as a public brand)
+
+**Description draft:**
+
+> Build a town one road at a time. Plan neighborhoods, connect essential services, balance a growing budget, and watch residents and businesses bring your city to life. Shape districts, solve traffic and utility problems, and grow toward new city milestones. Start small, learn as you build, and make the city your own.
+>
+> This is a strategy and construction experience. Cities are saved by the host of each active server session. Shared-city guests can build only when the host allows it.
+
+**Suggested tags:** City Builder, Strategy, Simulation, Building, Management, Casual.
+
+**Icon brief:** A crisp original skyline silhouette rising from a simple road-grid tile; use a small set of high-contrast colors, no words at icon scale, no borrowed logos or game-specific skyline.
+
+**Thumbnail brief A:** A bright, readable before/after composition: a small road-and-home district in the foreground, a larger original procedural skyline behind it, and one clear construction highlight. Leave UI text out of the image.
+
+**Thumbnail brief B:** A top-down planning view with three distinct district colors, visible road connections, and one highlighted growth area. Keep the city legible on a phone screen.
+
+All art should be original or licensed, created at Creator Dashboard’s current recommended sizes, and reviewed in small Roblox listing previews before release. No asset IDs are embedded in source.
 
 The game uses procedural Roblox Parts and built-in fonts/materials. It does not reproduce commercial game assets or support a 100k individually simulated population. The supplied reference screenshots remain review references only; no screenshot or extracted art was imported into the Roblox place.
 
