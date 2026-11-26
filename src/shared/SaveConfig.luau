@@ -9,6 +9,7 @@ local SaveConfig = {}
 SaveConfig.SCHEMA_VERSION = 4 -- Phase 9: economy policy, trade, tourism, resources
 SaveConfig.DATASTORE_NAME = "CitySimulator_City_v1"
 SaveConfig.LOCK_STORE_NAME = "CitySimulator_Lock_v1"
+SaveConfig.SLOT_INDEX_STORE_NAME = "CitySimulator_SlotIndex_v1"
 SaveConfig.KEY_PREFIX = "u_" -- + UserId
 SaveConfig.MAX_SAVE_BYTES = 4_194_304 -- Roblox DataStore per-key maximum
 SaveConfig.SAVE_WARNING_BYTES = 3_670_016 -- warn at 87.5% to leave headroom

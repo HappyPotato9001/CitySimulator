@@ -37,7 +37,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 ## Current release blockers
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
-  1. Implement the approved three-slot menu and per-player/per-slot session selection. New City is available only for an empty slot; occupied slots offer Load/Delete, with typed-name soft deletion and 30-day backup retention; see [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md).
+  1. Finish wiring the three-slot index/lease foundation into session selection, then implement the approved menu behavior: New City only on empty slots; occupied slots offer Load/Delete with typed-name soft deletion and 30-day backup retention. See [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md).
   2. Implement verified, idempotent legacy-to-slot-1 copy while preserving the legacy key. Add v1/v2/v3/v4/corrupt-save tests.
   3. Implement the Studio-only synthetic size estimator/generator and record real small/medium/large bytes. If large saves approach the cap, propose compaction savings and migration impact before coding it; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
   4. Complete the separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests. The result ledger is [TEST_PLAN.md](TEST_PLAN.md); every item is currently **Not run**.

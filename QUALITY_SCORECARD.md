@@ -11,9 +11,9 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Accessibility | 1/5 | Reduced-motion and visual-quality options exist, but safe-area behavior, 44×44 touch targets, color-independent overlays, and screen-reader behavior are unverified. |
 | Security | 3/5 | Server remotes have rate/payload/permission gates, save locks/size checks, and fail-closed name filtering including legacy saves; Studio multiplayer/fuzz tests remain unrun. |
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
-| Release readiness | 1/5 | Rojo source builds, but one-city-per-server model, no slot/menu flow, and missing Studio/DataStore/device/performance evidence block public rollout. |
+| Release readiness | 1/5 | Slot index/key/lease foundation is implemented, but it is not wired into the boot/save path; migration, menu, and Studio/DataStore/device/performance evidence block public rollout. |
 
-Studio verification is tracked in `TEST_PLAN.md`; every row currently starts as **Not run**. Slot storage, migration, menu, and size measurement are not yet implemented.
+Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot core has 17 passing Lune checks; Roblox DataStore integration, migration, menu, and size measurement remain unverified or unimplemented.
 
 ## Known issues
 

@@ -1,12 +1,12 @@
-# City slots and legacy-copy plan (proposal only)
+# City slots and legacy-copy implementation plan
 
-This is a design review, not an implementation. No DataStore keys or save records were read or changed for this plan. Current key facts are from source: city store `CitySimulator_City_v1`, legacy city key `u_<UserId>`, lock store `CitySimulator_Lock_v1`, and legacy lock key `u_<UserId>`.
+The pure key/index/lease core and a DataStore wrapper are implemented. This layer reads only the slot index and per-slot lock keys; it does not access existing city blobs. Slot activation, migration, UI, save routing, and Studio verification remain pending. Current keys: city store `CitySimulator_City_v1`, legacy city key `u_<UserId>`, lock store `CitySimulator_Lock_v1`, legacy lock key `u_<UserId>`.
 
 ## Proposed storage
 
 - Keep the legacy city value at `CitySimulator_City_v1 / u_<UserId>` indefinitely. Never delete, rewrite, or migrate it in place.
 - Store new city blobs in the existing city store under `u_<UserId>_s<1..3>`.
-- Store a small index in a separate versioned store, for example `CitySimulator_SlotIndex_v1 / u_<UserId>`. Each entry contains slot number, filtered display name, population summary, `lastSavedAt`, save schema version, app version, and a migration state. Empty slots are explicit and do not load city blobs.
+- Store a small index in `CitySimulator_SlotIndex_v1 / u_<UserId>`. Each entry contains slot number, filtered display name, population summary, `lastSavedAt`, save schema version, app version, and a migration state. Empty slots are explicit and do not load city blobs. Implemented core validates three entries and wrappers expose index read, summary update, and per-slot lease acquire/refresh/release.
 - Reuse the existing lock store with distinct keys `u_<UserId>_s<slot>` for slot writers. Keep `u_<UserId>` as the legacy lock key during migration to coordinate with older servers that still use the old code.
 - Keep the app version at `0.1.0` until slot selection lands; bump to `0.2.0` only with the slot feature release, as requested. Do not bump save schema unless a required persisted field cannot be added optionally.
 
@@ -29,9 +29,15 @@ This is a design review, not an implementation. No DataStore keys or save record
 7. If slot 1 already has a valid user-created save while legacy data also exists, do not overwrite either. Present an explicit conflict state for user resolution.
 8. Release acquired locks in all success/failure paths. Keep the legacy key as backup with no cleanup path until the owner separately approves cleanup.
 
-## Unresolved save decision
+## Approved menu and deletion behavior
 
-The requested menu allows New City and Load City, but does not say what New City does when a selected slot already contains a city. Safest initial behavior is to disable New City for occupied slots, which avoids silent data loss but leaves no replacement path when all three slots are full. An alternative is an explicit replace flow with a backup/restore policy. Do not implement the New City action for occupied slots until the owner chooses a rule.
+- New City is only valid for an empty slot; occupied slots offer Load and Delete.
+- Delete requires typing the slot city name and moves the blob into a `deleted` backup key with a 30-day minimum retention. No hard-delete path is allowed. Restore is performed by the owner using the recovery runbook.
+- Slot locks are per player and slot. A held lease returns a plain message and is never stolen before expiry.
+- Failed load presents Retry and Back and cannot save to that slot.
+- The title screen shows only index summaries and does not load full city blobs.
+
+Legacy copy identity marker shape remains an explicit design gate: review it before step 2 writes to slot 1.
 
 ## Required checks before release
 
