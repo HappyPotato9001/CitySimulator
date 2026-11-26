@@ -17,6 +17,7 @@ local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local CameraController = require(script.Parent.CameraController)
 local PlacementController = require(script.Parent.PlacementController)
 local Notify = require(script.Parent.Parent.UI.Notify)
+local Components = require(script.Parent.Parent.UI.Components)
 
 local GameplayModeController = {}
 
@@ -164,6 +165,14 @@ local function updateHud()
 			promptLabel.Text = "WASD move · Space up · Shift down · I/K pitch · Q/E roll · F exit"
 		end
 	end
+	local bar = if modeHud then modeHud:FindFirstChild("ModeBar") else nil
+	if bar then
+		for _, child in bar:GetChildren() do
+			if child:IsA("GuiButton") and child.Name ~= "Garage" then
+				Components.setSelected(child, child.Name == mode)
+			end
+		end
+	end
 end
 
 local function refreshGaragePanel()
@@ -225,47 +234,37 @@ local function buildModeHud()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "GameplayModeHud"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	gui.IgnoreGuiInset = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.DisplayOrder = 40
 	gui.Parent = player:WaitForChild("PlayerGui")
 
-	local bar = Instance.new("Frame")
+	local bar = Instance.new("ScrollingFrame")
 	bar.Name = "ModeBar"
-	bar.Size = UDim2.fromOffset(420, 40)
-	-- Sit above Phase 15 construction dock (dock ~56px + pad)
-	bar.Position = UDim2.new(0.5, -210, 1, -120)
-	bar.BackgroundColor3 = Theme.Colors.bgPanel
-	bar.BackgroundTransparency = 0.15
+	bar.AnchorPoint = Vector2.new(0.5, 1)
+	bar.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Target.minTouch + Theme.Space.xs)
+	bar.Position = UDim2.new(0.5, 0, 1, -(Theme.Layout.toolbarHeight + Theme.Space.xxl + Theme.Space.sm))
+	bar.BackgroundColor3 = Theme.Colors.surfaceRaised
+	bar.BackgroundTransparency = 0.02
 	bar.BorderSizePixel = 0
+	bar.ScrollBarThickness = 0
+	bar.ScrollingDirection = Enum.ScrollingDirection.X
+	bar.AutomaticCanvasSize = Enum.AutomaticSize.X
+	bar.CanvasSize = UDim2.new()
+	bar.ElasticBehavior = Enum.ElasticBehavior.Always
+	Theme.applyCorner(bar, Theme.Radius.md)
+	Theme.applyStroke(bar, Theme.Colors.strokeStrong, Theme.Stroke.hairline)
 	bar.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, Theme.Radius.md)
-	corner.Parent = bar
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Theme.Colors.stroke
-	stroke.Parent = bar
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.Padding = UDim.new(0, 6)
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Padding = UDim.new(0, Theme.Space.xs)
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
 	layout.Parent = bar
 
 	local function modeBtn(label: string, target: string)
-		local b = Instance.new("TextButton")
-		b.Name = target
-		b.Size = UDim2.fromOffset(90, 28)
-		b.BackgroundColor3 = Theme.Colors.bgAlt
-		b.TextColor3 = Theme.Colors.text
-		b.Font = Theme.Font.medium
-		b.TextSize = Theme.TextSize.sm
-		b.Text = label
-		b.BorderSizePixel = 0
-		b.Parent = bar
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, Theme.Radius.sm)
-		c.Parent = b
-		b.MouseButton1Click:Connect(function()
+		local b = Components.button(bar, target, label, UDim2.fromOffset(92, Theme.Target.minTouch))
+		b.Activated:Connect(function()
 			GameplayModeController.requestMode(target)
 		end)
 	end
@@ -273,29 +272,14 @@ local function buildModeHud()
 	modeBtn("Citizen", "Citizen")
 	modeBtn("Drive", "Drive")
 	modeBtn("Fly", "Fly")
-	local gBtn = Instance.new("TextButton")
-	gBtn.Name = "Garage"
-	gBtn.Size = UDim2.fromOffset(90, 28)
-	gBtn.BackgroundColor3 = Theme.Colors.bgAlt
-	gBtn.TextColor3 = Theme.Colors.text
-	gBtn.Font = Theme.Font.medium
-	gBtn.TextSize = Theme.TextSize.sm
-	gBtn.Text = "Garage"
-	gBtn.BorderSizePixel = 0
-	gBtn.Parent = bar
-	local gc = Instance.new("UICorner")
-	gc.CornerRadius = UDim.new(0, Theme.Radius.sm)
-	gc.Parent = gBtn
-	gBtn.MouseButton1Click:Connect(function()
+	local gBtn = Components.button(bar, "Garage", "Garage", UDim2.fromOffset(92, Theme.Target.minTouch))
+	gBtn.Activated:Connect(function()
 		GameplayModeController.toggleGarage()
 	end)
 
-	bar.Size = UDim2.fromOffset(520, 40)
-	bar.Position = UDim2.new(0.5, -260, 1, -120)
-
 	modeLabel = Instance.new("TextLabel")
 	modeLabel.Size = UDim2.fromOffset(160, 22)
-	modeLabel.Position = UDim2.new(0, 12, 0, 56)
+	modeLabel.Position = UDim2.new(0, Theme.Space.md, 0, Theme.Layout.topBarHeight + Theme.Space.md)
 	modeLabel.BackgroundTransparency = 1
 	modeLabel.TextColor3 = Theme.Colors.accent
 	modeLabel.Font = Theme.Font.bold
@@ -318,14 +302,9 @@ local function buildModeHud()
 	vehicleHud.Name = "VehicleHud"
 	vehicleHud.Size = UDim2.fromOffset(200, 64)
 	vehicleHud.Position = UDim2.new(1, -220, 1, -200)
-	vehicleHud.BackgroundColor3 = Theme.Colors.bgPanel
-	vehicleHud.BackgroundTransparency = 0.2
+	Theme.applyPanelStyle(vehicleHud, true)
 	vehicleHud.Visible = false
-	vehicleHud.BorderSizePixel = 0
 	vehicleHud.Parent = gui
-	local vc = Instance.new("UICorner")
-	vc.CornerRadius = UDim.new(0, Theme.Radius.md)
-	vc.Parent = vehicleHud
 	speedLabel = Instance.new("TextLabel")
 	speedLabel.Size = UDim2.new(1, -12, 0, 24)
 	speedLabel.Position = UDim2.fromOffset(6, 8)
@@ -350,16 +329,11 @@ local function buildModeHud()
 	-- Garage panel
 	garagePanel = Instance.new("Frame")
 	garagePanel.Name = "GaragePanel"
-	garagePanel.Size = UDim2.fromOffset(280, 220)
-	garagePanel.Position = UDim2.new(0, 16, 0.5, -110)
-	garagePanel.BackgroundColor3 = Theme.Colors.bgPanel
-	garagePanel.BackgroundTransparency = 0.08
+	garagePanel.Size = UDim2.fromOffset(280, 252)
+	garagePanel.Position = UDim2.new(0, Theme.Space.md, 0.5, -126)
+	Theme.applyPanelStyle(garagePanel, true)
 	garagePanel.Visible = false
-	garagePanel.BorderSizePixel = 0
 	garagePanel.Parent = gui
-	local gpc = Instance.new("UICorner")
-	gpc.CornerRadius = UDim.new(0, Theme.Radius.md)
-	gpc.Parent = garagePanel
 	local gps = Instance.new("UIStroke")
 	gps.Color = Theme.Colors.stroke
 	gps.Parent = garagePanel
@@ -387,22 +361,11 @@ local function buildModeHud()
 	gb.TextWrapped = true
 	gb.Parent = garagePanel
 	local function garageAction(label: string, y: number, fn: () -> ())
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, -16, 0, 28)
+		local b = Components.button(garagePanel, label, label, UDim2.new(1, -16, 0, Theme.Target.minTouch))
 		b.Position = UDim2.new(0, 8, 0, y)
-		b.BackgroundColor3 = Theme.Colors.bgActive
-		b.TextColor3 = Theme.Colors.text
-		b.Font = Theme.Font.medium
-		b.TextSize = Theme.TextSize.sm
-		b.Text = label
-		b.BorderSizePixel = 0
-		b.Parent = garagePanel
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, Theme.Radius.sm)
-		c.Parent = b
-		b.MouseButton1Click:Connect(fn)
+		b.Activated:Connect(fn)
 	end
-	garageAction("Buy personal car", 150, function()
+	garageAction("Buy personal car", 148, function()
 		task.spawn(function()
 			local r = remotes.PurchaseVehicle:InvokeServer()
 			Notify.push((r and r.message) or "Purchase", if r and r.ok then "success" else "error")
@@ -414,7 +377,7 @@ local function buildModeHud()
 			end
 		end)
 	end)
-	garageAction("Recover vehicle", 182, function()
+	garageAction("Recover vehicle", 198, function()
 		task.spawn(function()
 			local r = remotes.RecoverVehicle:InvokeServer(nil)
 			Notify.push((r and r.message) or "Recover", if r and r.ok then "success" else "error")
@@ -426,15 +389,10 @@ local function buildModeHud()
 	citizenPanel = Instance.new("Frame")
 	citizenPanel.Name = "CitizenPanel"
 	citizenPanel.Size = UDim2.fromOffset(260, 160)
-	citizenPanel.Position = UDim2.new(1, -280, 0.35, 0)
-	citizenPanel.BackgroundColor3 = Theme.Colors.bgPanel
-	citizenPanel.BackgroundTransparency = 0.08
+	citizenPanel.Position = UDim2.new(1, -276, 0.35, 0)
+	Theme.applyPanelStyle(citizenPanel, true)
 	citizenPanel.Visible = false
-	citizenPanel.BorderSizePixel = 0
 	citizenPanel.Parent = gui
-	local cpc = Instance.new("UICorner")
-	cpc.CornerRadius = UDim.new(0, Theme.Radius.md)
-	cpc.Parent = citizenPanel
 	local ct = Instance.new("TextLabel")
 	ct.Size = UDim2.new(1, -16, 0, 22)
 	ct.Position = UDim2.fromOffset(8, 8)
@@ -457,17 +415,9 @@ local function buildModeHud()
 	citizenBody.TextYAlignment = Enum.TextYAlignment.Top
 	citizenBody.TextWrapped = true
 	citizenBody.Parent = citizenPanel
-	local closeC = Instance.new("TextButton")
-	closeC.Size = UDim2.fromOffset(50, 22)
-	closeC.Position = UDim2.new(1, -58, 1, -28)
-	closeC.BackgroundColor3 = Theme.Colors.bgAlt
-	closeC.Text = "Close"
-	closeC.TextColor3 = Theme.Colors.text
-	closeC.Font = Theme.Font.medium
-	closeC.TextSize = Theme.TextSize.xs
-	closeC.BorderSizePixel = 0
-	closeC.Parent = citizenPanel
-	closeC.MouseButton1Click:Connect(function()
+	local closeC = Components.button(citizenPanel, "CloseCitizen", "Close", UDim2.fromOffset(64, Theme.Target.minTouch))
+	closeC.Position = UDim2.new(1, -72, 1, -52)
+	closeC.Activated:Connect(function()
 		if citizenPanel then
 			citizenPanel.Visible = false
 		end

@@ -12,15 +12,30 @@ local Notify = {}
 
 local host: Frame? = nil
 local recent: { [string]: number } = {}
+local viewportConnection: RBXScriptConnection? = nil
+local cameraChangedConnection: RBXScriptConnection? = nil
 local DEDUPE_SECONDS = 4
 local MAX_VISIBLE = 4
 
+local function updateHostWidth(frame: Frame)
+	local camera = workspace.CurrentCamera
+	if camera then
+		local width = math.max(240, math.min(Theme.Layout.notifyWidth, camera.ViewportSize.X - Theme.Space.xxl))
+		frame.Size = UDim2.fromOffset(width, 240)
+		frame.Position = UDim2.new(0.5, -width / 2, 0, Theme.Layout.topBarHeight + Theme.Space.md)
+	end
+end
+
 function Notify.mount(parent: Instance): Frame
+	if viewportConnection then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
 	local frame = Instance.new("Frame")
 	frame.Name = "Notifications"
 	frame.BackgroundTransparency = 1
-	frame.Size = UDim2.new(0, Theme.Layout.notifyWidth, 0, 240)
-	frame.Position = UDim2.new(0.5, -Theme.Layout.notifyWidth / 2, 0, Theme.Layout.topBarHeight + 14)
+	frame.Size = UDim2.fromOffset(Theme.Layout.notifyWidth, 240)
+	frame.Position = UDim2.new(0.5, -Theme.Layout.notifyWidth / 2, 0, Theme.Layout.topBarHeight + Theme.Space.md)
 	frame.ZIndex = 50
 	frame.Parent = parent
 
@@ -31,6 +46,42 @@ function Notify.mount(parent: Instance): Frame
 	layout.Parent = frame
 
 	host = frame
+	local function bindCamera()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = workspace.CurrentCamera
+		if camera then
+			updateHostWidth(frame)
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+				if host == frame and frame.Parent then
+					updateHostWidth(frame)
+				end
+			end)
+		end
+	end
+	if not cameraChangedConnection then
+		cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+			if host == frame then
+				bindCamera()
+			end
+		end)
+	end
+	bindCamera()
+	frame.Destroying:Connect(function()
+		if host == frame then
+			host = nil
+		end
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		if cameraChangedConnection then
+			cameraChangedConnection:Disconnect()
+			cameraChangedConnection = nil
+		end
+	end)
 	return frame
 end
 
@@ -45,6 +96,17 @@ local function kindAccent(kind: string?): Color3
 	return Theme.Colors.accent
 end
 
+local function kindMark(kind: string?): string
+	if kind == "error" then
+		return "!"
+	elseif kind == "success" then
+		return "✓"
+	elseif kind == "warning" then
+		return "△"
+	end
+	return "i"
+end
+
 function Notify.push(message: string, kind: string?)
 	if not host or message == "" then
 		return
@@ -56,6 +118,11 @@ function Notify.push(message: string, kind: string?)
 		return
 	end
 	recent[key] = now
+	task.delay(DEDUPE_SECONDS, function()
+		if recent[key] == now then
+			recent[key] = nil
+		end
+	end)
 
 	local children = host:GetChildren()
 	local toasts = {}
@@ -71,19 +138,19 @@ function Notify.push(message: string, kind: string?)
 
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
-	toast.Size = UDim2.new(1, 0, 0, 40)
+	toast.Size = UDim2.new(1, 0, 0, 48)
 	toast.BackgroundColor3 = Theme.Colors.bgElevated
 	toast.BackgroundTransparency = 0.08
 	toast.BorderSizePixel = 0
 	toast.ZIndex = 51
-	Theme.applyCorner(toast, Theme.Radius.sm)
-	Theme.applyStroke(toast, Theme.Colors.stroke, 1)
+	Theme.applyCorner(toast, Theme.Radius.md)
+	Theme.applyStroke(toast, Theme.Colors.strokeStrong, Theme.Stroke.hairline)
 	toast.Parent = host
 
 	local stripe = Instance.new("Frame")
 	stripe.Name = "Accent"
-	stripe.Size = UDim2.new(0, 3, 1, -8)
-	stripe.Position = UDim2.new(0, 4, 0, 4)
+	stripe.Size = UDim2.new(0, 4, 1, -12)
+	stripe.Position = UDim2.fromOffset(6, 6)
 	stripe.BackgroundColor3 = kindAccent(kind)
 	stripe.BorderSizePixel = 0
 	Theme.applyCorner(stripe, 2)
@@ -91,29 +158,30 @@ function Notify.push(message: string, kind: string?)
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
-	label.Size = UDim2.new(1, -18, 1, -8)
-	label.Position = UDim2.new(0, 14, 0, 4)
+	label.Size = UDim2.new(1, -52, 1, -12)
+	label.Position = UDim2.fromOffset(42, 6)
 	label.BackgroundTransparency = 1
 	label.TextColor3 = Theme.Colors.text
 	label.Font = Theme.Font.medium
 	label.TextSize = Theme.TextSize.sm
-	label.Text = message
+	label.Text = kindMark(kind) .. "   " .. message
 	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.ZIndex = 52
 	label.Parent = toast
+	label.TextYAlignment = Enum.TextYAlignment.Center
 
 	toast.BackgroundTransparency = 1
 	label.TextTransparency = 1
-	TweenService:Create(toast, Theme.Tween.normal, { BackgroundTransparency = 0.08 }):Play()
-	TweenService:Create(label, Theme.Tween.normal, { TextTransparency = 0 }):Play()
+	TweenService:Create(toast, Theme.getTween("normal"), { BackgroundTransparency = 0.08 }):Play()
+	TweenService:Create(label, Theme.getTween("normal"), { TextTransparency = 0 }):Play()
 
 	task.delay(3.2, function()
 		if not toast.Parent then
 			return
 		end
-		local tw = TweenService:Create(toast, Theme.Tween.slow, { BackgroundTransparency = 1 })
-		local tw2 = TweenService:Create(label, Theme.Tween.slow, { TextTransparency = 1 })
+		local tw = TweenService:Create(toast, Theme.getTween("slow"), { BackgroundTransparency = 1 })
+		local tw2 = TweenService:Create(label, Theme.getTween("slow"), { TextTransparency = 1 })
 		tw:Play()
 		tw2:Play()
 		tw.Completed:Wait()

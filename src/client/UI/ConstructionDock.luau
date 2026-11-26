@@ -428,8 +428,8 @@ function ConstructionDock.mount(
 	local root = Instance.new("Frame")
 	root.Name = "ConstructionDock"
 	root.AnchorPoint = Vector2.new(0.5, 1)
-	root.Position = UDim2.new(0.5, 0, 1, -Theme.Layout.dockBottomPad)
-	root.Size = UDim2.new(0, 720, 0, Theme.Layout.toolbarHeight)
+	root.Position = UDim2.new(0.5, 0, 1, -Theme.Space.lg)
+	root.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Layout.toolbarHeight)
 	root.BackgroundTransparency = 1
 	root.Parent = parent
 
@@ -440,19 +440,29 @@ function ConstructionDock.mount(
 		UDim2.new(0, 0, 0, 0),
 		true
 	)
-	Theme.applyPadding(dock, Theme.Space.sm)
+	dock.ClipsDescendants = true
+	local categoryScroll = Instance.new("ScrollingFrame")
+	categoryScroll.Name = "CategoryScroll"
+	categoryScroll.Size = UDim2.fromScale(1, 1)
+	categoryScroll.BackgroundTransparency = 1
+	categoryScroll.BorderSizePixel = 0
+	categoryScroll.ScrollBarThickness = 0
+	categoryScroll.ScrollingDirection = Enum.ScrollingDirection.X
+	categoryScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	categoryScroll.CanvasSize = UDim2.new()
+	categoryScroll.Parent = dock
 	local dockLayout = Instance.new("UIListLayout")
 	dockLayout.FillDirection = Enum.FillDirection.Horizontal
 	dockLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	dockLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	dockLayout.Padding = UDim.new(0, 4)
-	dockLayout.Parent = dock
+	dockLayout.Padding = UDim.new(0, Theme.Space.xs)
+	dockLayout.Parent = categoryScroll
 
 	local context = Components.panel(
 		root,
 		"ContextPanel",
-		UDim2.new(1, 40, 0, Theme.Layout.contextPanelHeight),
-		UDim2.new(0, -20, 0, -(Theme.Layout.contextPanelHeight + 8)),
+		UDim2.new(1, 0, 0, Theme.Layout.contextPanelHeight),
+		UDim2.new(0, 0, 0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
 		true
 	)
 	context.Visible = false
@@ -460,7 +470,7 @@ function ConstructionDock.mount(
 
 	local contextHeader = Instance.new("Frame")
 	contextHeader.Name = "Header"
-	contextHeader.Size = UDim2.new(1, 0, 0, 24)
+	contextHeader.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
 	contextHeader.BackgroundTransparency = 1
 	contextHeader.Parent = context
 
@@ -472,8 +482,8 @@ function ConstructionDock.mount(
 	cancelBtn.Position = UDim2.new(1, -68, 0, 1)
 	cancelBtn.TextSize = Theme.TextSize.xs
 
-	local scroll = Components.scrollGrid(context, "ToolGrid", UDim2.new(1, 0, 1, -28), Vector2.new(100, 72))
-	scroll.Position = UDim2.new(0, 0, 0, 26)
+	local scroll = Components.scrollGrid(context, "ToolGrid", UDim2.new(1, 0, 1, -52), Vector2.new(132, 76))
+	scroll.Position = UDim2.fromOffset(0, Theme.Target.minTouch + Theme.Space.xs)
 
 	local function notifyCategory(cat: CategoryId?)
 		for _, cb in categoryListeners do
@@ -536,7 +546,7 @@ function ConstructionDock.mount(
 
 		if cat == "Transit" and opts and opts.onBusRouteCreate then
 			order += 1
-			local create = Components.button(scroll, "CreateRoute", "Create Route", UDim2.fromOffset(100, 72))
+			local create = Components.button(scroll, "CreateRoute", "Create Route", UDim2.fromOffset(132, 76))
 			create.LayoutOrder = order
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
@@ -546,7 +556,7 @@ function ConstructionDock.mount(
 		end
 		if cat == "Districts" and opts and opts.onDistrictCreate then
 			order += 1
-			local create = Components.button(scroll, "NewDistrict", "New District", UDim2.fromOffset(100, 72))
+			local create = Components.button(scroll, "NewDistrict", "New District", UDim2.fromOffset(132, 76))
 			create.LayoutOrder = order
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
@@ -584,12 +594,12 @@ function ConstructionDock.mount(
 
 	for _, catId in CATEGORY_ORDER do
 		local def = IconConfig.getCategory(catId)
-		local btn = Components.iconButton(dock, {
+		local btn = Components.iconButton(categoryScroll, {
 			name = catId,
 			glyph = def.glyph,
 			imageId = IconConfig.resolveImage(def),
 			caption = def.label or catId,
-			size = UDim2.fromOffset(56, 48),
+			size = UDim2.fromOffset(56, 52),
 			tint = def.tint,
 			onClick = function()
 				if activeCategory == catId then
@@ -602,10 +612,34 @@ function ConstructionDock.mount(
 		categoryButtons[catId] = btn
 	end
 
-	-- Size dock to content
-	task.defer(function()
-		local n = #CATEGORY_ORDER
-		root.Size = UDim2.new(0, math.max(560, n * 60 + 24), 0, Theme.Layout.toolbarHeight)
+	local viewportConnection: RBXScriptConnection? = nil
+	local cameraChangedConnection: RBXScriptConnection? = nil
+	local function updateResponsiveWidth()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = workspace.CurrentCamera
+		if camera then
+			root.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Layout.toolbarHeight)
+			root.Position = UDim2.new(
+				0.5,
+				0,
+				1,
+				-math.max(Theme.Layout.dockBottomPad, Theme.Space.lg)
+			)
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveWidth)
+		end
+	end
+	updateResponsiveWidth()
+	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateResponsiveWidth)
+	root.Destroying:Connect(function()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+		end
+		if cameraChangedConnection then
+			cameraChangedConnection:Disconnect()
+		end
 	end)
 
 	local api: DockApi = {

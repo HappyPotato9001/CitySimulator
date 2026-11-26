@@ -43,10 +43,24 @@ Theme.Colors = {
 	selection = Color3.fromRGB(255, 220, 90),
 }
 
+-- Semantic aliases keep UI code readable while preserving legacy token names.
+Theme.Colors.surface = Theme.Colors.bgPanel
+Theme.Colors.surfaceRaised = Theme.Colors.bgElevated
+Theme.Colors.surfaceInset = Theme.Colors.bgAlt
+Theme.Colors.accentPrimary = Theme.Colors.accent
+Theme.Colors.positive = Theme.Colors.success
+Theme.Colors.textPrimary = Theme.Colors.text
+Theme.Colors.textSecondary = Theme.Colors.textDim
+Theme.Colors.textDisabled = Color3.fromRGB(142, 149, 160)
+Theme.Colors.focus = Color3.fromRGB(128, 195, 245)
+Theme.Colors.overlayResidential = Color3.fromRGB(72, 190, 132)
+Theme.Colors.overlayCommercial = Color3.fromRGB(93, 158, 232)
+Theme.Colors.overlayIndustrial = Color3.fromRGB(235, 186, 91)
+
 -- Panel transparency (BackgroundTransparency values)
 Theme.Transparency = {
-	panel = 0.12,
-	elevated = 0.08,
+	panel = 0.08,
+	elevated = 0.02,
 	overlay = 0.18,
 	ghost = 0.35,
 }
@@ -62,12 +76,14 @@ Theme.Font = {
 }
 
 Theme.TextSize = {
-	xs = 11,
-	sm = 12,
-	md = 13,
-	lg = 15,
-	xl = 17,
-	title = 18,
+	caption = 12,
+	xs = 12,
+	sm = 14,
+	md = 16,
+	lg = 18,
+	xl = 22,
+	title = 28,
+	display = 34,
 }
 
 ----------------------------------------------------------------------
@@ -75,16 +91,35 @@ Theme.TextSize = {
 ----------------------------------------------------------------------
 Theme.Space = {
 	xs = 4,
-	sm = 6,
-	md = 10,
-	lg = 14,
-	xl = 20,
+	sm = 8,
+	md = 12,
+	lg = 16,
+	xl = 24,
+	xxl = 32,
 }
 
 Theme.Radius = {
-	sm = 4,
-	md = 6,
-	lg = 8,
+	sm = 6,
+	md = 10,
+	lg = 14,
+	pill = 999,
+}
+
+Theme.Stroke = {
+	hairline = 1,
+	strong = 1.5,
+	focus = 2,
+}
+
+Theme.Elevation = {
+	flat = { transparency = 0.18, thickness = 1 },
+	low = { transparency = 0.08, thickness = 1 },
+	medium = { transparency = 0.02, thickness = 1.5 },
+	high = { transparency = 0, thickness = 2 },
+}
+
+Theme.Target = {
+	minTouch = 44,
 }
 
 ----------------------------------------------------------------------
@@ -97,18 +132,36 @@ Theme.Tween = {
 	valueFlash = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 }
 
+local reducedMotion = false
+
+function Theme.setReducedMotion(enabled: boolean)
+	reducedMotion = enabled
+end
+
+function Theme.getTween(name: string): TweenInfo
+	local info = Theme.Tween[name] or Theme.Tween.normal
+	if reducedMotion then
+		return TweenInfo.new(0, info.EasingStyle, info.EasingDirection)
+	end
+	return info
+end
+
 ----------------------------------------------------------------------
 -- Layout constants (Phase 15 compact HUD)
 ----------------------------------------------------------------------
 Theme.Layout = {
-	topBarHeight = 38,
-	toolbarHeight = 54, -- category dock — keep city view clear
+	topBarHeight = 64,
+	toolbarHeight = 60, -- category dock — keep city view clear
 	contextPanelHeight = 140,
 	panelWidth = 300,
 	notifyWidth = 300,
 	inspectWidth = 280,
 	dockBottomPad = 10,
 	sidePad = 10,
+	contentMaxWidth = 720,
+	compactBreakpoint = 720,
+	phoneBreakpoint = 480,
+	safeAreaGutter = 12,
 }
 
 ----------------------------------------------------------------------
@@ -165,7 +218,13 @@ function Theme.applyPanelStyle(frame: Frame, elevated: boolean?)
 	frame.BackgroundTransparency = if elevated then Theme.Transparency.elevated else Theme.Transparency.panel
 	frame.BorderSizePixel = 0
 	Theme.applyCorner(frame, Theme.Radius.md)
-	Theme.applyStroke(frame, Theme.Colors.stroke, 1)
+	local elevation = if elevated then Theme.Elevation.medium else Theme.Elevation.low
+	local stroke = Theme.applyStroke(
+		frame,
+		if elevated then Theme.Colors.strokeStrong else Theme.Colors.stroke,
+		elevation.thickness
+	)
+	stroke.Transparency = elevation.transparency
 end
 
 return Theme

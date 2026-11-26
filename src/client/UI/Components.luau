@@ -4,12 +4,163 @@
 ]]
 
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local IconConfig = require(ReplicatedStorage.Shared.IconConfig)
 
 local Components = {}
+
+local function ensureTarget(size: UDim2): UDim2
+	if not UserInputService.TouchEnabled then
+		return size
+	end
+	return UDim2.new(
+		size.X.Scale,
+		if size.X.Scale == 0 then math.max(Theme.Target.minTouch, size.X.Offset) else size.X.Offset,
+		size.Y.Scale,
+		if size.Y.Scale == 0 then math.max(Theme.Target.minTouch, size.Y.Offset) else size.Y.Offset
+	)
+end
+
+function Components.responsiveScale(target: GuiObject): UIScale
+	local scale = Instance.new("UIScale")
+	scale.Name = "ResponsiveScale"
+	scale.Parent = target
+	local viewportConnection: RBXScriptConnection? = nil
+	local cameraChangedConnection: RBXScriptConnection? = nil
+	local function updateScale()
+		local camera = workspace.CurrentCamera
+		if not camera then
+			scale.Scale = 1
+			return
+		end
+		if UserInputService.TouchEnabled then
+			scale.Scale = 1
+		else
+			local fit = math.min(camera.ViewportSize.X / 960, camera.ViewportSize.Y / 600)
+			scale.Scale = math.clamp(fit, 0.85, 1)
+		end
+	end
+	local function bindCamera()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = workspace.CurrentCamera
+		updateScale()
+		if camera then
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+		end
+	end
+	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+	bindCamera()
+	scale.Destroying:Connect(function()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+		end
+		if cameraChangedConnection then
+			cameraChangedConnection:Disconnect()
+		end
+	end)
+	return scale
+end
+
+function Components.tooltip(target: GuiObject, text: string)
+	local tip = Instance.new("TextLabel")
+	tip.Name = "Tooltip"
+	tip.Size = UDim2.fromOffset(220, 0)
+	tip.AutomaticSize = Enum.AutomaticSize.Y
+	tip.BackgroundColor3 = Theme.Colors.surfaceRaised
+	tip.TextColor3 = Theme.Colors.textPrimary
+	tip.Font = Theme.Font.medium
+	tip.TextSize = Theme.TextSize.caption
+	tip.TextWrapped = true
+	tip.Text = text
+	tip.Visible = false
+	tip.Active = false
+	tip.ZIndex = 100
+	Theme.applyPadding(tip, Theme.Space.sm)
+	Theme.applyCorner(tip, Theme.Radius.sm)
+	Theme.applyStroke(tip, Theme.Colors.strokeStrong, Theme.Stroke.hairline)
+	tip.Parent = target
+	tip.Position = UDim2.new(0, 0, 1, Theme.Space.xs)
+	target.MouseEnter:Connect(function()
+		if target.Active then
+			tip.Visible = true
+		end
+	end)
+	target.MouseLeave:Connect(function()
+		tip.Visible = false
+	end)
+end
+
+local function applyButtonState(button: GuiButton)
+	local selected = button:GetAttribute("Selected") == true
+	local disabled = not button.Active
+	local primary = button:GetAttribute("Variant") == "primary"
+	button.BackgroundColor3 = if disabled
+		then Theme.Colors.bgDisabled
+		elseif selected or button:GetAttribute("Pressed") == true then Theme.Colors.bgActive
+		else if primary then Theme.Colors.accentSoft else Theme.Colors.bgAlt
+	if disabled then
+		if not button:GetAttribute("SavedTextColor") then
+			button:SetAttribute("SavedTextColor", button.TextColor3)
+		end
+		button.TextColor3 = Theme.Colors.textDisabled
+	else
+		local savedTextColor = button:GetAttribute("SavedTextColor")
+		if typeof(savedTextColor) == "Color3" then
+			button.TextColor3 = savedTextColor
+			button:SetAttribute("SavedTextColor", nil)
+		end
+	end
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = if selected then Theme.Colors.accent else Theme.Colors.stroke
+		stroke.Thickness = if selected then Theme.Stroke.strong else Theme.Stroke.hairline
+	end
+end
+
+local function bindButtonStates(button: GuiButton)
+	button.Selectable = true
+	button.MouseEnter:Connect(function()
+		if button.Active and button:GetAttribute("Selected") ~= true then
+			local hoverColor = if button:GetAttribute("Variant") == "primary"
+				then Theme.Colors.accent
+				else Theme.Colors.bgHover
+			TweenService:Create(button, Theme.getTween("fast"), { BackgroundColor3 = hoverColor }):Play()
+		end
+	end)
+	button.MouseLeave:Connect(function()
+		button:SetAttribute("Pressed", false)
+		applyButtonState(button)
+	end)
+	button.MouseButton1Down:Connect(function()
+		if button.Active then
+			button:SetAttribute("Pressed", true)
+			applyButtonState(button)
+		end
+	end)
+	button.MouseButton1Up:Connect(function()
+		button:SetAttribute("Pressed", false)
+		applyButtonState(button)
+	end)
+	button.SelectionGained:Connect(function()
+		local stroke = button:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Color = Theme.Colors.focus
+			stroke.Thickness = Theme.Stroke.focus
+		end
+	end)
+	button.SelectionLost:Connect(function()
+		applyButtonState(button)
+	end)
+	button:GetPropertyChangedSignal("Active"):Connect(function()
+		applyButtonState(button)
+	end)
+end
 
 export type IconButtonOpts = {
 	name: string,
@@ -32,6 +183,36 @@ function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim
 	f.BorderSizePixel = 0
 	Theme.applyPanelStyle(f, elevated == true)
 	f.Parent = parent
+	Components.responsiveScale(f)
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(0, 0)
+	local viewportConnection: RBXScriptConnection? = nil
+	local cameraChangedConnection: RBXScriptConnection? = nil
+	local function updateMaxSize()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = workspace.CurrentCamera
+		if camera then
+			constraint.MaxSize = Vector2.new(
+				math.max(240, camera.ViewportSize.X - Theme.Space.xl),
+				math.max(200, camera.ViewportSize.Y - Theme.Space.xl)
+			)
+			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateMaxSize)
+		end
+	end
+	constraint.Parent = f
+	updateMaxSize()
+	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateMaxSize)
+	f.Destroying:Connect(function()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+		end
+		if cameraChangedConnection then
+			cameraChangedConnection:Disconnect()
+		end
+	end)
 	return f
 end
 
@@ -88,10 +269,10 @@ end
 ----------------------------------------------------------------------
 -- Buttons
 ----------------------------------------------------------------------
-function Components.button(parent: Instance, name: string, text: string, size: UDim2?): TextButton
+function Components.button(parent: Instance, name: string, text: string, size: UDim2?, variant: string?): TextButton
 	local b = Instance.new("TextButton")
 	b.Name = name
-	b.Size = size or UDim2.fromOffset(72, 28)
+	b.Size = ensureTarget(size or UDim2.fromOffset(88, Theme.Target.minTouch))
 	b.BackgroundColor3 = Theme.Colors.bgAlt
 	b.BackgroundTransparency = 0.15
 	b.TextColor3 = Theme.Colors.text
@@ -101,22 +282,12 @@ function Components.button(parent: Instance, name: string, text: string, size: U
 	b.AutoButtonColor = false
 	b.BorderSizePixel = 0
 	b.Active = true
+	b:SetAttribute("Variant", variant or "default")
 	Theme.applyCorner(b, Theme.Radius.sm)
-	Theme.applyStroke(b, Theme.Colors.stroke, 1)
+	Theme.applyStroke(b, Theme.Colors.stroke, Theme.Stroke.hairline)
 	b.Parent = parent
-
-	b.MouseEnter:Connect(function()
-		if b:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(b, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgHover }):Play()
-	end)
-	b.MouseLeave:Connect(function()
-		if b:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(b, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgAlt }):Play()
-	end)
+	bindButtonStates(b)
+	Components.tooltip(b, text)
 	return b
 end
 
@@ -124,13 +295,343 @@ function Components.setSelected(btn: GuiObject, selected: boolean)
 	btn:SetAttribute("Selected", selected)
 	if btn:IsA("GuiButton") or btn:IsA("Frame") then
 		local target = if selected then Theme.Colors.bgActive else Theme.Colors.bgAlt
-		TweenService:Create(btn, Theme.Tween.fast, { BackgroundColor3 = target }):Play()
+		TweenService:Create(btn, Theme.getTween("fast"), { BackgroundColor3 = target }):Play()
+		if btn:IsA("GuiButton") then
+			applyButtonState(btn)
+		end
 	end
+end
+
+function Components.setEnabled(btn: GuiButton, enabled: boolean)
+	btn.Active = enabled
+	btn.Selectable = enabled
+	applyButtonState(btn)
+end
+
+function Components.toggle(
+	parent: Instance,
+	name: string,
+	labelText: string,
+	initialValue: boolean,
+	onChanged: (boolean) -> ()
+): TextButton
+	local button = Components.button(
+		parent,
+		name,
+		labelText .. (if initialValue then "  On" else "  Off"),
+		UDim2.fromOffset(180, Theme.Target.minTouch)
+	)
+	button:SetAttribute("Value", initialValue)
+	local function setValue(value: boolean)
+		button:SetAttribute("Value", value)
+		button.Text = labelText .. (if value then "  On" else "  Off")
+		Components.setSelected(button, value)
+	end
+	button.Activated:Connect(function()
+		local value = button:GetAttribute("Value") ~= true
+		setValue(value)
+		onChanged(value)
+	end)
+	setValue(initialValue)
+	return button
+end
+
+local function vectorPiece(
+	parent: Instance,
+	name: string,
+	size: Vector2,
+	position: Vector2,
+	color: Color3,
+	rotation: number?
+): Frame
+	local piece = Instance.new("Frame")
+	piece.Name = name
+	piece.Size = UDim2.fromOffset(size.X, size.Y)
+	piece.Position = UDim2.fromOffset(position.X, position.Y)
+	piece.BackgroundColor3 = color
+	piece.BorderSizePixel = 0
+	piece.Rotation = rotation or 0
+	piece.Parent = parent
+	return piece
+end
+
+function Components.vectorIcon(parent: Instance, kind: string, size: number, tint: Color3?): Frame?
+	local iconKinds: { [string]: boolean } = {
+		Select = true,
+		Roads = true,
+		Zoning = true,
+		Buildings = true,
+		Electricity = true,
+		Water = true,
+		Services = true,
+		Transit = true,
+		Landscaping = true,
+		Districts = true,
+		Demolish = true,
+		Terrain = true,
+	}
+	if not iconKinds[kind] then
+		return nil
+	end
+	local root = Instance.new("Frame")
+	root.Name = "VectorIcon"
+	root.Size = UDim2.fromOffset(size, size)
+	root.AnchorPoint = Vector2.new(0.5, 0)
+	root.Position = UDim2.new(0.5, 0, 0, 3)
+	root.BackgroundTransparency = 1
+	root.Active = false
+	root.Parent = parent
+	local iconColor = tint or Theme.Colors.accentPrimary
+	local muted = Theme.Colors.textSecondary
+	if kind == "Roads" then
+		vectorPiece(root, "Road", Vector2.new(24, 7), Vector2.new(0, 8), muted, nil)
+		for x = 3, 19, 8 do
+			vectorPiece(root, "Lane", Vector2.new(4, 1), Vector2.new(x, 11), Theme.Colors.bg, nil)
+		end
+	elseif kind == "Zoning" or kind == "Districts" then
+		for row = 0, 1 do
+			for column = 0, 1 do
+				local cell = vectorPiece(
+					root,
+					"Cell",
+					Vector2.new(9, 9),
+					Vector2.new(2 + column * 11, 2 + row * 11),
+					iconColor
+				)
+				Theme.applyCorner(cell, 2)
+			end
+		end
+	elseif kind == "Buildings" then
+		for index, height in { 10, 16, 22 } do
+			vectorPiece(root, "Building", Vector2.new(5, height), Vector2.new(2 + (index - 1) * 8, 24 - height), iconColor, nil)
+		end
+	elseif kind == "Electricity" then
+		vectorPiece(root, "BoltTop", Vector2.new(7, 12), Vector2.new(8, 0), iconColor, 20)
+		vectorPiece(root, "BoltBottom", Vector2.new(7, 12), Vector2.new(7, 12), iconColor, 20)
+	elseif kind == "Water" then
+		local drop = vectorPiece(root, "Drop", Vector2.new(13, 13), Vector2.new(5, 2), iconColor, 45)
+		Theme.applyCorner(drop, 6)
+		local base = vectorPiece(root, "Base", Vector2.new(14, 12), Vector2.new(5, 10), iconColor)
+		Theme.applyCorner(base, 6)
+	elseif kind == "Services" then
+		vectorPiece(root, "CrossVertical", Vector2.new(7, 23), Vector2.new(8, 0), iconColor)
+		vectorPiece(root, "CrossHorizontal", Vector2.new(23, 7), Vector2.new(0, 8), iconColor)
+	elseif kind == "Transit" then
+		vectorPiece(root, "Route", Vector2.new(24, 3), Vector2.new(0, 10), muted)
+		for _, x in { 1, 9, 17 } do
+			local stop = vectorPiece(root, "Stop", Vector2.new(8, 8), Vector2.new(x, 7), iconColor)
+			Theme.applyCorner(stop, Theme.Radius.pill)
+		end
+	elseif kind == "Landscaping" then
+		vectorPiece(root, "Trunk", Vector2.new(4, 12), Vector2.new(10, 12), muted)
+		for _, position in { Vector2.new(4, 4), Vector2.new(11, 0), Vector2.new(15, 7) } do
+			local leaf = vectorPiece(root, "Leaf", Vector2.new(9, 9), position, iconColor)
+			Theme.applyCorner(leaf, Theme.Radius.pill)
+		end
+	elseif kind == "Demolish" then
+		vectorPiece(root, "CrossDown", Vector2.new(4, 26), Vector2.new(10, -1), iconColor, 45)
+		vectorPiece(root, "CrossUp", Vector2.new(4, 26), Vector2.new(10, -1), iconColor, -45)
+	elseif kind == "Terrain" then
+		for index, width in { 9, 16, 23 } do
+			vectorPiece(root, "Contour", Vector2.new(width, 3), Vector2.new((24 - width) / 2, index * 6), iconColor)
+		end
+	else
+		local outline = vectorPiece(root, "Target", Vector2.new(18, 18), Vector2.new(3, 3), iconColor)
+		outline.BackgroundTransparency = 1
+		Theme.applyStroke(outline, iconColor, Theme.Stroke.strong)
+		vectorPiece(root, "TargetCenter", Vector2.new(4, 4), Vector2.new(10, 10), iconColor)
+	end
+	return root
+end
+
+function Components.slider(
+	parent: Instance,
+	name: string,
+	labelText: string,
+	minimum: number,
+	maximum: number,
+	initialValue: number,
+	formatValue: ((number) -> string)?,
+	onChanged: (number) -> ()
+): Frame
+	local root = Instance.new("Frame")
+	root.Name = name
+	root.Size = UDim2.new(1, 0, 0, 72)
+	root.BackgroundTransparency = 1
+	root.Parent = parent
+	local readout = Components.label(root, "Readout", "", UDim2.new(1, 0, 0, 22))
+	local track = Instance.new("TextButton")
+	track.Name = "Track"
+	track.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
+	track.Position = UDim2.fromOffset(0, 28)
+	track.Text = ""
+	track.AutoButtonColor = false
+	track.BackgroundColor3 = Theme.Colors.surfaceInset
+	track.BorderSizePixel = 0
+	Theme.applyCorner(track, Theme.Radius.pill)
+	track.Parent = root
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.BackgroundColor3 = Theme.Colors.accentPrimary
+	fill.BorderSizePixel = 0
+	Theme.applyCorner(fill, Theme.Radius.pill)
+	fill.Parent = track
+	local thumb = Instance.new("Frame")
+	thumb.Name = "Thumb"
+	thumb.AnchorPoint = Vector2.new(0.5, 0.5)
+	thumb.Size = UDim2.fromOffset(20, 20)
+	thumb.BackgroundColor3 = Theme.Colors.textPrimary
+	thumb.BorderSizePixel = 0
+	Theme.applyCorner(thumb, Theme.Radius.pill)
+	Theme.applyStroke(thumb, Theme.Colors.accentPrimary, Theme.Stroke.strong)
+	thumb.Parent = track
+	local value = math.clamp(initialValue, minimum, maximum)
+	local dragging = false
+	local function render(nextValue: number, notify: boolean)
+		value = math.clamp(nextValue, minimum, maximum)
+		local alpha = math.clamp((value - minimum) / math.max(maximum - minimum, 1e-6), 0, 1)
+		fill.Size = UDim2.fromScale(alpha, 1)
+		thumb.Position = UDim2.fromScale(alpha, 0.5)
+		readout.Text = labelText .. ": " .. (if formatValue then formatValue(value) else string.format("%.0f", value))
+		if notify then
+			onChanged(value)
+		end
+	end
+	local function update(input: InputObject)
+		local width = math.max(1, track.AbsoluteSize.X)
+		local alpha = math.clamp((input.Position.X - track.AbsolutePosition.X) / width, 0, 1)
+		render(minimum + (maximum - minimum) * alpha, true)
+	end
+	track.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			update(input)
+		end
+	end)
+	track.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	track.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			update(input)
+		end
+	end)
+	render(value, false)
+	return root
+end
+
+function Components.tabs(
+	parent: Instance,
+	name: string,
+	items: { string },
+	initialSelection: string,
+	onSelected: (string) -> ()
+): (Frame, (string) -> ())
+	local root = Instance.new("Frame")
+	root.Name = name
+	root.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
+	root.BackgroundTransparency = 1
+	root.Parent = parent
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, Theme.Space.xs)
+	layout.Parent = root
+	local buttons: { [string]: TextButton } = {}
+	local function setSelected(value: string)
+		for item, button in buttons do
+			Components.setSelected(button, item == value)
+		end
+	end
+	for index, item in items do
+		local button = Components.button(root, item, item, UDim2.new(0, 0, 0, Theme.Target.minTouch))
+		button.AutomaticSize = Enum.AutomaticSize.X
+		button.LayoutOrder = index
+		buttons[item] = button
+		button.Activated:Connect(function()
+			setSelected(item)
+			onSelected(item)
+		end)
+	end
+	setSelected(initialSelection)
+	return root, setSelected
+end
+
+function Components.listRow(parent: Instance, name: string, text: string, onClick: (() -> ())?): TextButton
+	local row = Components.button(parent, name, text, UDim2.new(1, 0, 0, Theme.Target.minTouch))
+	row.TextXAlignment = Enum.TextXAlignment.Left
+	row.TextWrapped = true
+	Theme.applyPadding(row, Theme.Space.md)
+	if onClick then
+		row.Activated:Connect(onClick)
+	end
+	return row
+end
+
+function Components.card(parent: Instance, name: string, size: UDim2, elevated: boolean?): Frame
+	local root = Components.panel(parent, name, size, nil, elevated)
+	Theme.applyPadding(root, Theme.Space.md)
+	return root
+end
+
+function Components.progressBar(parent: Instance, name: string, value: number, tint: Color3?): Frame
+	local track = Instance.new("Frame")
+	track.Name = name
+	track.Size = UDim2.new(1, 0, 0, Theme.Space.sm)
+	track.BackgroundColor3 = Theme.Colors.surfaceInset
+	track.BorderSizePixel = 0
+	Theme.applyCorner(track, Theme.Radius.pill)
+	track.Parent = parent
+	local fill = Instance.new("Frame")
+	fill.Name = "Fill"
+	fill.Size = UDim2.fromScale(math.clamp(value, 0, 1), 1)
+	fill.BackgroundColor3 = tint or Theme.Colors.accentPrimary
+	fill.BorderSizePixel = 0
+	Theme.applyCorner(fill, Theme.Radius.pill)
+	fill.Parent = track
+	return track
+end
+
+function Components.modal(parent: Instance, name: string, size: UDim2): (Frame, Frame)
+	local scrim = Instance.new("Frame")
+	scrim.Name = name .. "Scrim"
+	scrim.Size = UDim2.fromScale(1, 1)
+	scrim.BackgroundColor3 = Theme.Colors.bg
+	scrim.BackgroundTransparency = Theme.Transparency.overlay
+	scrim.BorderSizePixel = 0
+	scrim.ZIndex = 80
+	scrim.Parent = parent
+	local body = Components.panel(
+		scrim,
+		name,
+		size,
+		UDim2.fromScale(0.5, 0.5),
+		true
+	)
+	body.AnchorPoint = Vector2.new(0.5, 0.5)
+	body.ZIndex = 81
+	return scrim, body
+end
+
+function Components.scrollArea(parent: Instance, name: string, size: UDim2): ScrollingFrame
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = name
+	scroll.Size = size
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 6
+	scroll.ScrollBarImageColor3 = Theme.Colors.strokeStrong
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.CanvasSize = UDim2.new()
+	scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+	scroll.Parent = parent
+	return scroll
 end
 
 --- Icon tile: verified imageId or glyph fallback. Never uses invented asset IDs.
 function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButton
-	local size = opts.size or UDim2.fromOffset(48, 48)
+	local size = ensureTarget(opts.size or UDim2.fromOffset(48, 48))
 	local btn = Instance.new("TextButton")
 	btn.Name = opts.name
 	btn.Size = size
@@ -141,8 +642,9 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 	btn.BorderSizePixel = 0
 	btn.Active = true
 	Theme.applyCorner(btn, Theme.Radius.sm)
-	Theme.applyStroke(btn, Theme.Colors.stroke, 1)
+	Theme.applyStroke(btn, Theme.Colors.stroke, Theme.Stroke.hairline)
 	btn.Parent = parent
+	bindButtonStates(btn)
 
 	local imageId = if typeof(opts.imageId) == "string"
 			and opts.imageId ~= ""
@@ -159,13 +661,13 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 		img.Image = imageId
 		img.ScaleType = Enum.ScaleType.Fit
 		img.Parent = btn
-	else
+	elseif not Components.vectorIcon(btn, opts.name, 24, opts.tint) then
 		local glyph = Instance.new("TextLabel")
 		glyph.Name = "Glyph"
 		glyph.BackgroundTransparency = 1
 		glyph.Size = UDim2.new(1, 0, 1, if opts.caption then -16 else 0)
 		glyph.Font = Theme.Font.bold
-		glyph.TextSize = if opts.caption then 16 else 18
+		glyph.TextSize = if opts.caption then Theme.TextSize.md else Theme.TextSize.lg
 		glyph.TextColor3 = opts.tint or Theme.Colors.text
 		glyph.Text = opts.glyph or "·"
 		glyph.Parent = btn
@@ -178,25 +680,14 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 		cap.Size = UDim2.new(1, -4, 0, 14)
 		cap.Position = UDim2.new(0, 2, 1, -15)
 		cap.Font = Theme.Font.medium
-		cap.TextSize = 10
-		cap.TextColor3 = Theme.Colors.textDim
+		cap.TextSize = Theme.TextSize.caption
+		cap.TextColor3 = Theme.Colors.textSecondary
 		cap.Text = opts.caption
 		cap.TextTruncate = Enum.TextTruncate.AtEnd
 		cap.Parent = btn
 	end
 
-	btn.MouseEnter:Connect(function()
-		if btn:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(btn, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgHover }):Play()
-	end)
-	btn.MouseLeave:Connect(function()
-		if btn:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(btn, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgAlt }):Play()
-	end)
+	Components.tooltip(btn, opts.caption or opts.name)
 	if opts.onClick then
 		btn.MouseButton1Click:Connect(opts.onClick)
 	end
@@ -238,15 +729,16 @@ export type ToolTileOpts = {
 function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	local btn = Instance.new("TextButton")
 	btn.Name = opts.name
-	btn.Size = UDim2.fromOffset(100, 72)
+	btn.Size = ensureTarget(UDim2.fromOffset(132, 76))
 	btn.BackgroundColor3 = Theme.Colors.bgAlt
 	btn.BackgroundTransparency = 0.1
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.BorderSizePixel = 0
 	Theme.applyCorner(btn, Theme.Radius.sm)
-	Theme.applyStroke(btn, Theme.Colors.stroke, 1)
+	Theme.applyStroke(btn, Theme.Colors.stroke, Theme.Stroke.hairline)
 	btn.Parent = parent
+	bindButtonStates(btn)
 
 	local swatch = Instance.new("Frame")
 	swatch.Name = "Swatch"
@@ -261,7 +753,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	glyph.BackgroundTransparency = 1
 	glyph.Size = UDim2.fromScale(1, 1)
 	glyph.Font = Theme.Font.bold
-	glyph.TextSize = 14
+	glyph.TextSize = Theme.TextSize.md
 	glyph.TextColor3 = Theme.Colors.text
 	glyph.Text = opts.glyph or "·"
 	glyph.Parent = swatch
@@ -272,7 +764,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	title.Size = UDim2.new(1, -44, 0, 16)
 	title.Position = UDim2.new(0, 40, 0, 6)
 	title.Font = Theme.Font.medium
-	title.TextSize = Theme.TextSize.xs
+	title.TextSize = Theme.TextSize.sm
 	title.TextColor3 = Theme.Colors.text
 	title.TextXAlignment = Enum.TextXAlignment.Left
 	title.TextTruncate = Enum.TextTruncate.AtEnd
@@ -285,7 +777,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	cost.Size = UDim2.new(1, -44, 0, 14)
 	cost.Position = UDim2.new(0, 40, 0, 24)
 	cost.Font = Theme.Font.mono
-	cost.TextSize = 10
+	cost.TextSize = Theme.TextSize.caption
 	cost.TextXAlignment = Enum.TextXAlignment.Left
 	cost.Text = opts.costText or ""
 	cost.Parent = btn
@@ -296,8 +788,8 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	hint.Size = UDim2.new(1, -12, 0, 14)
 	hint.Position = UDim2.new(0, 8, 1, -18)
 	hint.Font = Theme.Font.regular
-	hint.TextSize = 10
-	hint.TextColor3 = Theme.Colors.textMuted
+	hint.TextSize = Theme.TextSize.caption
+	hint.TextColor3 = Theme.Colors.textSecondary
 	hint.TextXAlignment = Enum.TextXAlignment.Left
 	hint.TextTruncate = Enum.TextTruncate.AtEnd
 	hint.Text = opts.hint or ""
@@ -305,24 +797,11 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 
 	local function applyAfford(ok: boolean?)
 		local affordable = ok ~= false
-		cost.TextColor3 = if affordable then Theme.Colors.success else Theme.Colors.danger
-		btn.BackgroundTransparency = if affordable then 0.1 else 0.35
+		cost.TextColor3 = if affordable then Theme.Colors.positive else Theme.Colors.warning
+		btn:SetAttribute("Affordable", affordable)
 	end
 	applyAfford(opts.affordable)
-	btn:SetAttribute("Affordable", opts.affordable ~= false)
-
-	btn.MouseEnter:Connect(function()
-		if btn:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(btn, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgHover }):Play()
-	end)
-	btn.MouseLeave:Connect(function()
-		if btn:GetAttribute("Selected") then
-			return
-		end
-		TweenService:Create(btn, Theme.Tween.fast, { BackgroundColor3 = Theme.Colors.bgAlt }):Play()
-	end)
+	Components.tooltip(btn, table.concat({ opts.title, opts.costText or "", opts.hint or "" }, " · "))
 	if opts.onClick then
 		btn.MouseButton1Click:Connect(opts.onClick)
 	end
@@ -335,9 +814,8 @@ end
 function Components.setToolTileAffordable(btn: TextButton, affordable: boolean)
 	local cost = btn:FindFirstChild("Cost")
 	if cost and cost:IsA("TextLabel") then
-		cost.TextColor3 = if affordable then Theme.Colors.success else Theme.Colors.danger
+		cost.TextColor3 = if affordable then Theme.Colors.positive else Theme.Colors.warning
 	end
-	btn.BackgroundTransparency = if affordable then 0.1 else 0.35
 	btn:SetAttribute("Affordable", affordable)
 end
 

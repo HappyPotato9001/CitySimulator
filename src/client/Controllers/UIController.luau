@@ -92,6 +92,7 @@ local settingsOpen = false
 local milestonesOpen = false
 local analyticsOpen = false
 local eventCenterOpen = false
+local eventCenterSizeConnection: RBXScriptConnection? = nil
 local lastState: Types.CityStateSnapshot? = nil
 local tutorialBudgetViewed = false
 local tutorialSaveVerified = false
@@ -162,7 +163,46 @@ local clearCityView: () -> ()
 local setCityView: (string?) -> ()
 
 local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2, elevated: boolean?): Frame
-	return Components.panel(parent, name, size, pos, elevated or false)
+	local frame = Components.panel(parent, name, size, pos, elevated or false)
+	local constraint = frame:FindFirstChildOfClass("UISizeConstraint")
+	local viewportConnection: RBXScriptConnection? = nil
+	local cameraChangedConnection: RBXScriptConnection? = nil
+	local function updateForViewport()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+			viewportConnection = nil
+		end
+		local camera = workspace.CurrentCamera
+		if not camera or not constraint then
+			return
+		end
+		local top = Theme.Layout.topBarHeight + Theme.Space.md
+		local availableHeight = math.max(200, camera.ViewportSize.Y - top - Theme.Space.xl)
+		constraint.MaxSize = Vector2.new(
+			math.max(240, camera.ViewportSize.X - Theme.Space.xl),
+			availableHeight
+		)
+		if pos.Y.Scale == 0 and pos.Y.Offset > 0 then
+			frame.Position = UDim2.new(
+				pos.X.Scale,
+				pos.X.Offset,
+				pos.Y.Scale,
+				math.min(pos.Y.Offset, math.max(top, camera.ViewportSize.Y - frame.AbsoluteSize.Y - Theme.Space.md))
+			)
+		end
+		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateForViewport)
+	end
+	updateForViewport()
+	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateForViewport)
+	frame.Destroying:Connect(function()
+		if viewportConnection then
+			viewportConnection:Disconnect()
+		end
+		if cameraChangedConnection then
+			cameraChangedConnection:Disconnect()
+		end
+	end)
+	return frame
 end
 
 local function label(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2?): TextLabel
@@ -206,7 +246,7 @@ end
 local function flashLabel(lbl: TextLabel, good: boolean)
 	local target = lbl.TextColor3
 	lbl.TextColor3 = if good then Theme.Colors.success else Theme.Colors.danger
-	TweenService:Create(lbl, Theme.Tween.valueFlash, { TextColor3 = target }):Play()
+	TweenService:Create(lbl, Theme.getTween("valueFlash"), { TextColor3 = target }):Play()
 end
 
 local function isTyping(): boolean
@@ -548,7 +588,7 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 		local valLbl = demandValueLabels[key]
 		local reasonLbl = demandReasonLabels[key]
 		if fill then
-			TweenService:Create(fill, Theme.Tween.normal, {
+			TweenService:Create(fill, Theme.getTween("normal"), {
 				Size = UDim2.new(math.clamp(value / 100, 0, 1), 0, 1, 0),
 			}):Play()
 			fill.BackgroundColor3 = colors[key]
@@ -1624,18 +1664,27 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 	end
 	eventCenterBody.Text = header
 
+	if eventCenterSizeConnection then
+		eventCenterSizeConnection:Disconnect()
+		eventCenterSizeConnection = nil
+	end
 	eventCenterList:ClearAllChildren()
 	local layout = Instance.new("UIListLayout")
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
+	layout.Padding = UDim.new(0, Theme.Space.sm)
 	layout.Parent = eventCenterList
+	eventCenterSizeConnection = layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if eventCenterList then
+			eventCenterList.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + Theme.Space.md)
+		end
+	end)
 
 	local order = 0
 	local function addEntry(entry: Types.EventCenterEntry, dismissable: boolean)
 		order += 1
 		local row = Instance.new("Frame")
 		row.Name = entry.id
-		row.Size = UDim2.new(1, -8, 0, 72)
+		row.Size = UDim2.new(1, -8, 0, if UserInputService.TouchEnabled then 104 else 72)
 		row.BackgroundColor3 = Theme.Colors.bgElevated
 		row.BackgroundTransparency = 0.1
 		row.BorderSizePixel = 0
@@ -1644,15 +1693,15 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		Theme.applyCorner(row, Theme.Radius.sm)
 		local sevColor = if entry.severity == "critical"
 			then Theme.Colors.danger
-			elseif entry.severity == "warning" then Color3.fromRGB(220, 160, 60)
-			elseif entry.severity == "success" then Color3.fromRGB(80, 180, 110)
-			else Theme.Colors.textDim
+			elseif entry.severity == "warning" then Theme.Colors.warning
+			elseif entry.severity == "success" then Theme.Colors.positive
+			else Theme.Colors.textSecondary
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.new(1, -90, 0, 18)
 		title.Position = UDim2.new(0, 8, 0, 4)
 		title.BackgroundTransparency = 1
 		title.Font = Theme.Font.bold
-		title.TextSize = Theme.TextSize.xs
+		title.TextSize = Theme.TextSize.sm
 		title.TextXAlignment = Enum.TextXAlignment.Left
 		title.TextColor3 = sevColor
 		title.Text = string.format("[%s] %s", entry.category, entry.title)
@@ -1662,44 +1711,28 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		body.Position = UDim2.new(0, 8, 0, 22)
 		body.BackgroundTransparency = 1
 		body.Font = Theme.Font.mono
-		body.TextSize = 11
+		body.TextSize = Theme.TextSize.caption
 		body.TextXAlignment = Enum.TextXAlignment.Left
 		body.TextYAlignment = Enum.TextYAlignment.Top
 		body.TextWrapped = true
-		body.TextColor3 = Theme.Colors.textDim
+		body.TextColor3 = Theme.Colors.textSecondary
 		body.Text = entry.explanation .. "\n→ " .. entry.suggestedAction
 		body.Parent = row
 		if typeof(entry.x) == "number" and typeof(entry.z) == "number" then
-			local focusBtn = Instance.new("TextButton")
-			focusBtn.Size = UDim2.fromOffset(52, 22)
-			focusBtn.Position = UDim2.new(1, -60, 0, 6)
-			focusBtn.BackgroundColor3 = Theme.Colors.accent
-			focusBtn.TextColor3 = Color3.new(1, 1, 1)
-			focusBtn.Font = Theme.Font.bold
-			focusBtn.TextSize = 11
-			focusBtn.Text = "Focus"
-			focusBtn.Parent = row
-			Theme.applyCorner(focusBtn, Theme.Radius.sm)
+			local focusBtn = Components.button(row, "Focus", "Focus", UDim2.fromOffset(64, 32))
+			focusBtn.Position = UDim2.new(1, -72, 0, 6)
 			local gx, gz = entry.x, entry.z
-			focusBtn.MouseButton1Click:Connect(function()
+			focusBtn.Activated:Connect(function()
 				local world = GridUtil.gridToWorld(gx, gz, Config.MAP_HEIGHT)
 				CameraController.focusOn(world)
 				Notify.push(string.format("Focused (%d,%d)", gx, gz), "info")
 			end)
 		end
 		if dismissable and entry.kind == "CityEvent" then
-			local disBtn = Instance.new("TextButton")
-			disBtn.Size = UDim2.fromOffset(52, 22)
-			disBtn.Position = UDim2.new(1, -60, 0, 34)
-			disBtn.BackgroundColor3 = Theme.Colors.bgAlt
-			disBtn.TextColor3 = Theme.Colors.textDim
-			disBtn.Font = Theme.Font.bold
-			disBtn.TextSize = 11
-			disBtn.Text = "Dismiss"
-			disBtn.Parent = row
-			Theme.applyCorner(disBtn, Theme.Radius.sm)
+			local disBtn = Components.button(row, "Dismiss", "Dismiss", UDim2.fromOffset(72, 32))
+			disBtn.Position = UDim2.new(1, -80, 0, if UserInputService.TouchEnabled then 54 else 34)
 			local eid = entry.id
-			disBtn.MouseButton1Click:Connect(function()
+			disBtn.Activated:Connect(function()
 				task.spawn(function()
 					local ok, result = pcall(function()
 						return remotes.DismissCityEvent:InvokeServer(eid)
@@ -1757,11 +1790,11 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			t.Position = UDim2.new(0, 8, 0, 4)
 			t.BackgroundTransparency = 1
 			t.Font = Theme.Font.mono
-			t.TextSize = 11
+			t.TextSize = Theme.TextSize.caption
 			t.TextXAlignment = Enum.TextXAlignment.Left
 			t.TextYAlignment = Enum.TextYAlignment.Top
 			t.TextWrapped = true
-			t.TextColor3 = Theme.Colors.textDim
+			t.TextColor3 = Theme.Colors.textSecondary
 			t.Text = string.format(
 				"%s %s\n%s · %s · %s",
 				if g.claimed then "✓" elseif g.complete then "★" else "○",
@@ -1772,18 +1805,10 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			)
 			t.Parent = row
 			if g.complete and not g.claimed then
-				local claim = Instance.new("TextButton")
-				claim.Size = UDim2.fromOffset(56, 24)
-				claim.Position = UDim2.new(1, -64, 0.5, -12)
-				claim.BackgroundColor3 = Color3.fromRGB(80, 160, 100)
-				claim.TextColor3 = Color3.new(1, 1, 1)
-				claim.Font = Theme.Font.bold
-				claim.TextSize = 11
-				claim.Text = "Claim"
-				claim.Parent = row
-				Theme.applyCorner(claim, Theme.Radius.sm)
+				local claim = Components.button(row, "Claim", "Claim", UDim2.fromOffset(72, 32), "primary")
+				claim.Position = UDim2.new(1, -80, 0.5, -Theme.Target.minTouch / 2)
 				local gid = g.id
-				claim.MouseButton1Click:Connect(function()
+		claim.Activated:Connect(function()
 					task.spawn(function()
 						local ok, result = pcall(function()
 							return remotes.ClaimGoal:InvokeServer(gid)
@@ -1804,8 +1829,8 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		hf.Size = UDim2.new(1, -8, 0, 60)
 		hf.BackgroundTransparency = 1
 		hf.Font = Theme.Font.mono
-		hf.TextSize = 11
-		hf.TextColor3 = Theme.Colors.textDim
+		hf.TextSize = Theme.TextSize.caption
+		hf.TextColor3 = Theme.Colors.textSecondary
 		hf.TextXAlignment = Enum.TextXAlignment.Left
 		hf.TextYAlignment = Enum.TextYAlignment.Top
 		hf.TextWrapped = true
@@ -1820,12 +1845,13 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		hf.Parent = eventCenterList
 	end
 
-	eventCenterList.CanvasSize = UDim2.new(0, 0, 0, order * 78)
+	eventCenterList.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + Theme.Space.md)
 end
 
 local function applyPlayerSettings(settings: Types.PlayerSettings)
 	localSettings = settings
 	Feedback.setEnabled(settings.uiSounds == true)
+	Theme.setReducedMotion(settings.reducedMotion == true)
 	CameraController.applySettings(settings.cameraSpeed, settings.reducedMotion)
 	EnvironmentController.applySettings(settings)
 end
@@ -1991,7 +2017,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	gui.Name = "CityHUD"
 	gui.ResetOnSpawn = false
 	gui.Enabled = true
-	gui.IgnoreGuiInset = true
+	gui.IgnoreGuiInset = false
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 10
 	gui.Parent = playerGui
@@ -2003,16 +2030,27 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	local top = panel(gui, "TopBar", UDim2.new(1, -24, 0, Theme.Layout.topBarHeight), UDim2.new(0, 12, 0, 8))
 	Theme.applyPanelStyle(top, true)
-	Theme.applyPadding(top, Theme.Space.sm)
+	top.ClipsDescendants = true
+	local topContent = Instance.new("ScrollingFrame")
+	topContent.Name = "Contents"
+	topContent.Position = UDim2.fromOffset(Theme.Space.sm, 0)
+	topContent.Size = UDim2.new(1, -Theme.Space.md, 1, 0)
+	topContent.BackgroundTransparency = 1
+	topContent.BorderSizePixel = 0
+	topContent.ScrollBarThickness = 0
+	topContent.ScrollingDirection = Enum.ScrollingDirection.X
+	topContent.AutomaticCanvasSize = Enum.AutomaticSize.X
+	topContent.CanvasSize = UDim2.new()
+	topContent.Parent = top
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
 	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	topLayout.Padding = UDim.new(0, Theme.Space.sm)
 	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	topLayout.Parent = top
+	topLayout.Parent = topContent
 
 	local function topSeg(name: string, order: number): Frame
-		local seg = Components.segment(top, name)
+		local seg = Components.segment(topContent, name)
 		seg.LayoutOrder = order
 		return seg
 	end
@@ -2023,7 +2061,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	cityNameLabel.TextSize = Theme.TextSize.sm
 	cityNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	Components.separator(top, 2)
+	Components.separator(topContent, 2)
 
 	local moneySeg = topSeg("Money", 3)
 	moneyLabel = label(moneySeg, "Money", FormatUtil.money(Config.STARTING_MONEY), UDim2.fromOffset(96, 22))
@@ -2039,7 +2077,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	netLabel = label(moneySeg, "Net", "Net +$0", UDim2.fromOffset(88, 22))
 	netLabel.TextSize = Theme.TextSize.xs
 
-	Components.separator(top, 4)
+	Components.separator(topContent, 4)
 
 	local demoSeg = topSeg("Demo", 5)
 	popLabel = label(demoSeg, "Pop", "Pop 0", UDim2.fromOffset(88, 22))
@@ -2047,7 +2085,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	happyLabel = label(demoSeg, "Happy", "♥ 55", UDim2.fromOffset(52, 22))
 	happyLabel.TextSize = Theme.TextSize.sm
 
-	Components.separator(top, 6)
+	Components.separator(topContent, 6)
 
 	local timeSeg = topSeg("Time", 7)
 	dayLabel = label(timeSeg, "Day", "Day 1", UDim2.fromOffset(56, 22))
@@ -2060,9 +2098,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local speedCluster = Instance.new("Frame")
 	speedCluster.Name = "Speed"
 	speedCluster.BackgroundTransparency = 1
-	speedCluster.Size = UDim2.fromOffset(132, 26)
+	speedCluster.Size = UDim2.fromOffset(188, Theme.Target.minTouch)
 	speedCluster.LayoutOrder = 8
-	speedCluster.Parent = top
+	speedCluster.Parent = topContent
 	local sLayout = Instance.new("UIListLayout")
 	sLayout.FillDirection = Enum.FillDirection.Horizontal
 	sLayout.Padding = UDim.new(0, 3)
@@ -2086,15 +2124,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 	setSpeedSelected(Config.DEFAULT_SIM_SPEED)
 
-	Components.separator(top, 9)
+	Components.separator(topContent, 9)
 
 	local mgmt = Instance.new("Frame")
 	mgmt.Name = "Management"
 	mgmt.BackgroundTransparency = 1
-	mgmt.Size = UDim2.fromOffset(0, 26)
+	mgmt.Size = UDim2.fromOffset(0, Theme.Target.minTouch)
 	mgmt.AutomaticSize = Enum.AutomaticSize.X
 	mgmt.LayoutOrder = 10
-	mgmt.Parent = top
+	mgmt.Parent = topContent
 	local mLayout = Instance.new("UIListLayout")
 	mLayout.FillDirection = Enum.FillDirection.Horizontal
 	mLayout.Padding = UDim.new(0, 3)
@@ -2194,7 +2232,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	mgmtBtn("Help", "?", toggleHelp)
 
-	saveLabel = label(top, "SaveStatus", "Save —", UDim2.fromOffset(160, 20))
+	saveLabel = label(topContent, "SaveStatus", "Save —", UDim2.fromOffset(160, 20))
+	saveLabel.LayoutOrder = 11
 	saveLabel.LayoutOrder = 11
 	saveLabel.TextSize = Theme.TextSize.xs
 	saveLabel.TextColor3 = Theme.Colors.textDim
@@ -3284,7 +3323,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Settings panel (Phase 10 visuals)
 	------------------------------------------------------------------
 	settingsPanel =
-		panel(gui, "Settings", UDim2.new(0, 340, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+		panel(gui, "Settings", UDim2.new(0, 360, 0, 560), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
 	settingsPanel.Visible = false
 	Theme.applyPadding(settingsPanel, Theme.Space.md)
 	local settingsTitle = label(settingsPanel, "T", "Settings", UDim2.new(1, -90, 0, 22))
@@ -3293,29 +3332,33 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		label(settingsPanel, "Version", "v" .. ReleaseConfig.VERSION, UDim2.new(0, 90, 0, 20), UDim2.new(1, -90, 0, 0))
 	versionLabel.TextXAlignment = Enum.TextXAlignment.Right
 	versionLabel.TextColor3 = Theme.Colors.textDim
+	local settingsScroll = Components.scrollArea(settingsPanel, "SettingsScroll", UDim2.new(1, 0, 1, -112))
+	settingsScroll.Position = UDim2.fromOffset(0, 32)
+	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+	settingsScroll.CanvasSize = UDim2.fromOffset(0, 584)
 
 	local function settingsRow(name: string, y: number, caption: string, onClick: () -> ()): TextButton
-		local btn = button(settingsPanel, name, caption, UDim2.new(1, 0, 0, 28))
+		local btn = button(settingsScroll, name, caption, UDim2.new(1, 0, 0, 44))
 		btn.Position = UDim2.new(0, 0, 0, y)
-		btn.MouseButton1Click:Connect(onClick)
+		btn.Activated:Connect(onClick)
 		return btn
 	end
 
-	local soundBtn = settingsRow("Sound", 36, "UI sounds: Off", function()
+	local soundBtn = settingsRow("Sound", 0, "UI sounds: Off", function()
 		localSettings.uiSounds = not localSettings.uiSounds
 		soundBtn.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
 		pushSettingsToServer()
 	end)
 
 	local qualityNames = { "Low", "Medium", "High" }
-	local qualityBtn = settingsRow("Quality", 68, "Visual quality: Medium", function()
+	local qualityBtn = settingsRow("Quality", 48, "Visual quality: Medium", function()
 		local q = (localSettings.visualQuality or 2) % 3 + 1
 		localSettings.visualQuality = q
 		qualityBtn.Text = "Visual quality: " .. qualityNames[q]
 		pushSettingsToServer()
 	end)
 
-	local camBtn = settingsRow("CamSpeed", 100, "Camera speed: 1.0×", function()
+	local camBtn = settingsRow("CamSpeed", 96, "Camera speed: 1.0×", function()
 		local speeds = { 0.5, 1, 1.5, 2 }
 		local cur = localSettings.cameraSpeed or 1
 		local next = speeds[1]
@@ -3330,13 +3373,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		pushSettingsToServer()
 	end)
 
-	local motionBtn = settingsRow("Motion", 132, "Reduced motion: Off", function()
+	local motionBtn = settingsRow("Motion", 144, "Reduced motion: Off", function()
 		localSettings.reducedMotion = not localSettings.reducedMotion
+		Theme.setReducedMotion(localSettings.reducedMotion)
 		motionBtn.Text = if localSettings.reducedMotion then "Reduced motion: On" else "Reduced motion: Off"
 		pushSettingsToServer()
 	end)
 
-	local dayNightBtn = settingsRow("DayNight", 164, "Day/night cycle: On", function()
+	local dayNightBtn = settingsRow("DayNight", 192, "Day/night cycle: On", function()
 		localSettings.dayNightEnabled = localSettings.dayNightEnabled == false
 		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false
 			then "Day/night cycle: On"
@@ -3344,7 +3388,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		pushSettingsToServer()
 	end)
 
-	local weatherVisBtn = settingsRow("WeatherVis", 196, "Weather effects: On", function()
+	local weatherVisBtn = settingsRow("WeatherVis", 240, "Weather effects: On", function()
 		localSettings.weatherEnabled = localSettings.weatherEnabled == false
 		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false
 			then "Weather effects: On"
@@ -3352,7 +3396,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		pushSettingsToServer()
 	end)
 
-	local furnBtn = settingsRow("Furniture", 228, "Street furniture: On", function()
+	local furnBtn = settingsRow("Furniture", 288, "Street furniture: On", function()
 		localSettings.streetFurniture = localSettings.streetFurniture == false
 		furnBtn.Text = if localSettings.streetFurniture ~= false
 			then "Street furniture: On"
@@ -3360,7 +3404,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		pushSettingsToServer()
 	end)
 
-	local weatherForceBtn = settingsRow("WeatherForce", 260, "Weather override: Auto", function()
+	local weatherForceBtn = settingsRow("WeatherForce", 336, "Weather override: Auto", function()
 		weatherCycleIndex = (weatherCycleIndex % (#VisualConfig.WEATHER_ORDER + 1)) + 1
 		local id = if weatherCycleIndex > #VisualConfig.WEATHER_ORDER
 			then "Auto"
@@ -3378,7 +3422,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local rebuildFurn = settingsRow("RebuildFurn", 292, "Rebuild street furniture", function()
+	local rebuildFurn = settingsRow("RebuildFurn", 384, "Rebuild street furniture", function()
 		task.spawn(function()
 			local ok, result = pcall(function()
 				return remotes.RebuildStreetFurniture:InvokeServer()
@@ -3390,21 +3434,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local saveBtn = settingsRow("SaveNow", 324, "Save city now", function()
+	local saveBtn = settingsRow("SaveNow", 432, "Save city now", function()
 		task.spawn(function()
 			local result = remotes.RequestManualSave:InvokeServer()
 			Notify.push((result and result.message) or "Save", if result and result.ok then "success" else "error")
 		end)
 	end)
 
-	local replayTut = settingsRow("ReplayTut", 356, "Replay tutorial", function()
+	local replayTut = settingsRow("ReplayTut", 480, "Replay tutorial", function()
 		tutorialLabel:SetAttribute("Step", 0)
 		remotes.SetTutorialProgress:InvokeServer(0, false, false)
 		refreshTutorialBanner(0, false)
 		Notify.push("Tutorial restarted", "info")
 	end)
 
-	guestBuildPermissionButton = settingsRow("GuestBuildPermission", 388, "Guest building: host only", function()
+	guestBuildPermissionButton = settingsRow("GuestBuildPermission", 528, "Guest building: host only", function()
 		if not isCityOwner then
 			return
 		end
@@ -3430,7 +3474,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	guestBuildPermissionButton.Visible = true
 
 	local closeSet = button(settingsPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeSet.Position = UDim2.new(1, -64, 1, -34)
+	closeSet.Position = UDim2.new(1, -76, 1, -52)
 	closeSet.MouseButton1Click:Connect(function()
 		settingsOpen = false
 		settingsPanel.Visible = false
