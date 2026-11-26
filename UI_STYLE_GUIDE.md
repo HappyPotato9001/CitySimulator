@@ -61,10 +61,10 @@ Run from the project root. “Not run” means no result is claimed.
 
 | Check | Result |
 | --- | --- |
-| `rojo build default.project.json -o CitySimulator.rbxlx` | Not run in this document yet; record the current pass below after validation |
-| StyLua on changed UI Luau files | Not run in this document yet; record the current pass below after validation |
-| Selene on changed UI Luau files | Not run in this document yet; record the current pass below after validation |
-| `luau-analyze` | Not run in this document yet; Studio/Roblox type definitions may be required |
+| `rojo build default.project.json -o CitySimulator.rbxlx` | Passed after the UI source edits and formatting pass |
+| StyLua `--check` on changed UI Luau files | Passed |
+| Selene on changed UI Luau files | Passed with 0 errors, 88 warnings |
+| `luau-analyze` | Attempted; inconclusive because this local setup does not provide Roblox globals/types (for example `Color3`, `Instance`, and `UDim2`) |
 | Roblox Studio desktop/mobile playtest | Not run |
 
 ## Five Studio checks to perform
