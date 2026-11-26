@@ -48,6 +48,7 @@ local StreetFurnitureService = require(script.Parent.StreetFurnitureService)
 local MegaProjectService = require(script.Parent.MegaProjectService)
 local LandscapingService = require(script.Parent.LandscapingService)
 local ConstructionHistoryService = require(script.Parent.ConstructionHistoryService)
+local PlayableVehicleService = require(script.Parent.PlayableVehicleService)
 
 local SaveDataService = {}
 
@@ -475,8 +476,10 @@ end
 local function tryAcquireLock(userId: number): boolean
 	sessionToken = newToken()
 	if not lockStore then
-		lockHeld = true
-		return true
+		-- Process-local memory saves do not need a cross-server lock. Never write
+		-- to a cloud city store without the separate lock store available.
+		lockHeld = cityStore == nil and SaveConfig.ALLOW_MEMORY_FALLBACK
+		return lockHeld
 	end
 	local key = storeKey(userId)
 	local ok, result = withRetries("LockUpdate", function()
@@ -511,20 +514,28 @@ local function tryAcquireLock(userId: number): boolean
 	return false
 end
 
-local function refreshLock()
-	if not lockHeld or not ownerPlayer or not lockStore then
-		return
+local function refreshLock(): boolean
+	if not lockHeld or not ownerPlayer then
+		return false
+	end
+	if not lockStore then
+		return cityStore == nil and SaveConfig.ALLOW_MEMORY_FALLBACK
 	end
 	local key = storeKey(ownerPlayer.UserId)
-	pcall(function()
-		lockStore:UpdateAsync(key, function(current)
+	local ok, result = pcall(function()
+		return lockStore:UpdateAsync(key, function(current)
 			if typeof(current) == "table" and current.token == sessionToken then
 				current.expiresAt = os.time() + SaveConfig.LOCK_TTL_SECONDS
 				return current
 			end
-			return current
+			return nil
 		end)
 	end)
+	if not ok or typeof(result) ~= "table" or result.token ~= sessionToken then
+		lockHeld = false
+		return false
+	end
+	return true
 end
 
 local function releaseLock()
@@ -544,6 +555,27 @@ local function releaseLock()
 		end)
 	end
 	lockHeld = false
+end
+
+local function freezeAfterLockLoss()
+	lockHeld = false
+	if sessionEnded then
+		return
+	end
+	sessionEnded = true
+	ready = true
+	loading = false
+	loadSucceeded = false
+	lastSaveOk = false
+	lastMessage = "City session lock lost — this city is read-only. Rejoin to continue."
+	SimulationService.setSpeed(0)
+	TrafficSimulationService.setPaused(true)
+	EnvironmentService.setPaused(true)
+	for _, remainingPlayer in Players:GetPlayers() do
+		pcall(PlayableVehicleService.releasePlayer, remainingPlayer)
+	end
+	SimulationService.setWorldReady(false)
+	broadcastStatus(nil)
 end
 
 function SaveDataService.saveNow(reason: string?): boolean
@@ -570,12 +602,10 @@ function SaveDataService.saveNow(reason: string?): boolean
 
 	local blob = captureBlob()
 	-- Verify lock still ours before write
-	refreshLock()
-	if not lockHeld then
+	if not refreshLock() then
 		saving = false
 		lastSaveOk = false
-		lastMessage = "Save aborted: lost session lock"
-		broadcastStatus(nil)
+		freezeAfterLockLoss()
 		return false
 	end
 
@@ -615,7 +645,10 @@ local function startBackgroundLoops()
 	lockThread = task.spawn(function()
 		while ownerPlayer and lockHeld do
 			task.wait(SaveConfig.LOCK_HEARTBEAT)
-			refreshLock()
+			if not refreshLock() then
+				freezeAfterLockLoss()
+				break
+			end
 		end
 		lockThread = nil
 	end)
