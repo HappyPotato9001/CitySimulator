@@ -13,6 +13,8 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
 | Release readiness | 1/5 | Rojo source builds, but one-city-per-server model, no slot/menu flow, and missing Studio/DataStore/device/performance evidence block public rollout. |
 
+Studio verification is tracked in `TEST_PLAN.md`; every row currently starts as **Not run**. A proposed non-destructive slot/migration protocol is in `SLOT_MIGRATION_PLAN.md`, and a size-measurement plan is in `SAVE_SIZE_PLAN.md`; neither is evidence of implementation or testing.
+
 ## Known issues
 
 ### Blockers

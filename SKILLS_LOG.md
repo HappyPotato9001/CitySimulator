@@ -22,3 +22,7 @@
 
 Nothing was installed, downloaded, or executed from a download. Before proposing an install, verify the current official source/version and exact commands, present them for approval, and inspect any included scripts as required by the project brief. The user must first authorize the needed network lookup.
 
+## Approved read-only lookup
+
+The user later authorized a read-only lookup limited to official GitHub releases. On 2026-11-25, release tags, Windows x86-64 asset URLs, and GitHub-published SHA-256 digests were checked for StyLua, Selene, Luau, and Lune. Exact details and proposed repo-local install commands are in `TOOLING_LOOKUP.md`. No archive was downloaded and no installation was performed; separate `install approved` authorization is still required.
+

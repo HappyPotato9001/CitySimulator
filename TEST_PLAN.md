@@ -1,0 +1,142 @@
+# Roblox Studio test plan
+
+Run the persistence and migration cases only in a separate published test experience and disposable test accounts. Do not enable Studio API Services against the production experience or reuse live player keys.
+
+## Results ledger
+
+All checks begin **Not run**. Record build/commit, date, place ID, device, tester, and evidence link in Notes when executing each procedure.
+
+| ID | Check | Result | Date / place / evidence |
+|---|---|---|---|
+| MP-1 | Two-client host/guest permissions | Not run | |
+| MP-2 | Host departure, session end, and guest state | Not run | |
+| MP-3 | Server shutdown save | Not run | |
+| DS-1 | Test-experience save/rejoin round trip | Not run | |
+| DS-2 | DataStore outage/failure safety | Not run | |
+| SLOT-1 | Three-slot create/load/isolation | Not run (slot feature not implemented) | |
+| MIG-1 | Legacy save copied to slot 1, idempotently | Not run (slot migration not implemented) | |
+| MOB-1 | Studio device emulator layout and touch | Not run | |
+| MOB-2 | Real phone/tablet touch and safe areas | Not run | |
+| PERF-1 | Small-city MicroProfiler capture | Not run | |
+| PERF-2 | Medium-city MicroProfiler capture | Not run | |
+| PERF-3 | Large-city MicroProfiler capture and save-size measurement | Not run | |
+| TEXT-1 | New and legacy city/district/transit names | Not run | |
+| REM-1 | Invalid remote payload and guest-permission checks | Not run | |
+
+## MP-1 — Two-client permissions
+
+1. Publish a private test experience from the current Rojo build. In Creator Dashboard, enable access only for the test account(s); keep the experience private.
+2. In Studio, open **Test → Start** with one server and two clients. Record which user becomes host.
+3. As the guest, attempt road placement, zoning, district creation, economy changes, manual save, and guest-permission changes while host permission is off.
+4. Confirm guest construction is denied and host-only actions return plain-language errors; confirm no money, city, or save state changes.
+5. As host, enable guest building. Have the guest place a road/zone, then confirm permitted construction succeeds while taxes, economy, save, and permission controls remain host-only.
+6. Stop the test and inspect both server and client Output for unhandled errors.
+
+**Expected:** Guest actions follow the documented server allowlist; the host save remains the only save; rejected actions do not mutate state.
+
+## MP-2 — Host departure and session end
+
+1. Start the same two-client session in the test experience. Build a small identifiable change and wait for a successful save.
+2. Make a second change and have the host leave while the guest remains.
+3. Observe the host final-save status and server Output. From the guest, attempt a mutation and request city state.
+4. Rejoin in a new server as the test owner and inspect the saved city.
+
+**Expected:** Host departure attempts to save then ends that shared session; remaining guests do not become owners or load their own save into the old world. A successful final save is present after rejoin; a failed final save preserves the previous good value and does not claim unsaved changes were saved.
+
+## MP-3 — Shutdown save
+
+1. In the disposable test place, create a city, make a change, and confirm dirty/save status.
+2. Stop the server through Studio's test controls; repeat using a published private test server that is shut down through Creator Dashboard or by closing its last clients.
+3. Rejoin and compare the final saved marker and city state. Capture server Output/logs where available.
+
+**Expected:** `BindToClose` makes a bounded final save attempt. If Roblox ends the server before the write completes, status/logging does not report a false successful save and the prior successful save remains intact.
+
+## DS-1 — DataStore round trip
+
+1. Create a separate published test experience with the candidate place. Enable **Game Settings → Security → Enable Studio Access to API Services** only for this test experience.
+2. Use a disposable account and record the active DataStore name/key prefix from `src/shared/SaveConfig.luau` and the slot design once implemented.
+3. Join, create a city, note its name/money/road count, make a distinctive change, invoke **Settings → Save city now**, and wait for a successful save status.
+4. Stop the server completely. Rejoin from a fresh server and compare the recorded values and distinctive change.
+5. Repeat once with a known v4 legacy save before slot migration is enabled, and again after migration is enabled using the MIG-1 procedure.
+
+**Expected:** The same city restores without data loss; status reports the save result accurately; legacy source key remains unchanged after migration.
+
+## DS-2 — DataStore outage/failure safety
+
+1. Start with a successful known-good save in the separate test experience; record its values and key/version.
+2. For Studio-only fallback coverage, disable **Enable Studio Access to API Services**, restart the Studio server, and observe loading behavior. Do not use production keys.
+3. Confirm failed cloud access does not write a blank fallback city over the known-good key. Re-enable API access and rejoin in a fresh server to verify the key is intact.
+4. For write-failure coverage, use an explicit Studio-only fault-injection hook if one is added. Force the city write to fail after a prior successful save, then re-enable writes and reload. Do not edit or delete a live DataStore key to simulate an outage.
+5. Repeat for slot-index and slot-blob writes after those stores exist. Verify no partial migration marker is left after either write fails.
+
+**Expected:** A failed read blocks destructive replacement; a failed city/slot write preserves the prior good value and leaves migration unmarked. Error text tells the player to retry without claiming success.
+
+## SLOT-1 — Slot behavior (after implementation)
+
+1. With a disposable user in the test experience, open the title menu and create a city in slot 1. Repeat for slots 2 and 3 with distinct names and constructions.
+2. Leave and rejoin. Load each slot, verify its summary and construction, then confirm switching slots never exposes another slot's world.
+3. Attempt slot 0, slot 4, invalid slot payloads, and concurrent same-slot sessions from two servers.
+4. Confirm the per-slot lock allows one active writer and denies/fails closed for the second session; confirm different slots can be independently loaded if the server model permits.
+
+**Expected:** Exactly three independently keyed slots, accurate lightweight summaries, and owner+slot locks. Invalid or unreadable summaries never start an empty overwrite.
+
+## MIG-1 — Legacy save copy to slot 1 (after implementation)
+
+1. In the separate test experience, use a disposable owner with a known pre-slot legacy save. Record the legacy DataStore key and a stable hash/summary of its raw value.
+2. Join and trigger migration. Confirm the game copies the legacy value into slot 1 and verifies the new slot blob before writing the slot-index migration marker.
+3. Stop/restart and trigger migration a second time. Compare slot 1 and legacy values to their prior hashes/summaries.
+4. Simulate a slot-blob write failure and then a slot-index write failure using the Studio-only fault hook. Restart after each failure and retry.
+5. After each retry, confirm the old legacy key still exists and is unchanged. Confirm failures never mark migration complete or replace a valid slot with defaults.
+
+**Expected:** Idempotent copy into slot 1; legacy key stays as backup; index marker is committed only after slot data is verified; retries recover without duplication or loss.
+
+## MOB-1 — Studio device emulator
+
+1. In Studio, open **Test → Device Emulator** and select representative small phone, large phone, and tablet profiles in landscape.
+2. Check every HUD edge against the device safe area; open each major panel and settings; check text truncation, scrolling, close controls, overlays, and buttons.
+3. Use touch emulation to place roads/zones, select/bulldoze, operate toolbar and settings, pinch zoom, and two-finger pan.
+4. Verify minimum touch targets are at least 44×44 logical pixels and that no required control is clipped or overlaps another.
+
+**Expected:** Critical controls remain visible and usable at each supported viewport; city camera gestures do not trigger placement; text remains readable without clipping.
+
+## MOB-2 — Real phone/tablet
+
+1. Install the private test build on one lower-end supported phone and one tablet if tablets are supported.
+2. Check landscape orientation, notches/system safe areas, tap target reachability, text size, panel scrolling, placement precision, pinch zoom, two-finger pan, and network error messages.
+3. Run for ten minutes in a medium city and record FPS impression, thermal/battery behavior, memory if exposed, and any touch/UI regressions.
+
+**Expected:** No clipped controls, accidental world actions from UI taps, unresponsive camera gestures, or session-ending errors. Record device model/OS and video or screenshots.
+
+## PERF-1/2/3 — MicroProfiler and size captures
+
+1. Use the separate test experience. Prepare repeatable small, medium, and large cities from the same generation/build recipe; never generate them in a production place.
+2. Start a server and one client. Open MicroProfiler with **Ctrl+F6** (or Studio's MicroProfiler command), run the city for at least 60 seconds after warmup, and capture both server and client traces.
+3. For each size, record total `Workspace` descendants/Parts, server simulation tick duration (median and p95 over the capture), client frame time (median and p95), client memory, and server memory if available.
+4. Save the city in the test place, JSON-encode the same save payload shape in the test-only estimator, and record serialized bytes and percent of 4,194,304 bytes.
+5. At large size, test a write just below and just above the rejection threshold with a prior known-good save. Reopen it after each attempt and verify the last good value survives a rejected write.
+6. Attach traces, place/build recipe, hardware, client count, and result to the ledger row. Do not claim a target FPS without repeated captures on stated hardware.
+
+| City size | Workspace descendants | BaseParts | Server tick median / p95 | Client frame median / p95 | Client memory | Serialized bytes / 4 MiB | Result |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Small | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| Medium | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| Large | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+
+**Expected:** Repeatable metrics exist for all three city sizes; the size estimator agrees with the encoded DataStore payload; over-limit writes leave the last known-good key untouched and show a clear warning.
+
+## TEXT-1 — Filtered and persisted names
+
+1. In the test experience, set city, district, and bus-route names with benign text; verify other clients see the same broadcast-filtered values.
+2. Load a test copy containing legacy city/district/route names and verify loaded names are filtered before display.
+3. Use Roblox's documented test mechanisms for a filtering-service failure if available; otherwise record the failure case as not run and verify from code that new names reject and stored names use safe defaults.
+
+**Expected:** No raw client-authored or legacy saved name is broadcast before filtering.
+
+## REM-1 — Invalid remotes
+
+1. In a disposable Studio session, use a test harness to submit NaN/infinity, invalid enums, negative/out-of-range coordinates, deep/oversized tables, wrong types, and rapid repeated calls.
+2. Repeat as a guest while guest building is disabled and for host-only economy/save actions.
+3. Check server Output and compare the world, balances, save status, and lock state before/after rejected requests.
+
+**Expected:** Invalid or unauthorized requests are rate-limited/rejected, make no state changes, and produce no unhandled server errors.
+

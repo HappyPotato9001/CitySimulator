@@ -2,7 +2,7 @@
 
 Current source and release status are documented in `PHASE17.md`. Historical implementation notes remain in `PHASE10.md`–`PHASE16.md` and may describe older behavior; current code and the latest phase report are authoritative.
 
-Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), and [remote security audit](REMOTE_AUDIT.md). Current release blockers, scorecard, and hand tests are in [PUBLISHING.md](PUBLISHING.md) and [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md).
+Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), and [remote security audit](REMOTE_AUDIT.md). Release blockers, the [scorecard](QUALITY_SCORECARD.md), [Studio test plan](TEST_PLAN.md), [slot migration proposal](SLOT_MIGRATION_PLAN.md), [save-size plan](SAVE_SIZE_PLAN.md), and [tool lookup](TOOLING_LOOKUP.md) are documented separately.
 
 ## Phase 14 — Living metropolis & event center
 
