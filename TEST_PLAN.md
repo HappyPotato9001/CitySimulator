@@ -131,6 +131,8 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 
 **Expected:** Repeatable metrics exist for all three city sizes; the size estimator agrees with the encoded DataStore payload; over-limit writes leave the last known-good key untouched and show a clear warning.
 
+**Harness:** Copy `tests/StudioSaveSizeHarness.server.luau` to ServerScriptService in Studio and run once. It prints total JSON bytes, cap percentage, entity counts, and per-section bytes for small, medium, and large synthetic payloads. It is Studio-gated and has no DataStore writer.
+
 ## TEXT-1 — Filtered and persisted names
 
 1. In the test experience, set city, district, and bus-route names with benign text; verify other clients see the same broadcast-filtered values.

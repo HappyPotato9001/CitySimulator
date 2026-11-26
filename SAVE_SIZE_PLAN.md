@@ -1,10 +1,10 @@
-# Large-city save-size plan (not implemented)
+# Large-city save-size measurement plan
 
-No synthetic city was generated and no DataStore key was read or written for this plan. Run measurements only in Studio or a separate test experience with disposable data. Do not begin compaction from estimates alone.
+`tests/StudioSaveSizeHarness.server.luau` implements the Studio-gated synthetic profiles and serialized-size breakdown. It is outside `default.project.json`, creates fresh in-memory save-shaped tables, validates them, and contains no DataStore access or save call. No synthetic profile has yet been run in Studio and no real measurement exists. Do not begin compaction from estimates alone.
 
 ## Proposed profiler
 
-- Place a temporary test harness in `tests/`, outside `default.project.json`, and hard-gate its entry point with `RunService:IsStudio()`. It must have no path to `DataStoreService`, `SaveDataService.saveNow`, or live city stores.
+- Use the temporary test harness in `tests/`, outside `default.project.json`, hard-gated with `RunService:IsStudio()`. It has no path to `DataStoreService`, `SaveDataService.saveNow`, or live city stores.
 - Build a fresh in-memory save-shaped table from `SaveValidator.createEmpty`; add synthetic roads, zones, buildings, utilities, transit, districts, and other large collections using valid bounded structures. Never clone or mutate the active world/save.
 - Measure `#HttpService:JSONEncode(payload)` as the serialized JSON byte count. Print the cap, warning threshold, percent used, and counts for every entity group. Keep the estimator's payload shape aligned with `captureBlob()` and validate the generated payload before counting.
 - Provide repeatable small/medium/large profiles with fixed seeds. Initial target counts should remain comfortably below configured caps; tune them from actual encoded sizes rather than claiming a measurement before Studio runs.
@@ -27,5 +27,5 @@ The existing service refuses payloads at/over the configured per-key cap before 
 4. Verify the writer callback was never called, the last good stored value is byte-for-byte unchanged, status remains dirty/failed rather than falsely saved, and the player warning is plain language.
 5. Remove/disable the test seam in published builds and rerun the Rojo build.
 
-No compaction estimate or measured small/medium/large result exists yet; all are **Not run**. Results belong in `TEST_PLAN.md`.
+The harness must be copied into ServerScriptService in Studio to run. No measured small/medium/large result exists yet; all are **Not run**. Results belong in `TEST_PLAN.md`.
 

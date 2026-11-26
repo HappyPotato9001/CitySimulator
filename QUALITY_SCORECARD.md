@@ -13,7 +13,7 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
 | Release readiness | 1/5 | Slot index/key/lease foundation is implemented, but it is not wired into the boot/save path; migration, menu, and Studio/DataStore/device/performance evidence block public rollout. |
 
-Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot/index/lease and migration cores have 31 passing Lune checks; Roblox DataStore integration, boot integration, menu, and size measurement remain unverified or unimplemented.
+Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot/index/lease and migration cores have 31 passing Lune checks. The Studio-gated size harness exists, but its figures and all Roblox DataStore/boot/menu checks remain unverified.
 
 ## Known issues
 
