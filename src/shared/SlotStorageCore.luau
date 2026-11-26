@@ -69,6 +69,13 @@ function SlotStorageCore.validateIndex(value: any, userId: number): (SlotIndex?,
 		if typeof(summary) ~= "table" or summary.slot ~= slot or typeof(summary.occupied) ~= "boolean" then
 			return nil, "Slot list is unavailable"
 		end
+		if
+			summary.migrationState ~= nil
+			and summary.migrationState ~= "complete"
+			and summary.migrationState ~= "conflict"
+		then
+			return nil, "Slot list is unavailable"
+		end
 		if summary.occupied then
 			if
 				typeof(summary.name) ~= "string"
@@ -94,6 +101,13 @@ function SlotStorageCore.validateSummary(summary: SlotSummary): boolean
 		return false
 	end
 	if typeof(summary.occupied) ~= "boolean" then
+		return false
+	end
+	if
+		summary.migrationState ~= nil
+		and summary.migrationState ~= "complete"
+		and summary.migrationState ~= "conflict"
+	then
 		return false
 	end
 	return not summary.occupied

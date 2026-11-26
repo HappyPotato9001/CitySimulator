@@ -13,12 +13,12 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | MP-3 | Server shutdown save | Not run | |
 | DS-1 | Test-experience save/rejoin round trip | Not run | |
 | DS-2 | DataStore outage/failure safety | Not run | |
-| SLOT-1 | Three-slot create/load/isolation | Not run (slot feature not implemented) | |
+| SLOT-1 | Three-slot create/load/isolation | Not run | |
 | SLOT-2 | Occupied slot offers Load/Delete; New City rejects occupied slot | Not run | |
 | SLOT-3 | Typed-name soft delete, backup retained 30+ days, restore runbook | Not run | |
 | SLOT-4 | Per-player/per-slot concurrent lock contention; no early lock steal | Not run | |
 | SLOT-5 | Failed load offers Retry/Back and performs no write | Not run | |
-| MIG-1 | Legacy save copied to slot 1, idempotently | Not run (slot migration not implemented) | |
+| MIG-1 | Legacy save copied to slot 1, idempotently | Not run | |
 | MIG-2 | v1/v2/v3/v4/corrupt legacy copies preserve legacy key | Not run | |
 | MIG-3 | Migration double-run and injected mid-failure retry | Not run | |
 | SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
@@ -40,6 +40,40 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 6. Stop the test and inspect both server and client Output for unhandled errors.
 
 **Expected:** Guest actions follow the documented server allowlist; the host save remains the only save; rejected actions do not mutate state.
+
+## SLOT-1/2 — Slot selection, create/load, and isolation
+
+1. Publish a private test build with API Services enabled only for the test experience. Use a disposable test account.
+2. Join with one client. Confirm the title menu shows three empty slots, Settings, Credits, and a retry state while the server checks the slot index.
+3. Create a city in slot 2, build a recognizable road/zone, save, and leave. Rejoin and confirm only slot 2 is occupied; check its name, population, saved time, app version, and schema version.
+4. Load slot 2 and verify the city. Create a separate city in slot 3 and confirm its save does not change slot 2.
+5. Confirm occupied slots show Load/Delete and no New City. Submit a direct New request for an occupied slot and confirm it is rejected without changing the city blob.
+
+**Expected:** The title screen reads lightweight summaries only. New City succeeds only on an empty slot; Load restores only the chosen slot.
+
+## SLOT-3 — Typed soft delete and recovery copy
+
+1. Record the test slot value/hash and the filtered city name.
+2. Try an incorrect typed name and confirm no city or index change.
+3. Confirm deletion with the exact displayed name. Verify a timestamped `deleted` backup exists, its value matches the original, and the source slot is empty only after verification.
+4. Confirm no automatic cleanup removes backup keys. Follow the documented recovery steps on a test copy and verify the restored city.
+
+**Expected:** A backup is verified before the source slot is removed. Backup failure or mismatch leaves the source city intact.
+
+## SLOT-4 — Per-slot lock contention
+
+1. Join the same test owner and slot from two servers while the first stays open.
+2. Attempt load and delete from the second server. Confirm a plain-language lock message and no city write.
+3. Confirm the first lease remains valid and cannot be released by the second session. After first-session close/expiry, retry acquisition.
+
+**Expected:** A live lock is never stolen early; lock errors fail closed, including in Studio.
+
+## SLOT-5 — Load failure safety
+
+1. In a disposable build, inject a DataStore read failure, corrupt payload, and restore/apply failure separately.
+2. Confirm Retry and Back are offered and the slot key/hash remains unchanged after each failure.
+
+**Expected:** No failed load becomes a blank city or writes to the selected slot.
 
 ## MP-2 — Host departure and session end
 
@@ -78,7 +112,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 
 **Expected:** A failed read blocks destructive replacement; a failed city/slot write preserves the prior good value and leaves migration unmarked. Error text tells the player to retry without claiming success.
 
-## SLOT-1 — Slot behavior (after implementation)
+## SLOT-1 — Slot behavior
 
 1. With a disposable user in the test experience, open the title menu and create a city in slot 1. Repeat for slots 2 and 3 with distinct names and constructions.
 2. Leave and rejoin. Load each slot, verify its summary and construction, then confirm switching slots never exposes another slot's world.
@@ -87,7 +121,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 
 **Expected:** Exactly three independently keyed slots, accurate lightweight summaries, and owner+slot locks. Invalid or unreadable summaries never start an empty overwrite.
 
-## MIG-1 — Legacy save copy to slot 1 (after implementation)
+## MIG-1 — Legacy save copy to slot 1
 
 1. In the separate test experience, use a disposable owner with a known pre-slot legacy save. Record the legacy DataStore key and a stable hash/summary of its raw value.
 2. Join and trigger migration. Confirm the game copies the legacy value into slot 1 and verifies the new slot blob before writing the slot-index migration marker.
@@ -96,6 +130,16 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 5. After each retry, confirm the old legacy key still exists and is unchanged. Confirm failures never mark migration complete or replace a valid slot with defaults.
 
 **Expected:** Idempotent copy into slot 1; legacy key stays as backup; index marker is committed only after slot data is verified; retries recover without duplication or loss.
+
+## MIG-2/3 — Schema coverage, idempotence, and injected failures
+
+1. Run `lune run tests/SlotMigrationCore.test.luau` and capture its output.
+2. In a separate published test experience, seed disposable legacy fixtures for schemas v1, v2, v3, v4, and one corrupt payload using a reviewed test-only tool. Record original legacy values/hashes.
+3. Join each account. Verify valid v1–v4 copies reach slot 1, corrupt data stays unchanged with a recovery message, and each legacy key remains exactly unchanged.
+4. Seed both an occupied slot 1 and a legacy value; confirm neither is replaced and the menu reports a conflict.
+5. Inject failure before copy, after write/before verification, during verification read, and during index update. Retry each case and verify the same marker/copy is accepted without replacement.
+
+**Expected:** Migration is retry-safe, corrupt/ambiguous values are preserved, index completion follows data verification, and there is no write path to a legacy key.
 
 ## MOB-1 — Studio device emulator
 

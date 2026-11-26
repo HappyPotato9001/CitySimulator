@@ -84,20 +84,29 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	if not existingIndex then
 		return "retry", indexError or "City slots could not be checked"
 	end
-	if existingIndex.slots[1].occupied and existingIndex.slots[1].migrationState == "complete" then
+	if existingIndex.slots[1].occupied then
 		return "complete", nil
 	end
 	local legacyKey = SaveConfig.KEY_PREFIX .. tostring(userId)
 	local legacyToken = HttpService:GenerateGUID(false)
 	if not acquireLegacyLock(userId, legacyToken) then
+		local latestIndex = SlotStorageService.getIndex(player)
+		if latestIndex and latestIndex.slots[1].occupied then
+			return "complete", nil
+		end
 		return "retry", "Your existing city is active in another server. Try again later."
 	end
-	local slotToken, lockMessage = SlotStorageService.acquire(userId, 1)
+	local slotToken, lockMessage = SlotStorageService.acquire(userId, 1, legacyToken)
 	if not slotToken then
 		releaseLegacyLock(userId, legacyToken)
+		local latestIndex = SlotStorageService.getIndex(player)
+		if latestIndex and latestIndex.slots[1].occupied then
+			return "complete", nil
+		end
 		return "retry", lockMessage
 	end
 
+	local lastSlotRead: any = nil
 	local adapter: SlotMigrationCore.Adapter = {
 		readLegacy = function()
 			local ok, value = pcall(function()
@@ -109,6 +118,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 			local ok, value = pcall(function()
 				return cityStore:GetAsync(SlotStorageCore.cityKey(userId, 1))
 			end)
+			lastSlotRead = if ok then value else nil
 			return ok, value, if ok then nil else tostring(value)
 		end,
 		writeSlotIfEmpty = function(value)
@@ -152,7 +162,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 				return nil, "Save could not be copied safely"
 			end
 			local validated, issues = SaveValidator.validate(copy, userId)
-			if not validated then
+			if not validated or #issues > 0 then
 				return nil, table.concat(issues, "; ")
 			end
 			return validated, nil
@@ -173,6 +183,29 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	if not ok then
 		warn("[LegacyMigrationService] Migration attempt failed:", result)
 		return "retry", "City migration could not finish. Please retry."
+	end
+	if result == "conflict" and lastSlotRead ~= nil then
+		local existingCity = SaveValidator.validate(lastSlotRead, userId)
+		if existingCity then
+			local population = 0
+			for _, building in existingCity.buildings do
+				population += building.occupied
+			end
+			local filteredName = TextFilteringService.filterPublicName(player, existingCity.cityName, 32)
+			SlotStorageService.writeSummary(player, {
+				slot = 1,
+				occupied = true,
+				name = filteredName or "City Slot 1",
+				population = population,
+				lastSavedAt = existingCity.savedAt,
+				schemaVersion = existingCity.schemaVersion,
+				gameVersion = existingCity.meta.gameVersion,
+				migrationState = "conflict",
+			})
+		end
+	end
+	if result == "conflict" then
+		return "conflict", "Slot 1 already has a different city. Neither city was changed."
 	end
 	return result, message
 end

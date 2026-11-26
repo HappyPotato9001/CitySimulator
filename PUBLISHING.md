@@ -37,14 +37,15 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 ## Current release blockers
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
-  1. Finish wiring the three-slot index/lease foundation into session selection, then implement the approved menu behavior: New City only on empty slots; occupied slots offer Load/Delete with typed-name soft deletion and 30-day backup retention. See [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md).
-  2. The retry-safe legacy-copy protocol and v1/v2/v3/v4/corrupt/double-run/failure pure tests are implemented, but the DataStore path is not wired into startup and has not run in Studio. Next: integrate it into the title-screen flow and verify on disposable test accounts.
-  3. The Studio-only synthetic size estimator/generator is implemented; run it and record actual small/medium/large bytes. If the large profile exceeds roughly half the cap, propose compaction savings and migration impact before coding it; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
-  4. Complete the separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests. The result ledger is [TEST_PLAN.md](TEST_PLAN.md); every item is currently **Not run**.
-  5. Verify mobile/tablet/real-phone safe areas and touch, then collect MicroProfiler/instance/memory results before choosing player caps or supported devices.
-  6. StyLua check/format passes and Selene reports no errors (146 warnings remain). Luau analyzer output is inconclusive without Roblox API definitions and Rojo mapping. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
+  1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.
+  2. Test the legacy-copy integration against v1/v2/v3/v4/corrupt saves with disposable test accounts and verify the original legacy key is unchanged.
+  3. Run the Studio-only size harness and record measured small/medium/large bytes. If large is over roughly half the cap, present compaction savings and migration impact before implementation; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
+  4. Complete separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests in [TEST_PLAN.md](TEST_PLAN.md); all Studio results remain **Not run**.
+  5. Verify mobile/tablet safe areas and touch, then record MicroProfiler/instance/memory results.
+  6. Resolve static analyzer setup (Roblox definitions/source mapping); StyLua passes and Selene has 0 errors with 147 warnings. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
   7. Select and clear an original public title and listing art; see [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
 - The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented. Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
+- Source version is `0.2.0`; publish only to a private test experience until the ordered Studio checks above pass. No public release has been made from this workspace.
 
 ## Creator Dashboard checklist
 
@@ -60,7 +61,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 ## Release limitations
 
-- The game currently uses one shared city per server. The first player owns that server's saved city; independent city slots and a title/menu flow are not implemented.
+- Each server has one active shared city session; the host selects one of three personal city slots from the title menu. Guests join the host's active city.
 - DataStore persistence requires a published experience. Studio without API access uses an in-memory fallback that does not persist after the server stops.
 - The source build can be verified with Rojo, but final multiplayer, device, and DataStore behavior must be tested in Roblox Studio.
 - If the host's final save fails while leaving, the server preserves the last successful save and freezes the current session. Changes since that last save may be lost; check Save Status and server Output during the host-leave test.
@@ -68,7 +69,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 ## Verification and next blockers
 
 - Use [TEST_PLAN.md](TEST_PLAN.md) for step-by-step Studio checks and its Not run results ledger.
-- The proposed slot storage and legacy-copy protocol is in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md). Slot selection and legacy migration are not implemented; occupied-slot replacement needs an owner decision before any implementation that could overwrite a city.
+- The slot storage, menu, and legacy-copy implementation is in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md). It has not yet been tested in a published Roblox test experience.
 - Large-city measurement and compaction gates are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md). No synthetic-size measurements exist yet; compaction is not implemented.
 - Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). No tools have been installed.
 

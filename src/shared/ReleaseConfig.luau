@@ -2,7 +2,7 @@
 -- Safest defaults for optional integrations. Keep these disabled until the full
 -- integration and its Roblox policy/release review are complete.
 local ReleaseConfig = {
-	VERSION = "0.1.0",
+	VERSION = "0.2.0",
 	ENABLE_ANALYTICS = false,
 	ENABLE_MONETIZATION = false,
 	ENABLE_EXTERNAL_ASSET_LOADING = false,

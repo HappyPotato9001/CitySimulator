@@ -397,6 +397,8 @@ end
 
 local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
 	RequestState = true,
+	RequestSaveStatus = true,
+	RequestSlotIndex = true,
 	RequestMilestones = true,
 	QuerySelection = true,
 	QueryCitizen = true,
@@ -421,6 +423,12 @@ local GUEST_READ_ONLY: { [string]: boolean } = {
 	RequestGarageInfo = true,
 	GetConstructionHistory = true,
 	RequestEventCenter = true,
+}
+
+local SLOT_MENU_ACTIONS: { [string]: boolean } = {
+	RequestSlotIndex = true,
+	SelectCitySlot = true,
+	DeleteCitySlot = true,
 }
 
 local GUEST_PLAYER_ACTIONS: { [string]: boolean } = {
@@ -469,7 +477,15 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 		then
 			return { ok = false, message = "The host ended this city session. Rejoin a server to start a new city." }
 		end
-		if SaveDataService and SaveDataService.isOwner and not SaveDataService.isOwner(player) then
+		if
+			SaveDataService
+			and SaveDataService.isOwner
+			and not SaveDataService.isOwner(player)
+			and not SLOT_MENU_ACTIONS[name]
+		then
+			if SaveDataService.isLobbyHost and SaveDataService.isLobbyHost(player) then
+				return { ok = false, message = "Choose a city slot before using city controls" }
+			end
 			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true
 			local guestBuild = GUEST_BUILD_ACTIONS[name] == true
 			if not playerLocal and not (guestBuild and SaveDataService.areGuestsAllowedToBuild()) then
@@ -772,6 +788,32 @@ bindRF(remotes.RequestSaveStatus, "RequestSaveStatus", function(player)
 	return SaveDataService.getStatusFor(player)
 end)
 
+bindRF(remotes.RequestSlotIndex, "RequestSlotIndex", function(player)
+	if not SaveDataService then
+		return { ok = false, message = "City slot service is unavailable" }
+	end
+	return SaveDataService.getSlotIndexFor(player)
+end)
+
+bindRF(remotes.RequestSaveStatus, "RequestSaveStatus", function(player)
+	return SaveDataService.getStatusFor(player)
+end)
+
+bindRF(remotes.SelectCitySlot, "SelectCitySlot", function(player, slot, action)
+	if not SaveDataService then
+		return { ok = false, message = "City slot service is unavailable" }
+	end
+	local ok, message = SaveDataService.selectCitySlot(player, slot, action)
+	return { ok = ok, message = message }
+end)
+
+bindRF(remotes.DeleteCitySlot, "DeleteCitySlot", function(player, slot, typedName)
+	if not SaveDataService then
+		return { ok = false, message = "City slot service is unavailable" }
+	end
+	return SaveDataService.deleteCitySlot(player, slot, typedName)
+end)
+
 bindRF(remotes.RequestManualSave, "RequestManualSave", function(player)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can save" }
@@ -898,7 +940,7 @@ bindRF(remotes.SetCityName, "SetCityName", function(player, name)
 	if not filteredName then
 		return { ok = false, message = filterError }
 	end
-	SaveDataService.setCityName(filteredName)
+	SaveDataService.setCityName(filteredName, player)
 	afterMutate()
 	return { ok = true, message = "City renamed", cityName = filteredName }
 end)

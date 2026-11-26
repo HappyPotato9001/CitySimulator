@@ -55,25 +55,41 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 		end
 		safeSummary.name = filtered
 	end
-	local ok = pcall(function()
-		indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
-			local index = if value == nil
-				then SlotStorageCore.emptyIndex(userId)
-				else SlotStorageCore.validateIndex(value, userId)
-			if not index then
-				return value
-			end
-			local copy = table.clone(index)
-			copy.slots = table.clone(index.slots)
-			copy.slots[safeSummary.slot] = safeSummary
-			return copy
+	for attempt = 1, 3 do
+		local validIndex = true
+		local ok = pcall(function()
+			indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
+				local index = if value == nil
+					then SlotStorageCore.emptyIndex(userId)
+					else SlotStorageCore.validateIndex(value, userId)
+				if not index then
+					validIndex = false
+					return value
+				end
+				local copy = table.clone(index)
+				copy.slots = table.clone(index.slots)
+				copy.slots[safeSummary.slot] = safeSummary
+				return copy
+			end)
 		end)
-	end)
-	return ok
+		if ok and validIndex then
+			local verifyOk, updated = pcall(function()
+				return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
+			end)
+			local verified = if verifyOk then SlotStorageCore.validateIndex(updated, userId) else nil
+			if verified and verified.slots[safeSummary.slot].occupied == safeSummary.occupied then
+				return true
+			end
+		end
+		if attempt < 3 then
+			task.wait(0.2 * attempt)
+		end
+	end
+	return false
 end
 
-function SlotStorageService.acquire(userId: number, slot: number): (string?, string?)
-	local token = HttpService:GenerateGUID(false)
+function SlotStorageService.acquire(userId: number, slot: number, suppliedToken: string?): (string?, string?)
+	local token = suppliedToken or HttpService:GenerateGUID(false)
 	local now = os.time()
 	local candidate = { token = token, jobId = game.JobId, expiresAt = now + SaveConfig.LOCK_TTL_SECONDS }
 	local acquired = false

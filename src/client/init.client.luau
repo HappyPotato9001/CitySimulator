@@ -46,6 +46,7 @@ local EnvironmentController =
 	safeRequire(Controllers:WaitForChild("EnvironmentController", 10), "EnvironmentController")
 local GameplayModeController =
 	safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
+local TitleMenuController = safeRequire(Controllers:WaitForChild("TitleMenuController", 10), "TitleMenuController")
 
 script:WaitForChild("UI", 10)
 
@@ -114,6 +115,13 @@ if UIController and UIController.init then
 else
 	warn("[Client] UIController missing — no HUD will appear")
 	return
+end
+
+if TitleMenuController and TitleMenuController.init then
+	local ok, err = pcall(TitleMenuController.init, remotes)
+	if not ok then
+		warn("[Client] TitleMenuController.init failed:", err)
+	end
 end
 
 local player = Players.LocalPlayer

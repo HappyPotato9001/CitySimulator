@@ -4,22 +4,22 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 
 | Area | Score | Evidence and limits |
 |---|---:|---|
-| Code quality | 2/5 | StyLua formatting passes and Selene has no remaining errors; analyzer output is blocked by missing Roblox definitions and instance mapping. Studio tests remain unrun. |
+| Code quality | 3/5 | StyLua formatting passes, Selene has 0 errors, and pure slot/migration checks pass; analyzer output lacks Roblox definitions/instance mapping. Studio tests remain unrun. |
 | Tooling | 3/5 | Rojo 7.7.0 builds the place. StyLua 2.6.0, Selene 0.32.0, Luau analyzer 0.748, and Lune 0.11.1 are repo-local from checksum-verified official archives; no Wally manifest/dependency exists. |
 | UI consistency | 2/5 | A shared Theme and reusable Components exist; visual states, touch targets, safe areas, text scaling, and common device sizes were not verified in Studio. |
 | World visuals | 2/5 | Procedural roads/buildings/vehicles and visual-quality options exist; instance counts, lighting review, low-end performance, and LOD behavior are unmeasured. |
 | Accessibility | 1/5 | Reduced-motion and visual-quality options exist, but safe-area behavior, 44×44 touch targets, color-independent overlays, and screen-reader behavior are unverified. |
 | Security | 3/5 | Server remotes have rate/payload/permission gates, save locks/size checks, and fail-closed name filtering including legacy saves; Studio multiplayer/fuzz tests remain unrun. |
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
-| Release readiness | 1/5 | Slot index/key/lease foundation is implemented, but it is not wired into the boot/save path; migration, menu, and Studio/DataStore/device/performance evidence block public rollout. |
+| Release readiness | 2/5 | Three-slot menu, index/lease, migration, and slot-only save routing are implemented and Rojo builds; all Roblox Studio/DataStore/device/performance evidence remains unrun. |
 
-Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot/index/lease and migration cores have 31 passing Lune checks. The Studio-gated size harness exists, but its figures and all Roblox DataStore/boot/menu checks remain unverified.
+Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot/index/lease and migration cores have 31 passing Lune checks. The Studio-gated size harness exists, but its figures and all Roblox DataStore/boot/menu checks remain unverified. Version `0.2.0` marks completion of the source implementation, not Roblox Studio release approval.
 
 ## Known issues
 
 ### Blockers
 
-- No independent city slots or title/menu flow; one host city is active per server.
+- The complete slot/menu implementation has not been exercised in Roblox Studio; DataStore integration, migration, locks, soft delete, loading failure, multiplayer, and shutdown checks are still **Not run**.
 - Roblox Studio Play Solo, host/guest multiplayer, API/DataStore round trip, old-save migration, and host-leave failure behavior have not been run here.
 - Mobile/tablet layout, safe areas, touch target sizes, and desktop/mobile performance have not been measured.
 - Large-city Part counts, server tick time, memory, and frame rate are not measured; no global visual budget or distance LOD is in place.

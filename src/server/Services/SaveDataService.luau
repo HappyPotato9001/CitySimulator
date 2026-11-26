@@ -22,6 +22,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SaveValidator = require(ReplicatedStorage.Shared.SaveValidator)
+local SlotStorageCore = require(ReplicatedStorage.Shared.SlotStorageCore)
+local SlotStorageService = require(script.Parent.SlotStorageService)
+local LegacyMigrationService = require(script.Parent.LegacyMigrationService)
 local Types = require(ReplicatedStorage.Shared.Types)
 local TextFilteringService = require(script.Parent.TextFilteringService)
 
@@ -88,9 +91,17 @@ local initialized = false
 local loadingPlayer: Player? = nil
 local sessionEnded = false
 local guestBuildAllowed = false
+local activeSlot: number? = nil
+local lobbyPlayer: Player? = nil
+local slotSummaryDirty = false
+local activeMigrationState: string? = nil
 
-local function storeKey(userId: number): string
-	return SaveConfig.KEY_PREFIX .. tostring(userId)
+local function cityKey(userId: number, slot: number): string
+	return SlotStorageCore.cityKey(userId, slot)
+end
+
+local function lockKey(userId: number, slot: number): string
+	return SlotStorageCore.lockKey(userId, slot)
 end
 
 local function newToken(): string
@@ -270,9 +281,16 @@ function SaveDataService.setSettings(settings: Types.PlayerSettings)
 	broadcastStatus(nil)
 end
 
-function SaveDataService.setCityName(name: string)
+function SaveDataService.setCityName(name: string, player: Player?)
 	local nameLength = if typeof(name) == "string" then utf8.len(name) else nil
-	if typeof(name) == "string" and nameLength and nameLength >= 1 and nameLength <= 40 then
+	if
+		player ~= nil
+		and SaveDataService.isOwner(player)
+		and typeof(name) == "string"
+		and nameLength
+		and nameLength >= 1
+		and nameLength <= 40
+	then
 		cityName = name
 		SaveDataService.markDirty("rename")
 	end
@@ -377,6 +395,26 @@ local function captureBlob(): Types.SaveBlobV1
 		megaNextId = MegaProjectService.getNextId(),
 		landscaping = LandscapingService.exportState(),
 	}
+end
+
+local function writeSlotSummary(blob: Types.SaveBlobV1): boolean
+	if not ownerPlayer or not activeSlot then
+		return false
+	end
+	local population = 0
+	for _, building in blob.buildings do
+		population += building.occupied
+	end
+	return SlotStorageService.writeSummary(ownerPlayer, {
+		slot = activeSlot,
+		occupied = true,
+		name = blob.cityName,
+		population = population,
+		lastSavedAt = blob.savedAt,
+		schemaVersion = blob.schemaVersion,
+		gameVersion = blob.meta.gameVersion,
+		migrationState = activeMigrationState,
+	})
 end
 
 local function clearWorld()
@@ -527,24 +565,18 @@ local function filterStoredNames(blob: Types.SaveBlobV1, player: Player)
 	end
 end
 
-local function tryAcquireLock(userId: number): boolean
+local function tryAcquireLock(userId: number, slot: number): boolean
 	sessionToken = newToken()
 	if not lockStore then
-		-- Process-local memory saves do not need a cross-server lock. Never write
-		-- to a cloud city store without the separate lock store available.
-		lockHeld = cityStore == nil and SaveConfig.ALLOW_MEMORY_FALLBACK
-		return lockHeld
+		lockHeld = false
+		return false
 	end
-	local key = storeKey(userId)
+	local key = lockKey(userId, slot)
 	local ok, result = withRetries("LockUpdate", function()
 		return lockStore:UpdateAsync(key, function(current)
 			local now = os.time()
-			if typeof(current) == "table" then
-				local expires = current.expiresAt
-				local token = current.token
-				if typeof(expires) == "number" and expires > now and token ~= sessionToken then
-					return nil -- conflict: keep existing
-				end
+			if typeof(current) == "table" and typeof(current.expiresAt) == "number" and current.expiresAt > now then
+				return current
 			end
 			return {
 				token = sessionToken,
@@ -554,28 +586,23 @@ local function tryAcquireLock(userId: number): boolean
 			}
 		end)
 	end)
-	if ok and result ~= nil then
+	if ok and typeof(result) == "table" and result.token == sessionToken then
 		lockHeld = true
 		return true
 	end
-	-- Studio: never block play on lock store failures
-	if IS_STUDIO then
-		warn("[SaveDataService] Lock unavailable in Studio — continuing without cloud lock")
-		lockHeld = true
-		return true
-	end
+	-- Fail closed in Studio too: a failed or contended lock is never bypassed.
 	lockHeld = false
 	return false
 end
 
 local function refreshLock(): boolean
-	if not lockHeld or not ownerPlayer then
+	if not lockHeld or not ownerPlayer or not activeSlot then
 		return false
 	end
 	if not lockStore then
 		return cityStore == nil and SaveConfig.ALLOW_MEMORY_FALLBACK
 	end
-	local key = storeKey(ownerPlayer.UserId)
+	local key = lockKey(ownerPlayer.UserId, activeSlot)
 	local ok, result = pcall(function()
 		return lockStore:UpdateAsync(key, function(current)
 			if typeof(current) == "table" and current.token == sessionToken then
@@ -598,9 +625,10 @@ local function releaseLock()
 		return
 	end
 	local userId = ownerPlayer.UserId
-	if lockStore then
+	local slot = activeSlot
+	if lockStore and slot then
 		pcall(function()
-			lockStore:UpdateAsync(storeKey(userId), function(current)
+			lockStore:UpdateAsync(lockKey(userId, slot), function(current)
 				if typeof(current) == "table" and current.token == sessionToken then
 					return nil
 				end
@@ -609,6 +637,7 @@ local function releaseLock()
 		end)
 	end
 	lockHeld = false
+	activeSlot = nil
 end
 
 local function freezeAfterLockLoss()
@@ -705,7 +734,14 @@ function SaveDataService.saveNow(reason: string?): boolean
 		return false
 	end
 
-	local key = storeKey(ownerPlayer.UserId)
+	if not activeSlot or not SlotStorageCore.canWrite(loadSucceeded, activeSlot, activeSlot) then
+		saving = false
+		lastSaveOk = false
+		lastMessage = "Cannot save: no successfully loaded city slot"
+		broadcastStatus(nil)
+		return false
+	end
+	local key = cityKey(ownerPlayer.UserId, activeSlot)
 	local ok = setAsync(key, blob)
 	saving = false
 	if ok then
@@ -714,7 +750,13 @@ function SaveDataService.saveNow(reason: string?): boolean
 		lastSaveAt = os.time()
 		playtimeSeconds = blob.playtimeSeconds
 		sessionStartedAt = os.time()
-		lastMessage = sizeWarning or "Saved"
+		slotSummaryDirty = not writeSlotSummary(blob)
+		lastMessage = if slotSummaryDirty
+			then "City saved; its slot summary will retry updating"
+			else sizeWarning or "Saved"
+		if slotSummaryDirty then
+			warn("[SaveDataService] City save succeeded, but slot index summary update failed")
+		end
 		print(string.format("[SaveDataService] Saved city for %s (%s)", ownerPlayer.Name, reason or "auto"))
 	else
 		lastSaveOk = false
@@ -734,6 +776,8 @@ local function startBackgroundLoops()
 			task.wait(SaveConfig.AUTOSAVE_INTERVAL)
 			if ownerPlayer and dirty and ready and loadSucceeded then
 				SaveDataService.saveNow("autosave")
+			elseif ownerPlayer and slotSummaryDirty and ready and loadSucceeded then
+				slotSummaryDirty = not writeSlotSummary(captureBlob())
 			end
 		end
 		autosaveThread = nil
@@ -777,54 +821,98 @@ local function finishReadySession(
 end
 
 --- Studio / recovery: start a blank playable city so the loading overlay never sticks forever.
-local function startFallbackCity(player: Player, reason: string)
-	warn("[SaveDataService] Fallback city:", reason)
-	local blob = SaveValidator.createEmpty(player.UserId, "New City")
-	ownerPlayer = player
-	EconomyService.setOwnerPlayer(player)
-	clearWorld()
-	local applyOk, applyErr = pcall(function()
-		applyBlob(blob)
-	end)
-	if not applyOk then
-		warn("[SaveDataService] Fallback apply failed:", applyErr)
-		loading = false
-		ready = true
-		loadSucceeded = false
-		lastMessage = "Playable (empty) — restore failed: " .. reason
-		SimulationService.setSpeed(1)
-		TrafficSimulationService.setPaused(false)
-		SimulationService.setWorldReady(true)
-		SimulationService.forceBroadcast()
-		broadcastStatus(nil)
-		EconomyService.notify(player, lastMessage, "warning")
-		if progressionModule then
-			progressionModule.onCityReady()
-		end
-		return
-	end
-	-- Prefer memory-only play when a cloud store exists (avoid wiping a good save)
-	local canSave = cityStore == nil
-	finishReadySession(player, blob, true, "Studio/fallback city (" .. reason .. ")", canSave)
-end
-
-function SaveDataService.beginSession(player: Player)
+function SaveDataService.beginSession(player: Player, requestedSlot: number?, action: string?): (boolean, string)
 	if not initialized or player.Parent ~= Players then
-		return
+		return false, "Save system is still starting"
 	end
 	if sessionEnded then
 		broadcastStatus(player)
 		EconomyService.notify(player, lastMessage or "This city session has ended.", "warning")
-		return
+		return false, lastMessage or "This city session has ended"
 	end
 	if loadingPlayer == player then
-		return
+		return false, "City selection is already loading"
+	end
+	if lobbyPlayer == player and activeSlot ~= nil and not ownerPlayer then
+		return false, lastMessage or "Return to the title menu and retry"
 	end
 	if ownerPlayer then
 		-- Guest join — notify status only
 		broadcastStatus(player)
 		EconomyService.notify(player, "Joined " .. cityName .. " (host: " .. ownerPlayer.Name .. ")", "info")
-		return
+		return true, "Joined the host city"
+	end
+	if not requestedSlot or (action ~= "Load" and action ~= "New") then
+		if lobbyPlayer == nil then
+			lobbyPlayer = player
+		end
+		return false, if lobbyPlayer == player then "Choose a city slot" else "Waiting for the host to choose a city"
+	end
+	if lobbyPlayer and lobbyPlayer ~= player then
+		return false, "Waiting for the host to choose a city"
+	end
+	if requestedSlot < 1 or requestedSlot > SlotStorageCore.SLOT_COUNT or requestedSlot % 1 ~= 0 then
+		return false, "Choose one of the available city slots"
+	end
+	if action ~= "New" and action ~= "Load" then
+		return false, "Choose New City or Load"
+	end
+	local actionIndex, actionIndexError = SlotStorageService.getIndex(player)
+	if not actionIndex then
+		return false, actionIndexError or "Could not verify your city slots. Please retry."
+	end
+	local summary = actionIndex.slots[requestedSlot]
+	local summaryOccupied = summary.occupied
+	local slotProbe: any = nil
+	if cityStore and (action == "New" or action == "Load" and not summaryOccupied) then
+		local probeOk, probeValue = pcall(function()
+			return cityStore:GetAsync(cityKey(player.UserId, requestedSlot))
+		end)
+		if not probeOk then
+			return false, "Could not verify that city slot. Please retry."
+		end
+		slotProbe = probeValue
+	end
+	if slotProbe ~= nil and not summaryOccupied then
+		local probeBlob, probeIssues = SaveValidator.validate(slotProbe, player.UserId)
+		if not probeBlob or #probeIssues > 0 then
+			return false, "That city needs recovery before it can be loaded. No data was changed."
+		end
+		local probePopulation = 0
+		for _, building in probeBlob.buildings do
+			probePopulation += building.occupied
+		end
+		local probeName = TextFilteringService.filterPublicName(player, probeBlob.cityName, 32)
+		local repaired = SlotStorageService.writeSummary(player, {
+			slot = requestedSlot,
+			occupied = true,
+			name = probeName or ("City Slot " .. tostring(requestedSlot)),
+			population = probePopulation,
+			lastSavedAt = probeBlob.savedAt,
+			schemaVersion = probeBlob.schemaVersion,
+			gameVersion = probeBlob.meta.gameVersion,
+			migrationState = nil,
+		})
+		if not repaired then
+			return false, "The city exists, but its slot summary could not be repaired. Please retry."
+		end
+		return false, "The slot summary was repaired. Refresh the city list and try again."
+	end
+	if not summaryOccupied and action == "Load" then
+		return false, "That slot is empty. Choose New City instead."
+	end
+	if action == "New" and (summaryOccupied or slotProbe ~= nil) then
+		return false, "That slot is occupied. Load it or move it to recovery first."
+	end
+	if action == "Load" and slotProbe == nil then
+		return false, "That slot became empty. Refresh and choose New City."
+	end
+	lobbyPlayer = player
+	activeSlot = requestedSlot
+	activeMigrationState = nil
+	local preloadedIndex = SlotStorageService.getIndex(player)
+	if preloadedIndex then
+		activeMigrationState = preloadedIndex.slots[requestedSlot].migrationState
 	end
 
 	loading = true
@@ -835,49 +923,103 @@ function SaveDataService.beginSession(player: Player)
 	SimulationService.setWorldReady(false)
 	SimulationService.setSpeed(0)
 	TrafficSimulationService.setPaused(true)
-	lastMessage = "Loading city…"
+	lastMessage = if action == "New" then "Creating city…" else "Loading city…"
 	ownerPlayer = player
 	EconomyService.setOwnerPlayer(player)
 	broadcastStatus(nil)
 
-	if not tryAcquireLock(player.UserId) then
-		lastMessage = "City is locked by another session."
+	if not tryAcquireLock(player.UserId, requestedSlot) then
+		lastMessage = "This city is open in another server. Close that session or try again later."
 		loading = false
 		ownerPlayer = nil
 		EconomyService.setOwnerPlayer(nil)
 		broadcastStatus(player)
 		EconomyService.notify(player, lastMessage, "error")
-		-- Studio: still let the developer play a local city
-		if IS_STUDIO then
-			startFallbackCity(player, "session lock unavailable")
-		end
 		loadingPlayer = nil
-		return
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
+	end
+	local verifiedIndex, verifiedIndexError = SlotStorageService.getIndex(player)
+	if not verifiedIndex then
+		lastMessage = verifiedIndexError or "Could not verify the city slot. Nothing was changed."
+		loading = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		broadcastStatus(player)
+		loadingPlayer = nil
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
+	end
+	local verifiedSummary = verifiedIndex.slots[requestedSlot]
+	if (action == "New" and verifiedSummary.occupied) or (action == "Load" and not verifiedSummary.occupied) then
+		lastMessage = if action == "New"
+			then "That slot became occupied. Refresh and choose Load or Delete."
+			else "That slot became empty. Refresh and choose New City."
+		loading = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		broadcastStatus(player)
+		loadingPlayer = nil
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
 	end
 
-	local key = storeKey(player.UserId)
+	local key = cityKey(player.UserId, requestedSlot)
 	local ok, raw = getAsync(key)
 	if player.Parent ~= Players or ownerPlayer ~= player then
-		return
+		loading = false
+		loadSucceeded = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		activeSlot = nil
+		lobbyPlayer = nil
+		loadingPlayer = nil
+		return false, "City selection was cancelled"
+	end
+	if not ok then
+		warn("[SaveDataService] Slot read failed; no city was started")
+		loading = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		lastMessage = "City could not be loaded — nothing was written. Retry or return to the menu."
+		broadcastStatus(nil)
+		EconomyService.notify(player, lastMessage, "error")
+		loadingPlayer = nil
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
+	end
+	if action == "New" and raw ~= nil then
+		loading = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		lastMessage = "That slot became occupied. Refresh and choose Load or Delete."
+		broadcastStatus(player)
+		loadingPlayer = nil
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
+	elseif action == "Load" and raw == nil then
+		loading = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		lastMessage = "That slot became empty. Refresh and choose New City."
+		broadcastStatus(player)
+		loadingPlayer = nil
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
 	end
 	local blob: Types.SaveBlobV1
-
-	if not ok then
-		warn("[SaveDataService] GetAsync failed — Studio will use fallback city")
-		if IS_STUDIO or cityStore == nil then
-			startFallbackCity(player, "DataStore load failed")
-		else
-			loading = false
-			releaseLock()
-			ownerPlayer = nil
-			EconomyService.setOwnerPlayer(nil)
-			lastMessage = "Load failed — not starting a new city over your save. Retry later."
-			broadcastStatus(nil)
-			EconomyService.notify(player, lastMessage, "error")
-		end
-		loadingPlayer = nil
-		return
-	end
 
 	local isNewCity = false
 	if raw == nil then
@@ -888,19 +1030,17 @@ function SaveDataService.beginSession(player: Player)
 		local validated, issues = SaveValidator.validate(raw, player.UserId)
 		if not validated then
 			warn("[SaveDataService] Validation failed:", table.concat(issues, "; "))
-			if IS_STUDIO then
-				startFallbackCity(player, "save validation failed")
-			else
-				loading = false
-				releaseLock()
-				ownerPlayer = nil
-				EconomyService.setOwnerPlayer(nil)
-				lastMessage = "Save corrupt/unreadable — previous DataStore entry preserved. Not overwriting."
-				broadcastStatus(nil)
-				EconomyService.notify(player, lastMessage, "error")
-			end
+			loading = false
+			releaseLock()
+			ownerPlayer = nil
+			EconomyService.setOwnerPlayer(nil)
+			lastMessage = "City data could not be read — nothing was written. Retry or return to the menu."
+			broadcastStatus(nil)
+			EconomyService.notify(player, lastMessage, "error")
 			loadingPlayer = nil
-			return
+			activeSlot = nil
+			lobbyPlayer = nil
+			return false, lastMessage
 		end
 		if #issues > 0 then
 			warn("[SaveDataService] Validation notes:", table.concat(issues, "; "))
@@ -917,26 +1057,25 @@ function SaveDataService.beginSession(player: Player)
 	end)
 	if not applyOk then
 		warn("[SaveDataService] Apply failed:", applyErr)
-		if IS_STUDIO then
-			startFallbackCity(player, "restore apply error")
-		else
-			loading = false
-			loadSucceeded = false
-			releaseLock()
-			ownerPlayer = nil
-			EconomyService.setOwnerPlayer(nil)
-			lastMessage = "Restore failed — save file not overwritten"
-			broadcastStatus(nil)
-			EconomyService.notify(player, lastMessage, "error")
-		end
+		loading = false
+		loadSucceeded = false
+		releaseLock()
+		ownerPlayer = nil
+		EconomyService.setOwnerPlayer(nil)
+		lastMessage = "City restore failed — saved data was not overwritten. Retry or return to the menu."
+		broadcastStatus(nil)
+		EconomyService.notify(player, lastMessage, "error")
 		loadingPlayer = nil
-		return
+		activeSlot = nil
+		lobbyPlayer = nil
+		return false, lastMessage
 	end
 
 	if player.Parent == Players and ownerPlayer == player then
 		finishReadySession(player, blob, isNewCity, lastMessage)
 	end
 	loadingPlayer = nil
+	return true, lastMessage
 end
 
 function SaveDataService.endSession(player: Player)
@@ -952,6 +1091,7 @@ function SaveDataService.endSession(player: Player)
 		ownerPlayer = nil
 		EconomyService.setOwnerPlayer(nil)
 		SimulationService.setWorldReady(false)
+		lobbyPlayer = nil
 		local remainingPlayers = Players:GetPlayers()
 		for _, nextPlayer in remainingPlayers do
 			task.defer(function()
@@ -987,7 +1127,227 @@ function SaveDataService.isSessionEnded(): boolean
 	return sessionEnded
 end
 
-function SaveDataService.getStatusFor(player: Player): Types.SaveStatusSnapshot
+function SaveDataService.isLobbyHost(player: Player): boolean
+	return lobbyPlayer == player and ownerPlayer == nil
+end
+
+function SaveDataService.getSlotIndexFor(player: Player): any
+	if ownerPlayer and ownerPlayer ~= player then
+		return { ok = true, isGuest = true, waitingForHost = false }
+	end
+	if lobbyPlayer and lobbyPlayer ~= player then
+		return { ok = true, isGuest = true, waitingForHost = true }
+	end
+	if lobbyPlayer == nil then
+		lobbyPlayer = player
+	end
+	if sessionEnded then
+		sessionEnded = false
+		lastMessage = "Choose a city slot"
+	end
+	if lobbyPlayer == player and activeSlot == nil then
+		lastMessage = "Choose a city slot"
+	end
+	local migrationState, migrationError = LegacyMigrationService.migratePlayer(player)
+	if migrationState == "conflict" then
+		local conflictIndex = SlotStorageService.getIndex(player)
+		if conflictIndex then
+			return {
+				ok = true,
+				isHost = true,
+				migrationConflict = true,
+				message = migrationError or "Your legacy city and slot 1 both contain data. Neither was replaced.",
+				title = "City Foundry",
+				slots = conflictIndex.slots,
+			}
+		end
+	end
+	if migrationState == "retry" or migrationState == "invalid" then
+		return { ok = false, message = migrationError or "Could not check your saved cities. Please retry." }
+	end
+	local index, indexError = SlotStorageService.getIndex(player)
+	if not index then
+		return { ok = false, message = indexError or "Could not load your city slots. Please retry." }
+	end
+	if migrationState == "complete" and index.slots[1].occupied and index.slots[1].migrationState ~= "complete" then
+		local refreshed = LegacyMigrationService.migratePlayer(player)
+		if refreshed == "retry" then
+			return { ok = false, message = "Your city list could not finish refreshing. Please retry." }
+		end
+		index = SlotStorageService.getIndex(player)
+		if not index then
+			return { ok = false, message = "Your city list could not finish refreshing. Please retry." }
+		end
+	end
+	return { ok = true, isHost = true, title = "City Foundry", slots = index.slots }
+end
+
+function SaveDataService.selectCitySlot(player: Player, slot: number, action: string): (boolean, string)
+	if ownerPlayer then
+		return false, "This server already has an active city. You will join as a guest."
+	end
+	if lobbyPlayer and lobbyPlayer ~= player then
+		return false, "Only the lobby host can choose a city slot"
+	end
+	if typeof(slot) ~= "number" or typeof(action) ~= "string" then
+		return false, "Invalid city selection"
+	end
+	return SaveDataService.beginSession(player, slot, action)
+end
+
+local function dataEqual(left: any, right: any): boolean
+	if typeof(left) ~= typeof(right) then
+		return false
+	end
+	if typeof(left) ~= "table" then
+		return left == right
+	end
+	for key, value in left do
+		if not dataEqual(value, right[key]) then
+			return false
+		end
+	end
+	for key in right do
+		if left[key] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+function SaveDataService.deleteCitySlot(player: Player, slot: number, typedName: string): any
+	if ownerPlayer or lobbyPlayer ~= player then
+		return { ok = false, message = "Return to the title screen before deleting a city" }
+	end
+	if
+		typeof(slot) ~= "number"
+		or slot % 1 ~= 0
+		or slot < 1
+		or slot > SlotStorageCore.SLOT_COUNT
+		or typeof(typedName) ~= "string"
+		or #typedName > 80
+	then
+		return { ok = false, message = "Invalid delete request" }
+	end
+	local index, indexError = SlotStorageService.getIndex(player)
+	local summary = if index then index.slots[slot] else nil
+	if not summary or not summary.occupied or typeof(summary.name) ~= "string" then
+		return { ok = false, message = indexError or "That city slot is empty" }
+	end
+	local filteredConfirmation = TextFilteringService.filterPublicName(player, typedName, 32)
+	if filteredConfirmation ~= summary.name then
+		return { ok = false, message = "The confirmation must match the city name" }
+	end
+	if not cityStore then
+		return { ok = false, message = "Cloud storage is unavailable; the city was not deleted" }
+	end
+	if ownerPlayer == player and activeSlot == slot then
+		return { ok = false, message = "This city is active in your current session. Leave it before deleting." }
+	end
+	local lockToken, lockError = SlotStorageService.acquire(player.UserId, slot)
+	if not lockToken then
+		return { ok = false, message = lockError or "That city is open in another server" }
+	end
+	local cityDataKey = cityKey(player.UserId, slot)
+	local getOk, raw = pcall(function()
+		return cityStore:GetAsync(cityDataKey)
+	end)
+	if not getOk or raw == nil then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "City data could not be checked; nothing was deleted" }
+	end
+	local validated, validationIssues = SaveValidator.validate(raw, player.UserId)
+	if not validated or #validationIssues > 0 then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "City data could not be verified; nothing was deleted" }
+	end
+	if
+		typeof(raw.migration) == "table"
+		and raw.migration.sourceKey == SaveConfig.KEY_PREFIX .. tostring(player.UserId)
+	then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "This slot holds your protected legacy recovery copy and cannot be deleted" }
+	end
+	local verifiedName = TextFilteringService.filterPublicName(player, validated.cityName, 32)
+	if verifiedName ~= summary.name then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "The slot summary changed; refresh and try again" }
+	end
+
+	local backupKey = SlotStorageCore.deletedKey(player.UserId, slot, os.time())
+	local backupWritten = false
+	local backupWriteOk = pcall(function()
+		cityStore:UpdateAsync(backupKey, function(existing)
+			if existing == nil then
+				backupWritten = true
+				return raw
+			end
+			return existing
+		end)
+	end)
+	if not backupWriteOk or not backupWritten then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "A recovery copy could not be made; the city was not deleted" }
+	end
+	local verifyOk, backup = pcall(function()
+		return cityStore:GetAsync(backupKey)
+	end)
+	if not verifyOk or not dataEqual(raw, backup) then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "The recovery copy did not verify; the city was not deleted" }
+	end
+	local removeOk = pcall(function()
+		local result = cityStore:UpdateAsync(cityDataKey, function(current)
+			if dataEqual(current, raw) then
+				return nil
+			end
+			return current
+		end)
+		assert(result == nil, "Slot changed while delete was in progress")
+	end)
+	if not removeOk then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return { ok = false, message = "The recovery copy is safe, but the slot could not be cleared" }
+	end
+	local clearedOk, currentAfterClear = pcall(function()
+		return cityStore:GetAsync(cityDataKey)
+	end)
+	if not clearedOk or currentAfterClear ~= nil then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return {
+			ok = false,
+			message = "The city changed during deletion; the recovery copy is safe and the slot was kept",
+		}
+	end
+	local latestIndex, latestIndexError = SlotStorageService.getIndex(player)
+	if not latestIndex or not latestIndex.slots[slot].occupied or latestIndex.slots[slot].name ~= summary.name then
+		SlotStorageService.release(player.UserId, slot, lockToken)
+		return {
+			ok = false,
+			message = latestIndexError
+				or "The slot summary changed; the recovery copy is safe and no deletion occurred",
+		}
+	end
+	local indexUpdated = false
+	for _ = 1, 3 do
+		if SlotStorageService.writeSummary(player, { slot = slot, occupied = false }) then
+			indexUpdated = true
+			break
+		end
+		task.wait(0.2)
+	end
+	SlotStorageService.release(player.UserId, slot, lockToken)
+	if not indexUpdated then
+		return {
+			ok = true,
+			refreshFailed = true,
+			message = "The city is safely backed up and removed; refresh the slot list to update its summary",
+		}
+	end
+	return { ok = true, message = "City moved to a recovery backup retained for at least 30 days" }
+end
+
+function SaveDataService.getStatusFor(player: Player): Types.SaveStatusSnapshot & { ownerUserId: number? }
 	return {
 		ready = ready,
 		loading = loading,
@@ -997,8 +1357,9 @@ function SaveDataService.getStatusFor(player: Player): Types.SaveStatusSnapshot
 		lastSaveAt = lastSaveAt,
 		message = lastMessage,
 		cityName = cityName,
-		ownerUserId = if ownerPlayer then ownerPlayer.UserId else nil,
+		ownerUserId = if ownerPlayer then ownerPlayer.UserId elseif lobbyPlayer then lobbyPlayer.UserId else nil,
 		isOwner = ownerPlayer == player,
+		isLobbyHost = lobbyPlayer == player and ownerPlayer == nil,
 		guestBuildAllowed = guestBuildAllowed,
 		schemaVersion = SaveConfig.SCHEMA_VERSION,
 		tutorialStep = tutorialStep,
@@ -1023,7 +1384,18 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 		end)
 	end)
 	Players.PlayerRemoving:Connect(function(player)
-		SaveDataService.endSession(player)
+		if ownerPlayer == player then
+			SaveDataService.endSession(player)
+		elseif lobbyPlayer == player then
+			lobbyPlayer = nil
+			sessionEnded = false
+			for _, nextPlayer in Players:GetPlayers() do
+				if nextPlayer ~= player then
+					lobbyPlayer = nextPlayer
+					break
+				end
+			end
+		end
 	end)
 
 	local dsOk, store = pcall(function()
