@@ -93,15 +93,15 @@ ProgressionConfig.MILESTONES = {
 } :: { MilestoneDef }
 
 ProgressionConfig.TUTORIAL_STEPS = {
-	{ id = "camera", title = "Camera", description = "Pan with WASD, rotate with right mouse, scroll to zoom." },
-	{ id = "roads", title = "Roads", description = "Press 1 and drag to place a road." },
-	{ id = "zoning", title = "Zoning", description = "Press 2–4 and drag to zone Residential, Commercial, or Industrial." },
-	{ id = "buildings", title = "Growth", description = "Zone beside a road and wait for buildings to appear." },
-	{ id = "budget", title = "Budget", description = "Open Budget (B) to review income and expenses." },
-	{ id = "utilities", title = "Utilities", description = "Press U — place power lines and a plant near your homes." },
-	{ id = "sewage", title = "Sewage", description = "Add sewage pipes and an outlet or treatment plant." },
-	{ id = "transit", title = "Transit", description = "Press T — place bus stops and create a route." },
-	{ id = "save", title = "Saving", description = "Your city autosaves. Watch the save indicator in the top bar." },
+	{ id = "camera", title = "Look around", description = "Drag the map to look around. Use two fingers to zoom, or scroll on computer." },
+	{ id = "roads", title = "Connect a road", description = "Choose Roads from the bottom Build menu, then drag across the open plot." },
+	{ id = "zoning", title = "Choose a home area", description = "Choose Zones from Build, select Residential, and drag beside your road." },
+	{ id = "buildings", title = "Watch your town grow", description = "Keep residential lots beside a road. Your first home and residents arrive as the city updates." },
+	{ id = "budget", title = "Understand your budget · optional", description = "Open Budget from the city menu to see where money comes from and goes." },
+	{ id = "utilities", title = "Power · optional", description = "Open Utilities and connect a power source to homes that need electricity." },
+	{ id = "sewage", title = "Water and sewage · optional", description = "Connect water and sewage networks to improve services as your town grows." },
+	{ id = "transit", title = "Public transit · optional", description = "Add bus stops and connect them with a route when your town is ready." },
+	{ id = "save", title = "Saving · optional", description = "Your city autosaves. The status in the top bar shows whether your latest changes are saved." },
 }
 
 return ProgressionConfig

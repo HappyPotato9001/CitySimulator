@@ -35,6 +35,7 @@ Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes 
 - Save status no longer sends the owner’s saved settings to guests.
 - Added a settings row for the owner’s guest-build permission.
 - Added JSON-encoded DataStore size measurement, a warning at 87.5%, and a pre-write refusal at/above the 4 MiB key cap. Failed writes leave the previous good value intact and dirty state visible.
+- Shortened the required onboarding path to camera → road → residential zone → first building. Existing lesson indices stay stable; budget, utilities, sewage, transit, and save become optional tips. Lesson text now refers to the bottom dock and touch gestures.
 - Fixed the host departure lock-loss/runtime issues in the preceding committed fix batch.
 - Updated README and publishing notes to state the current release blockers.
 
@@ -44,7 +45,8 @@ Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes 
 - `src/server/Services/SaveDataService.luau` — per-recipient save status, guest permission state, and safe save-size checking.
 - `src/shared/Remotes.luau`, `src/shared/Types.luau` — permission remote and status field.
 - `src/shared/SaveConfig.luau` — DataStore size and warning thresholds.
-- `src/client/Controllers/UIController.luau` — owner permission control and save-status tooltip.
+- `src/client/Controllers/UIController.luau` — owner permission control, save-status tooltip, and shorter state-verified onboarding.
+- `src/shared/ProgressionConfig.luau` — tutorial lesson text; indices remain stable for existing saves.
 - `README.md`, `PUBLISHING.md`, `ASSETS_NEEDED.md`, `PHASE17.md` — release notes and operator guidance.
 
 **New remote:** `SetGuestBuildPermission` (RemoteFunction).
@@ -92,6 +94,7 @@ Use a **separate published test experience** with API Services enabled. Never ru
 | Rojo place build | Yes | `rojo build default.project.json -o CitySimulator.rbxlx` |
 | Diff whitespace check | Yes | `git diff --check` |
 | Play Solo boot / no duplicate HUD | No | Confirm map/remotes, one `CityHUD`, no errors, and loading completes. |
+| New-player first 10 minutes | No | Verify road → residential zone → first building onboarding, optional later tips, readable first milestone, and no dead end. |
 | New city save/rejoin | No | Build, manual save, stop, rejoin, compare money/roads/zones/buildings. |
 | Old v4 save migration | No | Use disposable known v4 data and confirm current validation without data loss. |
 | Save near and over size threshold | No | Exercise warning and refused-write paths; confirm previous good value remains readable. |

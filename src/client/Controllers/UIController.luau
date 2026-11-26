@@ -1750,7 +1750,8 @@ local function refreshTutorialBanner(step: number, complete: boolean)
 	local idx = math.clamp(step + 1, 1, #steps)
 	local s = steps[idx]
 	tutorialBanner.Visible = true
-	tutorialLabel.Text = string.format("Tutorial %d/%d — %s: %s", idx, #steps, s.title, s.description)
+	local stage = if idx >= 5 then "Optional tip" else string.format("Getting started %d/4", idx)
+	tutorialLabel.Text = string.format("%s — %s: %s", stage, s.title, s.description)
 end
 
 local function tutorialStepSatisfied(step: number): boolean
@@ -1763,20 +1764,10 @@ local function tutorialStepSatisfied(step: number): boolean
 		return state ~= nil and (state.zoneCount or 0) > 0
 	elseif step == 3 then
 		return state ~= nil and state.aggregates.buildingCount > 0
-	elseif step == 4 then
-		return tutorialBudgetViewed
-	elseif step == 5 then
-		local power = if state then state.utilities and state.utilities.power else nil
-		return power ~= nil and power.facilityCount > 0 and power.conduitCount > 0 and power.connectedBuildings > 0
-	elseif step == 6 then
-		local sewage = if state then state.utilities and state.utilities.sewage else nil
-		return sewage ~= nil and sewage.facilityCount > 0 and sewage.conduitCount > 0
-	elseif step == 7 then
-		return state ~= nil and state.busRoutes ~= nil and #state.busRoutes > 0
-	elseif step == 8 then
-		return tutorialSaveVerified
 	end
-	return false
+	-- Later lessons are optional tips; the required onboarding ends after the
+	-- first real building appears. Keep indices stable for existing save data.
+	return step >= 4
 end
 
 local function toggleBudget()
@@ -2951,12 +2942,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				return
 			end
 			local newStep = math.min(#ProgressionConfig.TUTORIAL_STEPS, step + 1)
-			remotes.SetTutorialProgress:InvokeServer(newStep, false, false)
-			tutorialLabel:SetAttribute("Step", newStep)
-			if newStep >= #ProgressionConfig.TUTORIAL_STEPS then
+			local essentialSteps = 4
+			if newStep >= essentialSteps then
 				remotes.SetTutorialProgress:InvokeServer(newStep, true, false)
 				refreshTutorialBanner(newStep, true)
 			else
+				remotes.SetTutorialProgress:InvokeServer(newStep, false, false)
+				tutorialLabel:SetAttribute("Step", newStep)
 				refreshTutorialBanner(newStep, false)
 			end
 		end)
