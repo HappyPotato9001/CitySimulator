@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Phase 15 — Premium city-management design system (CS2-inspired).
+	City-management design system.
 	Dark charcoal / slate, muted blue accent, restrained status colors.
 ]]
 

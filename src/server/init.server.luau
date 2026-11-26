@@ -63,6 +63,7 @@ local RoadNetworkService = safeRequire("RoadNetworkService") :: any
 local TrafficSimulationService = safeRequire("TrafficSimulationService") :: any
 local TransitService = safeRequire("TransitService") :: any
 local SaveDataService = safeRequire("SaveDataService") :: any
+local TextFilteringService = safeRequire("TextFilteringService") :: any
 local ProgressionService = safeRequire("ProgressionService") :: any
 local PublicServiceService = safeRequire("PublicServiceService") :: any
 local DistrictService = safeRequire("DistrictService") :: any
@@ -637,7 +638,18 @@ bindRF(remotes.CreateBusRoute, "CreateBusRoute", function(player, stopIds, name)
 	if gate then
 		return gate
 	end
-	local result = TransitService.createRoute(player, stopIds, name)
+	local filteredName: string? = nil
+	if name ~= nil then
+		if not TextFilteringService then
+			return { ok = false, message = "Name checking is unavailable. Please try again later." }
+		end
+		local filterError
+		filteredName, filterError = TextFilteringService.filterPublicName(player, name, 32)
+		if not filteredName then
+			return { ok = false, message = filterError }
+		end
+	end
+	local result = TransitService.createRoute(player, stopIds, filteredName)
 	if result and result.ok then
 		afterMutate()
 	end
@@ -702,11 +714,17 @@ remotes.SetUtilityOverlay.OnServerEvent:Connect(function(player: Player, _kind: 
 	if not rateOk(player, "SetUtilityOverlay") or not safeRemoteArgs(_kind) then
 		return
 	end
+	if typeof(_kind) ~= "string" or #_kind > 32 then
+		return
+	end
 	-- client-side overlay only; acknowledged for compatibility
 end)
 
 remotes.SetTool.OnServerEvent:Connect(function(player: Player, _tool: any)
 	if not rateOk(player, "SetTool") or not safeRemoteArgs(_tool) then
+		return
+	end
+	if typeof(_tool) ~= "string" or #_tool > 32 then
 		return
 	end
 	-- Client-only selection state; no server mutation.
@@ -837,9 +855,16 @@ bindRF(remotes.SetCityName, "SetCityName", function(player, name)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can rename the city" }
 	end
-	SaveDataService.setCityName(name)
+	if not TextFilteringService then
+		return { ok = false, message = "Name checking is unavailable. Please try again later." }
+	end
+	local filteredName, filterError = TextFilteringService.filterPublicName(player, name, 40)
+	if not filteredName then
+		return { ok = false, message = filterError }
+	end
+	SaveDataService.setCityName(filteredName)
 	afterMutate()
-	return { ok = true, message = "City renamed", cityName = name }
+	return { ok = true, message = "City renamed", cityName = filteredName }
 end)
 
 bindRF(remotes.PlaceCivic, "PlaceCivic", function(player, kind, x, z)
@@ -858,13 +883,27 @@ bindRF(remotes.SetServiceBudgets, "SetServiceBudgets", function(player, budgets)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set budgets" }
 	end
+	if typeof(budgets) ~= "table" then
+		return { ok = false, message = "Invalid service budgets" }
+	end
 	PublicServiceService.setBudgets(budgets)
 	afterMutate()
 	return { ok = true, message = "Budgets updated", budgets = PublicServiceService.getBudgets() }
 end)
 
-bindRF(remotes.CreateDistrict, "CreateDistrict", function(_player, name)
-	local result = DistrictService.createDistrict(if typeof(name) == "string" then name else nil)
+bindRF(remotes.CreateDistrict, "CreateDistrict", function(player, name)
+	local filteredName: string? = nil
+	if name ~= nil then
+		if not TextFilteringService then
+			return { ok = false, message = "Name checking is unavailable. Please try again later." }
+		end
+		local filterError
+		filteredName, filterError = TextFilteringService.filterPublicName(player, name, 32)
+		if not filteredName then
+			return { ok = false, message = filterError }
+		end
+	end
+	local result = DistrictService.createDistrict(filteredName)
 	if result and result.ok then
 		afterMutate()
 	end
@@ -890,11 +929,18 @@ bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, dis
 	return result
 end)
 
-bindRF(remotes.RenameDistrict, "RenameDistrict", function(_player, districtId, name)
+bindRF(remotes.RenameDistrict, "RenameDistrict", function(player, districtId, name)
 	if typeof(districtId) ~= "string" or typeof(name) ~= "string" then
 		return { ok = false, message = "Invalid rename arguments" }
 	end
-	local result = DistrictService.renameDistrict(districtId, name)
+	if not TextFilteringService then
+		return { ok = false, message = "Name checking is unavailable. Please try again later." }
+	end
+	local filteredName, filterError = TextFilteringService.filterPublicName(player, name, 32)
+	if not filteredName then
+		return { ok = false, message = filterError }
+	end
+	local result = DistrictService.renameDistrict(districtId, filteredName)
 	if result and result.ok then
 		afterMutate()
 	end
@@ -959,9 +1005,12 @@ bindRF(remotes.SetAutoTrade, "SetAutoTrade", function(player, enabled)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set auto-trade" }
 	end
-	TradeService.setAutoTrade(enabled == true)
+	if typeof(enabled) ~= "boolean" then
+		return { ok = false, message = "Invalid auto-trade setting" }
+	end
+	TradeService.setAutoTrade(enabled)
 	afterMutate()
-	return { ok = true, message = if enabled then "Auto-trade on" else "Auto-trade off", autoTrade = enabled == true }
+	return { ok = true, message = if enabled then "Auto-trade on" else "Auto-trade off", autoTrade = enabled }
 end)
 
 bindRF(remotes.SetWeather, "SetWeather", function(player, weatherId)

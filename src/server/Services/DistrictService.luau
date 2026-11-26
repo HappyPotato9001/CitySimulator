@@ -135,7 +135,8 @@ function DistrictService.renameDistrict(id: string, name: string): Types.ActionR
 	if not d then
 		return { ok = false, message = "Unknown district" }
 	end
-	if typeof(name) ~= "string" or #name < 1 or #name > 32 then
+	local nameLength = if typeof(name) == "string" then utf8.len(name) else nil
+	if typeof(name) ~= "string" or not nameLength or nameLength < 1 or nameLength > 32 then
 		return { ok = false, message = "Invalid name" }
 	end
 	d.name = name

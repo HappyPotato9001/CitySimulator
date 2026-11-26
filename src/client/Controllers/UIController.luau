@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Phase 15 — Premium CS2-inspired city-management HUD.
+	City management HUD.
 	Slim top bar · construction dock · left inspect · management panels
 ]]
 
@@ -14,6 +14,7 @@ local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -3029,7 +3030,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	settingsPanel = panel(gui, "Settings", UDim2.new(0, 340, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
 	settingsPanel.Visible = false
 	Theme.applyPadding(settingsPanel, Theme.Space.md)
-	label(settingsPanel, "T", "Settings", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
+	local settingsTitle = label(settingsPanel, "T", "Settings", UDim2.new(1, -90, 0, 22))
+	settingsTitle.Font = Theme.Font.bold
+	local versionLabel = label(
+		settingsPanel,
+		"Version",
+		"v" .. ReleaseConfig.VERSION,
+		UDim2.new(0, 90, 0, 20),
+		UDim2.new(1, -90, 0, 0)
+	)
+	versionLabel.TextXAlignment = Enum.TextXAlignment.Right
+	versionLabel.TextColor3 = Theme.Colors.textDim
 
 	local function settingsRow(name: string, y: number, caption: string, onClick: () -> ()): TextButton
 		local btn = button(settingsPanel, name, caption, UDim2.new(1, 0, 0, 28))
@@ -3458,7 +3469,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	refreshConstructionPanel()
-	print("[UIController] City HUD ready (Phase 15 premium CS2-inspired UI)")
+	print("[UIController] City HUD ready")
 end
 
 return UIController

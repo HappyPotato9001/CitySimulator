@@ -20,8 +20,10 @@ local IS_STUDIO = RunService:IsStudio()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SaveValidator = require(ReplicatedStorage.Shared.SaveValidator)
 local Types = require(ReplicatedStorage.Shared.Types)
+local TextFilteringService = require(script.Parent.TextFilteringService)
 
 local EconomyService = require(script.Parent.EconomyService)
 local RoadService = require(script.Parent.RoadService)
@@ -269,8 +271,9 @@ function SaveDataService.setSettings(settings: Types.PlayerSettings)
 end
 
 function SaveDataService.setCityName(name: string)
-	if typeof(name) == "string" and name ~= "" then
-		cityName = string.sub(name, 1, 40)
+	local nameLength = if typeof(name) == "string" then utf8.len(name) else nil
+	if typeof(name) == "string" and nameLength and nameLength >= 1 and nameLength <= 40 then
+		cityName = name
 		SaveDataService.markDirty("rename")
 	end
 end
@@ -329,6 +332,7 @@ local function captureBlob(): Types.SaveBlobV1
 		savedAt = now,
 		playtimeSeconds = play,
 		meta = {
+			gameVersion = ReleaseConfig.VERSION,
 			day = SimulationService.getDay(),
 			simSpeed = SimulationService.getSpeed(),
 			counters = {
@@ -491,6 +495,36 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	BuildingService.syncUtilityVisuals()
 	LandValueService.updateAll(buildings, HappinessService.get(), BuildingService.getBuildingAt)
 	BuildingService.computeAggregates()
+end
+
+local function filterStoredNames(blob: Types.SaveBlobV1, player: Player)
+	local filteredCityName = TextFilteringService.filterPublicName(player, blob.cityName, 40)
+	if filteredCityName then
+		blob.cityName = filteredCityName
+	else
+		blob.cityName = "City"
+		warn("[SaveDataService] Replaced a saved city name because filtering failed")
+	end
+
+	for index, district in blob.districts do
+		local filteredName = TextFilteringService.filterPublicName(player, district.name, 32)
+		if filteredName then
+			district.name = filteredName
+		else
+			district.name = "District " .. tostring(index)
+			warn("[SaveDataService] Replaced a saved district name because filtering failed")
+		end
+	end
+
+	for index, route in blob.transit.routes do
+		local filteredName = TextFilteringService.filterPublicName(player, route.name, 32)
+		if filteredName then
+			route.name = filteredName
+		else
+			route.name = "Route " .. tostring(index)
+			warn("[SaveDataService] Replaced a saved route name because filtering failed")
+		end
+	end
 end
 
 local function tryAcquireLock(userId: number): boolean
@@ -729,7 +763,7 @@ end
 --- Studio / recovery: start a blank playable city so the loading overlay never sticks forever.
 local function startFallbackCity(player: Player, reason: string)
 	warn("[SaveDataService] Fallback city:", reason)
-	local blob = SaveValidator.createEmpty(player.UserId, player.DisplayName .. "'s City")
+	local blob = SaveValidator.createEmpty(player.UserId, "New City")
 	ownerPlayer = player
 	EconomyService.setOwnerPlayer(player)
 	clearWorld()
@@ -837,7 +871,7 @@ function SaveDataService.beginSession(player: Player)
 
 	local isNewCity = false
 	if raw == nil then
-		blob = SaveValidator.createEmpty(player.UserId, player.DisplayName .. "'s City")
+		blob = SaveValidator.createEmpty(player.UserId, "New City")
 		isNewCity = true
 		lastMessage = "New city created"
 	else
@@ -862,6 +896,7 @@ function SaveDataService.beginSession(player: Player)
 			warn("[SaveDataService] Validation notes:", table.concat(issues, "; "))
 		end
 		blob = validated
+		filterStoredNames(blob, player)
 		lastMessage = "City loaded"
 	end
 

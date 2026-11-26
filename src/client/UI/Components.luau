@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Phase 15 — reusable HUD building blocks (CS2-inspired chrome).
+	Reusable city-management HUD building blocks.
 ]]
 
 local TweenService = game:GetService("TweenService")

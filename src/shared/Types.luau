@@ -723,6 +723,7 @@ export type SaveBlobV1 = {
 	savedAt: number,
 	playtimeSeconds: number,
 	meta: {
+		gameVersion: string,
 		day: number,
 		simSpeed: number,
 		counters: {

@@ -5,6 +5,7 @@
 
 local Config = require(script.Parent.Config)
 local SaveConfig = require(script.Parent.SaveConfig)
+local ReleaseConfig = require(script.Parent.ReleaseConfig)
 local UtilityConfig = require(script.Parent.UtilityConfig)
 local Types = require(script.Parent.Types)
 
@@ -41,6 +42,18 @@ local function clampNum(n: any, lo: number, hi: number, fallback: number): numbe
 	return math.clamp(n, lo, hi)
 end
 
+local function truncateUtf8(value: string, maxCharacters: number): string?
+	local length = utf8.len(value)
+	if not length then
+		return nil
+	end
+	if length <= maxCharacters then
+		return value
+	end
+	local nextCharacter = utf8.offset(value, maxCharacters + 1)
+	return if nextCharacter then string.sub(value, 1, nextCharacter - 1) else value
+end
+
 local function inMap(x: number, z: number): boolean
 	return x >= 0 and z >= 0 and x < Config.MAP_CELLS and z < Config.MAP_CELLS
 end
@@ -72,6 +85,7 @@ function SaveValidator.createEmpty(ownerUserId: number, cityName: string?): Type
 		savedAt = now,
 		playtimeSeconds = 0,
 		meta = {
+			gameVersion = ReleaseConfig.VERSION,
 			day = 1,
 			simSpeed = 1,
 			counters = { building = 1, facility = 1, busStop = 1, busRoute = 1 },
@@ -215,14 +229,23 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	end
 
 	blob.schemaVersion = SaveConfig.SCHEMA_VERSION
-	blob.cityName = if typeof(blob.cityName) == "string" and blob.cityName ~= "" then string.sub(blob.cityName, 1, 40) else "City"
+	local safeCityName = if typeof(blob.cityName) == "string" then truncateUtf8(blob.cityName, 40) else nil
+	blob.cityName = if safeCityName and safeCityName ~= "" then safeCityName else "City"
 	blob.ownerUserId = clampInt(blob.ownerUserId, 1, 2^53, expectedOwner or 1)
 	blob.createdAt = clampInt(blob.createdAt, 0, 4_000_000_000, os.time())
 	blob.savedAt = clampInt(blob.savedAt, 0, 4_000_000_000, os.time())
 	blob.playtimeSeconds = clampInt(blob.playtimeSeconds, 0, 1_000_000_000, 0)
 
 	if typeof(blob.meta) ~= "table" then
-		blob.meta = { day = 1, simSpeed = 1, counters = { building = 1, facility = 1, busStop = 1, busRoute = 1 } }
+		blob.meta = {
+			gameVersion = ReleaseConfig.VERSION,
+			day = 1,
+			simSpeed = 1,
+			counters = { building = 1, facility = 1, busStop = 1, busRoute = 1 },
+		}
+	end
+	if typeof(blob.meta.gameVersion) ~= "string" or #blob.meta.gameVersion > 32 then
+		blob.meta.gameVersion = ReleaseConfig.VERSION
 	end
 	blob.meta.day = clampInt(blob.meta.day, 1, 1_000_000, 1)
 	blob.meta.simSpeed = clampInt(blob.meta.simSpeed, 0, 3, 1)
@@ -515,7 +538,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				if #ids >= 2 then
 					table.insert(routes, {
 						id = if typeof(r.id) == "string" then r.id else ("R" .. tostring(#routes + 1)),
-						name = if typeof(r.name) == "string" then string.sub(r.name, 1, 40) else "Route",
+						name = if typeof(r.name) == "string" then (truncateUtf8(r.name, 32) or "Route") else "Route",
 						stopIds = ids,
 						busCount = clampInt(r.busCount, 1, 4, 2),
 					})
@@ -589,7 +612,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				end
 				table.insert(districtList, {
 					id = d.id,
-					name = if typeof(d.name) == "string" then string.sub(d.name, 1, 32) else d.id,
+					name = if typeof(d.name) == "string" then (truncateUtf8(d.name, 32) or d.id) else d.id,
 					colorIndex = clampInt(d.colorIndex, 1, 12, 1),
 					cells = cells,
 					policies = if typeof(d.policies) == "table" then d.policies else {
