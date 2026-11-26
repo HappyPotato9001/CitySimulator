@@ -391,19 +391,21 @@ function Components.vectorIcon(parent: Instance, kind: string, size: number, tin
 	elseif kind == "Zoning" or kind == "Districts" then
 		for row = 0, 1 do
 			for column = 0, 1 do
-				local cell = vectorPiece(
-					root,
-					"Cell",
-					Vector2.new(9, 9),
-					Vector2.new(2 + column * 11, 2 + row * 11),
-					iconColor
-				)
+				local cell =
+					vectorPiece(root, "Cell", Vector2.new(9, 9), Vector2.new(2 + column * 11, 2 + row * 11), iconColor)
 				Theme.applyCorner(cell, 2)
 			end
 		end
 	elseif kind == "Buildings" then
 		for index, height in { 10, 16, 22 } do
-			vectorPiece(root, "Building", Vector2.new(5, height), Vector2.new(2 + (index - 1) * 8, 24 - height), iconColor, nil)
+			vectorPiece(
+				root,
+				"Building",
+				Vector2.new(5, height),
+				Vector2.new(2 + (index - 1) * 8, 24 - height),
+				iconColor,
+				nil
+			)
 		end
 	elseif kind == "Electricity" then
 		vectorPiece(root, "BoltTop", Vector2.new(7, 12), Vector2.new(8, 0), iconColor, 20)
@@ -503,18 +505,30 @@ function Components.slider(
 		render(minimum + (maximum - minimum) * alpha, true)
 	end
 	track.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			dragging = true
 			update(input)
 		end
 	end)
 	track.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			dragging = false
 		end
 	end)
 	track.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if
+			dragging
+			and (
+				input.UserInputType == Enum.UserInputType.MouseMovement
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
+		then
 			update(input)
 		end
 	end)
@@ -602,13 +616,7 @@ function Components.modal(parent: Instance, name: string, size: UDim2): (Frame, 
 	scrim.BorderSizePixel = 0
 	scrim.ZIndex = 80
 	scrim.Parent = parent
-	local body = Components.panel(
-		scrim,
-		name,
-		size,
-		UDim2.fromScale(0.5, 0.5),
-		true
-	)
+	local body = Components.panel(scrim, name, size, UDim2.fromScale(0.5, 0.5), true)
 	body.AnchorPoint = Vector2.new(0.5, 0.5)
 	body.ZIndex = 81
 	return scrim, body

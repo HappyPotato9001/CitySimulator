@@ -41,13 +41,7 @@ end
 
 local function button(parent: Instance, text: string, position: UDim2, size: UDim2, callback: () -> ())
 	local primary = text == "New City" or text == "Load" or text == "Retry" or text == "Move to Recovery"
-	local result = Components.button(
-		parent,
-		text:gsub("%s+", ""),
-		text,
-		size,
-		if primary then "primary" else "default"
-	)
+	local result = Components.button(parent, text:gsub("%s+", ""), text, size, if primary then "primary" else "default")
 	result.Position = position
 	result.Activated:Connect(callback)
 	return result
@@ -248,7 +242,13 @@ local function renderSlots()
 		if summary and summary.occupied then
 			local cityName = tostring(summary.name or ("City Slot " .. slot))
 			local population = math.max(0, math.floor(tonumber(summary.population) or 0))
-			label(row, "Slot " .. slot .. " · " .. cityName, UDim2.new(1, -24, 0, 28), UDim2.fromOffset(12, 6), Theme.TextSize.md)
+			label(
+				row,
+				"Slot " .. slot .. " · " .. cityName,
+				UDim2.new(1, -24, 0, 28),
+				UDim2.fromOffset(12, 6),
+				Theme.TextSize.md
+			)
 			label(
 				row,
 				string.format(
@@ -269,7 +269,13 @@ local function renderSlots()
 				showDeleteConfirmation(slot, cityName)
 			end)
 		else
-			label(row, "Slot " .. slot .. " · Empty", UDim2.new(1, -24, 0, 32), UDim2.fromOffset(12, 10), Theme.TextSize.lg)
+			label(
+				row,
+				"Slot " .. slot .. " · Empty",
+				UDim2.new(1, -24, 0, 32),
+				UDim2.fromOffset(12, 10),
+				Theme.TextSize.lg
+			)
 			label(
 				row,
 				"Start a new city in this slot",
@@ -409,13 +415,7 @@ function TitleMenuController.init(remotes: any)
 		cityMark.Position = UDim2.fromOffset(Theme.Space.md, 20)
 	end
 	label(card, "CITY FOUNDRY", UDim2.new(1, -72, 0, 50), UDim2.fromOffset(64, 12), Theme.TextSize.title)
-	messageLabel = label(
-		card,
-		"Loading…",
-		UDim2.new(1, -32, 0, 34),
-		UDim2.new(0, 16, 1, -42),
-		Theme.TextSize.caption
-	)
+	messageLabel = label(card, "Loading…", UDim2.new(1, -32, 0, 34), UDim2.new(0, 16, 1, -42), Theme.TextSize.caption)
 	body = Instance.new("Frame")
 	body.Position = UDim2.fromOffset(16, 70)
 	body.Size = UDim2.new(1, -32, 1, -126)

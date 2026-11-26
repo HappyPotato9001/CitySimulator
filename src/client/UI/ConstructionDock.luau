@@ -622,12 +622,7 @@ function ConstructionDock.mount(
 		local camera = workspace.CurrentCamera
 		if camera then
 			root.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Layout.toolbarHeight)
-			root.Position = UDim2.new(
-				0.5,
-				0,
-				1,
-				-math.max(Theme.Layout.dockBottomPad, Theme.Space.lg)
-			)
+			root.Position = UDim2.new(0.5, 0, 1, -math.max(Theme.Layout.dockBottomPad, Theme.Space.lg))
 			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveWidth)
 		end
 	end

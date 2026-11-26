@@ -178,10 +178,7 @@ local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2, el
 		end
 		local top = Theme.Layout.topBarHeight + Theme.Space.md
 		local availableHeight = math.max(200, camera.ViewportSize.Y - top - Theme.Space.xl)
-		constraint.MaxSize = Vector2.new(
-			math.max(240, camera.ViewportSize.X - Theme.Space.xl),
-			availableHeight
-		)
+		constraint.MaxSize = Vector2.new(math.max(240, camera.ViewportSize.X - Theme.Space.xl), availableHeight)
 		if pos.Y.Scale == 0 and pos.Y.Offset > 0 then
 			frame.Position = UDim2.new(
 				pos.X.Scale,
@@ -1808,7 +1805,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 				local claim = Components.button(row, "Claim", "Claim", UDim2.fromOffset(72, 32), "primary")
 				claim.Position = UDim2.new(1, -80, 0.5, -Theme.Target.minTouch / 2)
 				local gid = g.id
-		claim.Activated:Connect(function()
+				claim.Activated:Connect(function()
 					task.spawn(function()
 						local ok, result = pcall(function()
 							return remotes.ClaimGoal:InvokeServer(gid)

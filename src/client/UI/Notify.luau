@@ -31,6 +31,10 @@ function Notify.mount(parent: Instance): Frame
 		viewportConnection:Disconnect()
 		viewportConnection = nil
 	end
+	if cameraChangedConnection then
+		cameraChangedConnection:Disconnect()
+		cameraChangedConnection = nil
+	end
 	local frame = Instance.new("Frame")
 	frame.Name = "Notifications"
 	frame.BackgroundTransparency = 1
@@ -72,16 +76,17 @@ function Notify.mount(parent: Instance): Frame
 	frame.Destroying:Connect(function()
 		if host == frame then
 			host = nil
-		end
-		if viewportConnection then
-			viewportConnection:Disconnect()
-			viewportConnection = nil
-		end
-		if cameraChangedConnection then
-			cameraChangedConnection:Disconnect()
-			cameraChangedConnection = nil
+			if viewportConnection then
+				viewportConnection:Disconnect()
+				viewportConnection = nil
+			end
+			if cameraChangedConnection then
+				cameraChangedConnection:Disconnect()
+				cameraChangedConnection = nil
+			end
 		end
 	end)
+
 	return frame
 end
 
