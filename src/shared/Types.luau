@@ -708,6 +708,7 @@ export type SaveStatusSnapshot = {
 	cityName: string?,
 	ownerUserId: number?,
 	isOwner: boolean,
+	guestBuildAllowed: boolean?,
 	schemaVersion: number,
 	tutorialStep: number?,
 	tutorialComplete: boolean?,

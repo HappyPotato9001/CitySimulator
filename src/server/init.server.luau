@@ -391,7 +391,6 @@ end
 
 local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
 	RequestState = true,
-	RequestSaveStatus = true,
 	RequestMilestones = true,
 	QuerySelection = true,
 	QueryCitizen = true,
@@ -402,6 +401,50 @@ local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
 	ExitVehicle = true,
 	ExitInterior = true,
 	SetGameplayMode = true,
+}
+
+-- Read-only city queries and player-local activities are safe for guests.
+-- Every other RemoteFunction is owner-only unless explicitly buildable below.
+local GUEST_READ_ONLY: { [string]: boolean } = {
+	RequestState = true,
+	RequestSaveStatus = true,
+	RequestMilestones = true,
+	QuerySelection = true,
+	QueryCitizen = true,
+	RequestNearestVehicle = true,
+	RequestGarageInfo = true,
+	GetConstructionHistory = true,
+	RequestEventCenter = true,
+}
+
+local GUEST_PLAYER_ACTIONS: { [string]: boolean } = {
+	SetGameplayMode = true,
+	EnterVehicle = true,
+	ExitVehicle = true,
+	EnterInterior = true,
+	ExitInterior = true,
+}
+
+local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
+	PlaceRoad = true,
+	UpgradeRoad = true,
+	SetRoadType = true,
+	PlaceTrafficControl = true,
+	ModifyTerrain = true,
+	PlaceZone = true,
+	Bulldoze = true,
+	PlaceUtilityLine = true,
+	PlaceUtilityFacility = true,
+	PlaceBusStop = true,
+	CreateBusRoute = true,
+	DeleteBusRoute = true,
+	PlaceCivic = true,
+	CreateDistrict = true,
+	PaintDistrict = true,
+	PlaceAttraction = true,
+	PlaceRegionalGate = true,
+	PlaceMegaProject = true,
+	PlaceTree = true,
 }
 
 local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
@@ -416,6 +459,20 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 			and not READ_ONLY_AFTER_HOST_LEAVE[name]
 		then
 			return { ok = false, message = "The host ended this city session. Rejoin a server to start a new city." }
+		end
+		if SaveDataService and SaveDataService.isOwner and not SaveDataService.isOwner(player) then
+			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true
+			local guestBuild = GUEST_BUILD_ACTIONS[name] == true
+			if not playerLocal and not (guestBuild and SaveDataService.areGuestsAllowedToBuild()) then
+				return { ok = false, message = if guestBuild
+					then "The city host has set guest building to view-only"
+					else "Only the city host can manage this city" }
+			end
+		elseif not SaveDataService then
+			-- If persistence/ownership did not initialize, fail closed on mutations.
+			if not GUEST_READ_ONLY[name] and not GUEST_PLAYER_ACTIONS[name] then
+				return { ok = false, message = "City ownership is unavailable; this action is disabled" }
+			end
 		end
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
@@ -681,6 +738,19 @@ bindRF(remotes.RequestManualSave, "RequestManualSave", function(player)
 	end
 	local ok = SaveDataService.saveNow("manual")
 	return { ok = ok, message = if ok then "Saved" else "Save failed", status = SaveDataService.getStatusFor(player) }
+end)
+
+bindRF(remotes.SetGuestBuildPermission, "SetGuestBuildPermission", function(player, allowed)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can change guest permissions" }
+	end
+	if typeof(allowed) ~= "boolean" then
+		return { ok = false, message = "Invalid guest permission" }
+	end
+	local ok = SaveDataService.setGuestBuildPermission(player, allowed)
+	return { ok = ok, message = if ok
+		then (if allowed then "Guests can build in this city" else "Guests can view this city")
+		else "Could not update guest permission", guestBuildAllowed = SaveDataService.areGuestsAllowedToBuild() }
 end)
 
 bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings)

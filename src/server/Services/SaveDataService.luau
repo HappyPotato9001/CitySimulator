@@ -12,6 +12,7 @@
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -84,6 +85,7 @@ local progressionModule: any = nil
 local initialized = false
 local loadingPlayer: Player? = nil
 local sessionEnded = false
+local guestBuildAllowed = false
 
 local function storeKey(userId: number): string
 	return SaveConfig.KEY_PREFIX .. tostring(userId)
@@ -166,15 +168,20 @@ local function broadcastStatus(toPlayer: Player?)
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else nil,
 		isOwner = toPlayer ~= nil and ownerPlayer ~= nil and toPlayer == ownerPlayer,
+		guestBuildAllowed = guestBuildAllowed,
 		schemaVersion = SaveConfig.SCHEMA_VERSION,
 		tutorialStep = tutorialStep,
 		tutorialComplete = tutorialComplete or tutorialSkipped,
-		settings = table.clone(playerSettings),
+		settings = if toPlayer ~= nil and toPlayer == ownerPlayer then table.clone(playerSettings) else nil,
 	}
 	if toPlayer then
 		remotes.SaveStatusUpdated:FireClient(toPlayer, snap)
 	else
-		remotes.SaveStatusUpdated:FireAllClients(snap)
+		for _, player in Players:GetPlayers() do
+			snap.isOwner = ownerPlayer ~= nil and player == ownerPlayer
+			snap.settings = if snap.isOwner then table.clone(playerSettings) else nil
+			remotes.SaveStatusUpdated:FireClient(player, snap)
+		end
 	end
 end
 
@@ -194,6 +201,19 @@ end
 
 function SaveDataService.isOwner(player: Player): boolean
 	return ownerPlayer ~= nil and player == ownerPlayer
+end
+
+function SaveDataService.areGuestsAllowedToBuild(): boolean
+	return guestBuildAllowed and not sessionEnded
+end
+
+function SaveDataService.setGuestBuildPermission(player: Player, allowed: boolean): boolean
+	if player ~= ownerPlayer or sessionEnded then
+		return false
+	end
+	guestBuildAllowed = allowed
+	broadcastStatus(nil)
+	return true
 end
 
 function SaveDataService.getOwner(): Player?
@@ -601,6 +621,32 @@ function SaveDataService.saveNow(reason: string?): boolean
 	broadcastStatus(nil)
 
 	local blob = captureBlob()
+	local sizeWarning: string? = nil
+	local encodeOk, encoded = pcall(function()
+		return HttpService:JSONEncode(blob)
+	end)
+	if not encodeOk or typeof(encoded) ~= "string" then
+		saving = false
+		lastSaveOk = false
+		lastMessage = "Save could not be serialized — last good save kept"
+		warn("[SaveDataService] JSON serialization failed; DataStore not overwritten")
+		broadcastStatus(nil)
+		return false
+	end
+	local saveBytes = #encoded
+	if saveBytes >= SaveConfig.SAVE_WARNING_BYTES then
+		sizeWarning = string.format("Save is large (%d%% of DataStore limit)", math.floor(saveBytes / SaveConfig.MAX_SAVE_BYTES * 100))
+		lastMessage = sizeWarning
+		warn(string.format("[SaveDataService] Save size %d bytes (%.1f%% of per-key limit)", saveBytes, saveBytes / SaveConfig.MAX_SAVE_BYTES * 100))
+	end
+	if saveBytes >= SaveConfig.MAX_SAVE_BYTES then
+		saving = false
+		lastSaveOk = false
+		lastMessage = string.format("Save too large (%d bytes); remove city items before saving. Last good save kept.", saveBytes)
+		warn(string.format("[SaveDataService] Refusing oversized %d-byte save (limit %d)", saveBytes, SaveConfig.MAX_SAVE_BYTES))
+		broadcastStatus(nil)
+		return false
+	end
 	-- Verify lock still ours before write
 	if not refreshLock() then
 		saving = false
@@ -618,7 +664,7 @@ function SaveDataService.saveNow(reason: string?): boolean
 		lastSaveAt = os.time()
 		playtimeSeconds = blob.playtimeSeconds
 		sessionStartedAt = os.time()
-		lastMessage = "Saved"
+		lastMessage = sizeWarning or "Saved"
 		print(string.format("[SaveDataService] Saved city for %s (%s)", ownerPlayer.Name, reason or "auto"))
 	else
 		lastSaveOk = false
@@ -739,6 +785,7 @@ function SaveDataService.beginSession(player: Player)
 
 	loading = true
 	loadingPlayer = player
+	guestBuildAllowed = false
 	ready = false
 	loadSucceeded = false
 	SimulationService.setWorldReady(false)
@@ -877,6 +924,7 @@ function SaveDataService.endSession(player: Player)
 	loading = false
 	loadSucceeded = false
 	sessionEnded = true
+	guestBuildAllowed = false
 	SimulationService.setSpeed(0)
 	TrafficSimulationService.setPaused(true)
 	EnvironmentService.setPaused(true)
@@ -906,10 +954,11 @@ function SaveDataService.getStatusFor(player: Player): Types.SaveStatusSnapshot
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else nil,
 		isOwner = ownerPlayer == player,
+		guestBuildAllowed = guestBuildAllowed,
 		schemaVersion = SaveConfig.SCHEMA_VERSION,
 		tutorialStep = tutorialStep,
 		tutorialComplete = tutorialComplete or tutorialSkipped,
-		settings = table.clone(playerSettings),
+		settings = if ownerPlayer == player then table.clone(playerSettings) else nil,
 	}
 end
 

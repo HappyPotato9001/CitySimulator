@@ -104,6 +104,9 @@ local envLabel: TextLabel? = nil
 local loadingOverlay: Frame
 local loadingLabel: TextLabel
 local settingsPanel: Frame
+local guestBuildPermissionButton: TextButton? = nil
+local isCityOwner = false
+local guestBuildAllowed = false
 local milestonesPanel: Frame
 local milestonesBody: TextLabel
 local eventCenterPanel: Frame? = nil
@@ -1692,6 +1695,15 @@ local function pushSettingsToServer()
 end
 
 local function applySaveStatus(status: Types.SaveStatusSnapshot)
+	isCityOwner = status.isOwner == true
+	guestBuildAllowed = status.guestBuildAllowed == true
+	if guestBuildPermissionButton then
+		guestBuildPermissionButton.Text = if not isCityOwner then "Guest building: host only"
+			elseif guestBuildAllowed then "Guest building: allowed"
+			else "Guest building: view-only"
+		guestBuildPermissionButton.Active = isCityOwner
+		guestBuildPermissionButton.TextColor3 = if isCityOwner then Theme.Colors.text else Theme.Colors.textMuted
+	end
 	if loadingOverlay then
 		local show = status.loading or not status.ready
 		loadingOverlay.Visible = show
@@ -1715,6 +1727,7 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 			elseif status.lastSaveAt then "Saved"
 			else "—"
 		saveLabel.Text = string.format("%s · %s", host, saveTxt)
+		saveLabel.ToolTip = status.message or "City save status"
 		saveLabel.TextColor3 = if status.lastSaveOk == false
 			then Theme.Colors.danger
 			elseif status.dirty then Theme.Colors.accent
@@ -3057,6 +3070,26 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		refreshTutorialBanner(0, false)
 		Notify.push("Tutorial restarted", "info")
 	end)
+
+	guestBuildPermissionButton = settingsRow("GuestBuildPermission", 388, "Guest building: host only", function()
+		if not isCityOwner then
+			return
+		end
+		local desired = not guestBuildAllowed
+		task.spawn(function()
+			local ok, result = pcall(function()
+				return remotes.SetGuestBuildPermission:InvokeServer(desired)
+			end)
+			if ok and result and result.ok then
+				guestBuildAllowed = result.guestBuildAllowed == true
+				guestBuildPermissionButton.Text = if guestBuildAllowed then "Guest building: allowed" else "Guest building: view-only"
+				Notify.push(result.message or "Guest permission updated", "success")
+			else
+				Notify.push(if ok and result and result.message then result.message else "Could not update guest permission", "error")
+			end
+		end)
+	end)
+	guestBuildPermissionButton.Visible = true
 
 	local closeSet = button(settingsPanel, "Close", "Close", UDim2.fromOffset(64, 26))
 	closeSet.Position = UDim2.new(1, -64, 1, -34)
