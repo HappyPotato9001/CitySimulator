@@ -2136,7 +2136,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	growthAdvisorLabel.TextYAlignment = Enum.TextYAlignment.Top
 	growthAdvisorLabel.TextSize = Theme.TextSize.sm
 	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
-	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -92), UDim2.fromOffset(10, 80))
+	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -126), UDim2.fromOffset(10, 80))
 	growthDetailsBody.TextWrapped = true
 	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
 	growthDetailsBody.TextSize = Theme.TextSize.sm
@@ -2151,6 +2151,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 		if opening and lastState then
 			refreshDemandUI(lastState)
+		elseif opening then
+			advisorTool = nil
+			if growthAdvisorLabel then
+				growthAdvisorLabel.Text = "NEXT: Waiting for city data before making a suggestion."
+			end
+			if growthAdvisorButton then
+				growthAdvisorButton.Text = "Loading…"
+			end
 		end
 	end)
 
