@@ -16,6 +16,7 @@ end
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Config = require(Shared:WaitForChild("Config"))
 local Types = require(Shared:WaitForChild("Types"))
+local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 
 local Services = script:WaitForChild("Services")
 
@@ -689,7 +690,53 @@ bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings
 	if typeof(settings) ~= "table" then
 		return { ok = false, message = "Invalid settings" }
 	end
-	SaveDataService.setSettings(settings :: any)
+	local function boolSetting(key: string, default: boolean): boolean?
+		local value = settings[key]
+		if value == nil then
+			return default
+		end
+		return if typeof(value) == "boolean" then value else nil
+	end
+	local function numberSetting(key: string, default: number): number?
+		local value = settings[key]
+		if value == nil then
+			return default
+		end
+		return if typeof(value) == "number" and value == value and math.abs(value) < math.huge then value else nil
+	end
+	local uiSounds = boolSetting("uiSounds", false)
+	local reducedMotion = boolSetting("reducedMotion", false)
+	local tooltips = boolSetting("tooltips", true)
+	local tutorialSkipped = boolSetting("tutorialSkipped", false)
+	local dayNightEnabled = boolSetting("dayNightEnabled", true)
+	local weatherEnabled = boolSetting("weatherEnabled", true)
+	local streetFurniture = boolSetting("streetFurniture", true)
+	local ambientAudio = boolSetting("ambientAudio", false)
+	local cameraSpeed = numberSetting("cameraSpeed", 1)
+	local maxVehicleVisuals = numberSetting("maxVehicleVisuals", 80)
+	local tutorialStep = numberSetting("tutorialStep", 0)
+	local visualQuality = numberSetting("visualQuality", 2)
+	if uiSounds == nil or reducedMotion == nil or tooltips == nil or tutorialSkipped == nil
+		or dayNightEnabled == nil or weatherEnabled == nil or streetFurniture == nil or ambientAudio == nil
+		or cameraSpeed == nil or maxVehicleVisuals == nil or tutorialStep == nil or visualQuality == nil
+	then
+		return { ok = false, message = "Invalid settings values" }
+	end
+	local normalizedSettings: Types.PlayerSettings = {
+		uiSounds = uiSounds,
+		reducedMotion = reducedMotion,
+		tooltips = tooltips,
+		cameraSpeed = math.clamp(cameraSpeed, 0.5, 2),
+		maxVehicleVisuals = math.clamp(math.floor(maxVehicleVisuals), 10, 200),
+		tutorialSkipped = tutorialSkipped,
+		tutorialStep = math.clamp(math.floor(tutorialStep), 0, #ProgressionConfig.TUTORIAL_STEPS),
+		visualQuality = math.clamp(math.floor(visualQuality), 1, 3),
+		dayNightEnabled = dayNightEnabled,
+		weatherEnabled = weatherEnabled,
+		streetFurniture = streetFurniture,
+		ambientAudio = ambientAudio,
+	}
+	SaveDataService.setSettings(normalizedSettings)
 	afterMutate()
 	return { ok = true, message = "Settings saved", settings = SaveDataService.getStatusFor(player).settings }
 end)
@@ -698,9 +745,13 @@ bindRF(remotes.SetTutorialProgress, "SetTutorialProgress", function(player, step
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can update tutorial" }
 	end
-	if typeof(step) == "number" then
-		SaveDataService.setTutorialStep(step)
+	if typeof(step) ~= "number" or step ~= math.floor(step) or step < 0 or step > #ProgressionConfig.TUTORIAL_STEPS then
+		return { ok = false, message = "Invalid tutorial step" }
 	end
+	if typeof(complete) ~= "boolean" or typeof(skipped) ~= "boolean" then
+		return { ok = false, message = "Invalid tutorial state" }
+	end
+	SaveDataService.setTutorialStep(step)
 	if complete == true then
 		SaveDataService.setTutorialComplete(skipped == true)
 	end
