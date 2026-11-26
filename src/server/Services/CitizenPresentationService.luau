@@ -36,8 +36,21 @@ type PedRecord = {
 }
 
 local FIRST_NAMES = {
-	"Alex", "Jordan", "Sam", "Casey", "Riley", "Morgan", "Taylor", "Quinn",
-	"Avery", "Jamie", "Cameron", "Reese", "Parker", "Drew", "Skyler",
+	"Alex",
+	"Jordan",
+	"Sam",
+	"Casey",
+	"Riley",
+	"Morgan",
+	"Taylor",
+	"Quinn",
+	"Avery",
+	"Jamie",
+	"Cameron",
+	"Reese",
+	"Parker",
+	"Drew",
+	"Skyler",
 }
 
 local pool: { PedRecord } = {}
@@ -352,11 +365,8 @@ function CitizenPresentationService.syncFromAggregates(agg: Types.CityAggregates
 	end
 	local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 	local qualityCap = qualityCapOverride or VisualConfig.PED_MAX_MED
-	local target = math.clamp(
-		math.floor(agg.population / 12),
-		0,
-		math.min(SimulationConfig.PEDESTRIAN_MAX_ACTIVE, qualityCap)
-	)
+	local target =
+		math.clamp(math.floor(agg.population / 12), 0, math.min(SimulationConfig.PEDESTRIAN_MAX_ACTIVE, qualityCap))
 	local now = os.clock()
 	if now - lastSpawnClock < 0.8 then
 		return

@@ -43,11 +43,7 @@ local function isTyping(): boolean
 end
 
 local function clampFocusVec(v: Vector3): Vector3
-	return Vector3.new(
-		math.clamp(v.X, -bound, bound),
-		Config.MAP_HEIGHT,
-		math.clamp(v.Z, -bound, bound)
-	)
+	return Vector3.new(math.clamp(v.X, -bound, bound), Config.MAP_HEIGHT, math.clamp(v.Z, -bound, bound))
 end
 
 local function applyCamera()
@@ -73,17 +69,23 @@ function CameraController.init()
 		if processed or isTyping() then
 			return
 		end
-		if input.UserInputType == Enum.UserInputType.MouseButton3
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton3
 			or input.UserInputType == Enum.UserInputType.MouseButton2
 		then
 			rotating = true
 			lastMousePos = UserInputService:GetMouseLocation()
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = true
-			if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.A
-				or input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.D
-				or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.Down
-				or input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right
+			if
+				input.KeyCode == Enum.KeyCode.W
+				or input.KeyCode == Enum.KeyCode.A
+				or input.KeyCode == Enum.KeyCode.S
+				or input.KeyCode == Enum.KeyCode.D
+				or input.KeyCode == Enum.KeyCode.Up
+				or input.KeyCode == Enum.KeyCode.Down
+				or input.KeyCode == Enum.KeyCode.Left
+				or input.KeyCode == Enum.KeyCode.Right
 			then
 				userInteracted = true
 			end
@@ -91,7 +93,8 @@ function CameraController.init()
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton3
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton3
 			or input.UserInputType == Enum.UserInputType.MouseButton2
 		then
 			rotating = false
@@ -108,11 +111,7 @@ function CameraController.init()
 		if input.UserInputType == Enum.UserInputType.MouseWheel and not processed then
 			userInteracted = true
 			local delta = -input.Position.Z * Config.CAMERA_ZOOM_SPEED
-			targetDistance = math.clamp(
-				targetDistance + delta,
-				Config.CAMERA_MIN_DISTANCE,
-				Config.CAMERA_MAX_DISTANCE
-			)
+			targetDistance = math.clamp(targetDistance + delta, Config.CAMERA_MIN_DISTANCE, Config.CAMERA_MAX_DISTANCE)
 		elseif rotating and input.UserInputType == Enum.UserInputType.MouseMovement then
 			local pos = UserInputService:GetMouseLocation()
 			if lastMousePos then

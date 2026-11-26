@@ -276,9 +276,7 @@ function SimulationService.runTick()
 		-- Recycling priority districts boost processing
 		local recycleBonus = DistrictService.getRecyclingPriorityBonus()
 		if recycleBonus > 0 and svcStats.wasteBacklog > 0 then
-			PublicServiceService.setWasteBacklog(
-				math.max(0, svcStats.wasteBacklog * (1 - recycleBonus * 0.5))
-			)
+			PublicServiceService.setWasteBacklog(math.max(0, svcStats.wasteBacklog * (1 - recycleBonus * 0.5)))
 		end
 
 		local utilStats = UtilityService.getStats()
@@ -388,20 +386,30 @@ function SimulationService.runTick()
 		local roadCount = RoadService.getRoadCount()
 		local maint = BuildingService.getMaintenanceTotal()
 		local resFactor = activityAvg
-		EconomyService.applySimulationTick(agg, roadCount, maint, {
-			power = powerMaint,
-			water = waterMaint,
-			sewage = sewageMaint,
-		}, resFactor, transitMaint, ticketRev, PublicServiceService.getMaintenanceByCategory(), {
-			tourismRevenue = tourismRev,
-			exportRevenue = exportRev,
-			importCost = importCost,
-			tourismMaintenance = TourismService.getMaintenance(),
-			connectionMaintenance = TradeService.getMaintenance(),
-			comTaxMult = ecoMods.comTaxMult,
-			shortageSeverity = shortage,
-			attractiveness = TourismService.getAttractiveness(),
-		})
+		EconomyService.applySimulationTick(
+			agg,
+			roadCount,
+			maint,
+			{
+				power = powerMaint,
+				water = waterMaint,
+				sewage = sewageMaint,
+			},
+			resFactor,
+			transitMaint,
+			ticketRev,
+			PublicServiceService.getMaintenanceByCategory(),
+			{
+				tourismRevenue = tourismRev,
+				exportRevenue = exportRev,
+				importCost = importCost,
+				tourismMaintenance = TourismService.getMaintenance(),
+				connectionMaintenance = TradeService.getMaintenance(),
+				comTaxMult = ecoMods.comTaxMult,
+				shortageSeverity = shortage,
+				attractiveness = TourismService.getAttractiveness(),
+			}
+		)
 
 		-- 8. Growth / upgrades (uses updated demand + services)
 		BuildingService.growthTick()
@@ -507,10 +515,12 @@ function SimulationService.init(remoteMap: any)
 		end
 	end)
 
-	print(string.format(
-		"[SimulationService] Phase 6 ticker armed (interval=%ds) — waiting for worldReady",
-		Config.SIM_TICK_INTERVAL
-	))
+	print(
+		string.format(
+			"[SimulationService] Phase 6 ticker armed (interval=%ds) — waiting for worldReady",
+			Config.SIM_TICK_INTERVAL
+		)
+	)
 end
 
 function SimulationService.setWorldReady(ready: boolean)
@@ -605,7 +615,13 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			busStopId = busStop.id,
 			displayName = "Bus Stop",
 			maintenancePerTick = require(ReplicatedStorage.Shared.TrafficConfig).BUS_STOP_MAINTENANCE,
-			message = string.format("Stop %s — waiting ~%d — road (%d,%d)", busStop.id, math.floor(busStop.waiting + 0.5), busStop.roadX, busStop.roadZ),
+			message = string.format(
+				"Stop %s — waiting ~%d — road (%d,%d)",
+				busStop.id,
+				math.floor(busStop.waiting + 0.5),
+				busStop.roadX,
+				busStop.roadZ
+			),
 		}
 	end
 
@@ -620,7 +636,9 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			civicKind = civic.kind,
 			civicId = civic.id,
 			displayName = if def then def.displayName else civic.kind,
-			maintenancePerTick = if def then def.maintenance * (PublicServiceService.getBudgets()[def.category] or 1) else 0,
+			maintenancePerTick = if def
+				then def.maintenance * (PublicServiceService.getBudgets()[def.category] or 1)
+				else 0,
 			message = string.format(
 				"%s — %s — radius %d — %s",
 				if def then def.displayName else civic.kind,
@@ -768,7 +786,12 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			displayName = if def then def.displayName else attr.kind,
 			maintenancePerTick = if def then def.maintenance else 0,
 			message = if def
-				then string.format("%s — attract %d · %s", def.displayName, def.attractiveness, if def.isHotel then def.rooms .. " rooms" else "sight")
+				then string.format(
+					"%s — attract %d · %s",
+					def.displayName,
+					def.attractiveness,
+					if def.isHotel then def.rooms .. " rooms" else "sight"
+				)
 				else attr.kind,
 		}
 	end
@@ -781,8 +804,16 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			x = x,
 			z = z,
 			displayName = gate.kind .. " connection",
-			message = string.format("%s · cap %d · usage %.0f · %s", gate.kind, gate.capacity, gate.usage, if gate.operational then "Open" else "Closed"),
-			maintenancePerTick = if gate.autoDetected then 0 else require(ReplicatedStorage.Shared.EconomyConfig).CONNECTION_MAINTENANCE,
+			message = string.format(
+				"%s · cap %d · usage %.0f · %s",
+				gate.kind,
+				gate.capacity,
+				gate.usage,
+				if gate.operational then "Open" else "Closed"
+			),
+			maintenancePerTick = if gate.autoDetected
+				then 0
+				else require(ReplicatedStorage.Shared.EconomyConfig).CONNECTION_MAINTENANCE,
 		}
 	end
 
@@ -824,13 +855,8 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 
 	local zone = ZoningService.getZone(x, z)
 	if zone then
-		local lv = LandValueService.computeForCell(
-			x,
-			z,
-			zone.zoneType,
-			HappinessService.get(),
-			BuildingService.getBuildingAt
-		)
+		local lv =
+			LandValueService.computeForCell(x, z, zone.zoneType, HappinessService.get(), BuildingService.getBuildingAt)
 		local roadAccess = GridService.hasRoadAccess(x, z)
 		return {
 			kind = "zone",
@@ -840,9 +866,7 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			landValue = lv,
 			roadAccess = roadAccess,
 			displayName = string.format("%s Zone", zone.zoneType),
-			message = if roadAccess
-				then "Waiting for development"
-				else "No road access — cannot develop",
+			message = if roadAccess then "Waiting for development" else "No road access — cannot develop",
 		}
 	end
 

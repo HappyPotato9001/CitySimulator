@@ -472,12 +472,7 @@ function ConstructionDock.mount(
 	cancelBtn.Position = UDim2.new(1, -68, 0, 1)
 	cancelBtn.TextSize = Theme.TextSize.xs
 
-	local scroll = Components.scrollGrid(
-		context,
-		"ToolGrid",
-		UDim2.new(1, 0, 1, -28),
-		Vector2.new(100, 72)
-	)
+	local scroll = Components.scrollGrid(context, "ToolGrid", UDim2.new(1, 0, 1, -28), Vector2.new(100, 72))
 	scroll.Position = UDim2.new(0, 0, 0, 26)
 
 	local function notifyCategory(cat: CategoryId?)

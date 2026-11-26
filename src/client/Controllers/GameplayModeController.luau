@@ -211,13 +211,8 @@ function GameplayModeController.inspectNearestCitizen()
 			local c = result.citizen
 			if citizenPanel and citizenBody then
 				citizenPanel.Visible = true
-				citizenBody.Text = string.format(
-					"%s\nPurpose: %s\nMood: %d / 100\n\n%s",
-					c.displayName,
-					c.purpose,
-					c.mood,
-					c.note
-				)
+				citizenBody.Text =
+					string.format("%s\nPurpose: %s\nMood: %d / 100\n\n%s", c.displayName, c.purpose, c.mood, c.note)
 			end
 			Notify.push(c.displayName .. " — " .. c.purpose, "info")
 		else
@@ -681,7 +676,10 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 					end)
 				elseif inst.Name == "GaragePrompt" then
 					GameplayModeController.toggleGarage()
-				elseif inst.ActionText == GameplayModeConfig.DRIVE_PROMPT or inst.ActionText == GameplayModeConfig.FLY_PROMPT then
+				elseif
+					inst.ActionText == GameplayModeConfig.DRIVE_PROMPT
+					or inst.ActionText == GameplayModeConfig.FLY_PROMPT
+				then
 					local parent = inst.Parent
 					if parent and parent:IsA("BasePart") then
 						local model = parent.Parent

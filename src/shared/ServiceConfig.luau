@@ -17,12 +17,7 @@ ServiceConfig.BUDGET_MIN = 0.5
 ServiceConfig.BUDGET_MAX = 1.5
 ServiceConfig.BUDGET_DEFAULT = 1.0
 
-export type ServiceBudgetKey =
-	"Fire"
-	| "Police"
-	| "Healthcare"
-	| "Education"
-	| "Waste"
+export type ServiceBudgetKey = "Fire" | "Police" | "Healthcare" | "Education" | "Waste"
 
 ServiceConfig.BUDGET_KEYS = { "Fire", "Police", "Healthcare", "Education", "Waste" } :: { ServiceBudgetKey }
 

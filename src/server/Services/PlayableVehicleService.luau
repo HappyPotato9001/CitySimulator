@@ -135,12 +135,7 @@ function PlayableVehicleService.createAviationPads()
 	local len = GameplayModeConfig.RUNWAY_LENGTH_CELLS
 	local midX = origin.x + math.floor(len / 2)
 	local runwayPos = cellWorld(midX, origin.z, 0.35)
-	makePad(
-		"Runway",
-		runwayPos,
-		Vector3.new(len * Config.GRID_SIZE, 0.5, 10),
-		Color3.fromRGB(45, 48, 52)
-	)
+	makePad("Runway", runwayPos, Vector3.new(len * Config.GRID_SIZE, 0.5, 10), Color3.fromRGB(45, 48, 52))
 	-- Centerline dashes
 	for i = 0, len - 1, 2 do
 		local dash = Instance.new("Part")
@@ -207,18 +202,22 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 			wheel.Material = Enum.Material.SmoothPlastic
 			wheel.Anchored = false
 			wheel.CanCollide = true
-			wheel.CFrame = body.CFrame * CFrame.new(side * size.X * 0.52, -size.Y * 0.42, along) * CFrame.Angles(0, 0, math.rad(90))
+			wheel.CFrame = body.CFrame
+				* CFrame.new(side * size.X * 0.52, -size.Y * 0.42, along)
+				* CFrame.Angles(0, 0, math.rad(90))
 			wheel.Parent = model
 			weld(body, wheel)
 		end
 	end
 
-	for _, spec in {
-		{ name = "HeadL", color = Color3.fromRGB(255, 245, 200), z = -1 },
-		{ name = "HeadR", color = Color3.fromRGB(255, 245, 200), z = -1 },
-		{ name = "TailL", color = Color3.fromRGB(200, 40, 40), z = 1 },
-		{ name = "TailR", color = Color3.fromRGB(200, 40, 40), z = 1 },
-	} do
+	for _, spec in
+		{
+			{ name = "HeadL", color = Color3.fromRGB(255, 245, 200), z = -1 },
+			{ name = "HeadR", color = Color3.fromRGB(255, 245, 200), z = -1 },
+			{ name = "TailL", color = Color3.fromRGB(200, 40, 40), z = 1 },
+			{ name = "TailR", color = Color3.fromRGB(200, 40, 40), z = 1 },
+		}
+	do
 		local light = Instance.new("Part")
 		light.Name = spec.name
 		light.Size = Vector3.new(0.35, 0.2, 0.12)
@@ -398,7 +397,10 @@ end
 function PlayableVehicleService.purchasePersonalCar(player: Player): Types.ActionResult
 	local owned = PlayableVehicleService.countPersonalCars(player.UserId)
 	if owned >= GameplayModeConfig.MAX_PERSONAL_CARS then
-		return { ok = false, message = "Personal car limit reached (" .. tostring(GameplayModeConfig.MAX_PERSONAL_CARS) .. ")" }
+		return {
+			ok = false,
+			message = "Personal car limit reached (" .. tostring(GameplayModeConfig.MAX_PERSONAL_CARS) .. ")",
+		}
 	end
 	local cost = GameplayModeConfig.CAR_PURCHASE_COST
 	local EconomyService = require(script.Parent.EconomyService)
@@ -569,7 +571,9 @@ function PlayableVehicleService.exitVehicle(player: Player): Types.ActionResult
 		local hrp = character:FindFirstChild("HumanoidRootPart")
 		if hrp and hrp:IsA("BasePart") and model and model.PrimaryPart then
 			local right = model.PrimaryPart.CFrame.RightVector
-			hrp.CFrame = CFrame.new(model.PrimaryPart.Position + right * GameplayModeConfig.SAFE_EXIT_OFFSET + Vector3.new(0, 3, 0))
+			hrp.CFrame = CFrame.new(
+				model.PrimaryPart.Position + right * GameplayModeConfig.SAFE_EXIT_OFFSET + Vector3.new(0, 3, 0)
+			)
 		end
 	end
 
@@ -585,7 +589,14 @@ function PlayableVehicleService.exitVehicle(player: Player): Types.ActionResult
 	return { ok = true, message = "Exited vehicle" }
 end
 
-function PlayableVehicleService.setAircraftInput(player: Player, throttle: number, pitch: number, yaw: number, roll: number, ascend: number)
+function PlayableVehicleService.setAircraftInput(
+	player: Player,
+	throttle: number,
+	pitch: number,
+	yaw: number,
+	roll: number,
+	ascend: number
+)
 	local occ = occupants[player.UserId]
 	if not occ or (occ.kind ~= "Heli" and occ.kind ~= "Plane") then
 		return
@@ -654,11 +665,7 @@ function PlayableVehicleService.init()
 					+ Vector3.new(0, inp.ascend * cfg.ascendSpeed * dt, 0)
 					+ right * inp.yaw * cfg.maxSpeed * 0.35 * dt
 				local newPos = body.Position + move
-				newPos = Vector3.new(
-					newPos.X,
-					math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude),
-					newPos.Z
-				)
+				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
 				local yaw = CFrame.Angles(0, -inp.yaw * cfg.yawSpeed * dt, 0)
 				local bank = CFrame.Angles(0, 0, -inp.throttle * 0.15)
 				local newCf = CFrame.new(newPos) * (cf - cf.Position) * yaw * bank
@@ -679,11 +686,7 @@ function PlayableVehicleService.init()
 				local rollA = inp.roll * cfg.rollSpeed * dt
 				local orient = (cf - cf.Position) * CFrame.Angles(pitchA, yawA, rollA)
 				local newPos = body.Position + orient.LookVector * speed * dt
-				newPos = Vector3.new(
-					newPos.X,
-					math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude),
-					newPos.Z
-				)
+				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
 				body.CFrame = CFrame.new(newPos) * orient
 				local wing = model:FindFirstChild("Wing")
 				if wing and wing:IsA("BasePart") then

@@ -217,7 +217,8 @@ function StreetFurnitureService.rebuild()
 		end
 
 		-- Trees
-		if trees < maxTrees
+		if
+			trees < maxTrees
 			and theme.streetTrees
 			and def.allowsZoning
 			and rType ~= "Highway"
@@ -244,7 +245,8 @@ function StreetFurnitureService.rebuild()
 		end
 
 		-- Benches
-		if benches < maxBenches
+		if
+			benches < maxBenches
 			and theme.streetBenches
 			and def.allowsPedestrians
 			and (h % VisualConfig.FURNITURE_EVERY_N_CELLS == 2)

@@ -189,15 +189,7 @@ export type ZoneCellData = {
 	buildingId: string?,
 }
 
-export type BuildingStatus =
-	"Ok"
-	| "NoRoad"
-	| "NoPower"
-	| "NoWater"
-	| "NoSewage"
-	| "NoDemand"
-	| "Vacant"
-	| "Abandoned"
+export type BuildingStatus = "Ok" | "NoRoad" | "NoPower" | "NoWater" | "NoSewage" | "NoDemand" | "Vacant" | "Abandoned"
 
 export type BuildingUtilityStatus = {
 	powerConnected: boolean,

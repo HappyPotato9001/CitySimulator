@@ -72,7 +72,9 @@ local function edgeCost(fromKey: Types.CellKey, toKey: Types.CellKey, prevKey: T
 	local base = Config.GRID_SIZE
 	local m = ensureMetrics(toKey)
 	local tx, tz = GridUtil.parseKey(toKey)
-	local speedLimit = if RoadService.getSpeedLimit then RoadService.getSpeedLimit(tx, tz) else TrafficConfig.DEFAULT_SPEED_LIMIT
+	local speedLimit = if RoadService.getSpeedLimit
+		then RoadService.getSpeedLimit(tx, tz)
+		else TrafficConfig.DEFAULT_SPEED_LIMIT
 	local congestionFactor = 1 + (m.congestion / 100) * TrafficConfig.CONGESTION_COST_WEIGHT
 	local turn = 0
 	if prevKey then
@@ -331,7 +333,9 @@ function RoadNetworkService.getSegmentStats(x: number, z: number): Types.RoadSeg
 	local m = ensureMetrics(key)
 	local degree = RoadNetworkService.getDegree(key)
 	local util = if m.capacity > 0 then math.clamp(math.floor(100 * m.vehicleCount / m.capacity + 0.5), 0, 100) else 0
-	local speedLimit = if RoadService.getSpeedLimit then RoadService.getSpeedLimit(x, z) else TrafficConfig.DEFAULT_SPEED_LIMIT
+	local speedLimit = if RoadService.getSpeedLimit
+		then RoadService.getSpeedLimit(x, z)
+		else TrafficConfig.DEFAULT_SPEED_LIMIT
 	return {
 		x = x,
 		z = z,
@@ -404,7 +408,16 @@ function RoadNetworkService.validateGraph(): { string }
 	return issues
 end
 
-function RoadNetworkService.getOverlayDataRich(): { { x: number, z: number, congestion: number, avgSpeed: number, utilization: number, roadType: string? } }
+function RoadNetworkService.getOverlayDataRich(): {
+	{
+		x: number,
+		z: number,
+		congestion: number,
+		avgSpeed: number,
+		utilization: number,
+		roadType: string?,
+	}
+}
 	local list = {}
 	local g = RoadService.getGraph()
 	for key in g do
@@ -415,7 +428,9 @@ function RoadNetworkService.getOverlayDataRich(): { { x: number, z: number, cong
 			z = z,
 			congestion = m.congestion,
 			avgSpeed = m.avgSpeed,
-			utilization = if m.capacity > 0 then math.clamp(math.floor(100 * m.vehicleCount / m.capacity + 0.5), 0, 100) else 0,
+			utilization = if m.capacity > 0
+				then math.clamp(math.floor(100 * m.vehicleCount / m.capacity + 0.5), 0, 100)
+				else 0,
 			roadType = if RoadService.getRoadType then RoadService.getRoadType(x, z) else nil,
 		})
 	end

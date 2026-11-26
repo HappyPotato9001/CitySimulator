@@ -267,7 +267,9 @@ function TourismService.simulationTick(ctx: {
 
 	local overnight = if rooms > 0 then math.min(lastArrivals, rooms) else 0
 	lastOccupancy = if rooms > 0 then overnight / rooms else 0
-	lastUtilization = if visitorCap > 0 then math.min(1, lastArrivals / visitorCap) else (if attrSum > 0 then 0.5 else 0)
+	lastUtilization = if visitorCap > 0
+		then math.min(1, lastArrivals / visitorCap)
+		else (if attrSum > 0 then 0.5 else 0)
 
 	local spend = lastArrivals * EconomyConfig.SPEND_PER_TOURIST
 	spend += overnight * EconomyConfig.SPEND_PER_TOURIST * (EconomyConfig.HOTEL_SPEND_MULT - 1)

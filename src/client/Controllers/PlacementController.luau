@@ -78,7 +78,12 @@ local function isPointerOverGui(): boolean
 	for _, obj in objs do
 		if obj:IsA("GuiObject") and obj.Visible and obj.Active then
 			-- Ignore fully transparent decorative frames
-			if obj.BackgroundTransparency < 1 or obj:IsA("TextButton") or obj:IsA("ImageButton") or obj:IsA("TextBox") then
+			if
+				obj.BackgroundTransparency < 1
+				or obj:IsA("TextButton")
+				or obj:IsA("ImageButton")
+				or obj:IsA("TextBox")
+			then
 				return true
 			end
 		end
@@ -288,7 +293,11 @@ local function updateRoadPreview()
 		for i, cell in path do
 			if GridUtil.inBounds(cell.x, cell.z) then
 				local p = makePreviewPart(cell.x, cell.z, color)
-				p.Size = Vector3.new(Config.GRID_SIZE * 0.88 * def.widthScale, 0.45, Config.GRID_SIZE * 0.88 * def.widthScale)
+				p.Size = Vector3.new(
+					Config.GRID_SIZE * 0.88 * def.widthScale,
+					0.45,
+					Config.GRID_SIZE * 0.88 * def.widthScale
+				)
 			end
 		end
 		for _, wp in roadWaypoints do
@@ -298,14 +307,24 @@ local function updateRoadPreview()
 		showCostBillboard(
 			hoverX,
 			hoverZ,
-			string.format("%s · %s · %d cells · Enter confirm · Esc cancel", FormatUtil.money(cost), def.displayName, #path),
+			string.format(
+				"%s · %s · %d cells · Enter confirm · Esc cancel",
+				FormatUtil.money(cost),
+				def.displayName,
+				#path
+			),
 			valid
 		)
 		return
 	end
 	if not dragging then
 		makePreviewPart(hoverX, hoverZ, def.color)
-		showCostBillboard(hoverX, hoverZ, string.format("%s · $%d/cell · [ hold Shift = multi ]", def.displayName, def.costPerCell), true)
+		showCostBillboard(
+			hoverX,
+			hoverZ,
+			string.format("%s · $%d/cell · [ hold Shift = multi ]", def.displayName, def.costPerCell),
+			true
+		)
 		return
 	end
 	local path = GridUtil.straightPath(dragStartX, dragStartZ, hoverX, hoverZ)
@@ -314,7 +333,8 @@ local function updateRoadPreview()
 	for i, cell in path do
 		if GridUtil.inBounds(cell.x, cell.z) then
 			local p = makePreviewPart(cell.x, cell.z, color)
-			p.Size = Vector3.new(Config.GRID_SIZE * 0.88 * def.widthScale, 0.45, Config.GRID_SIZE * 0.88 * def.widthScale)
+			p.Size =
+				Vector3.new(Config.GRID_SIZE * 0.88 * def.widthScale, 0.45, Config.GRID_SIZE * 0.88 * def.widthScale)
 			if i == 1 or i == #path then
 				p.Color = Theme.Colors.selection
 				p.Transparency = 0.25
@@ -324,7 +344,12 @@ local function updateRoadPreview()
 	local cost = #path * def.costPerCell
 	local mid = path[math.ceil(#path / 2)] or path[1]
 	if mid then
-		showCostBillboard(mid.x, mid.z, string.format("%s · %s · %d cells", FormatUtil.money(cost), def.displayName, #path), valid)
+		showCostBillboard(
+			mid.x,
+			mid.z,
+			string.format("%s · %s · %d cells", FormatUtil.money(cost), def.displayName, #path),
+			valid
+		)
 	end
 end
 
@@ -348,7 +373,12 @@ local function updateTerrainPreview(mode: string)
 			end
 		end
 	end
-	showCostBillboard(hoverX, hoverZ, string.format("%s · ~%s · r=%d", mode, FormatUtil.money(cells * costPer), r), true)
+	showCostBillboard(
+		hoverX,
+		hoverZ,
+		string.format("%s · ~%s · r=%d", mode, FormatUtil.money(cells * costPer), r),
+		true
+	)
 end
 
 local function updateZonePreview(zoneType: Types.ZoneType)
@@ -490,7 +520,9 @@ local function refreshPreview()
 		ensurePreviewFolder()
 		local c = if currentTool == "TrafficLight" then Color3.fromRGB(40, 200, 60) else Color3.fromRGB(220, 60, 50)
 		makePreviewPart(hoverX, hoverZ, c, 0.9)
-		local cost = if currentTool == "TrafficLight" then RoadCatalog.TRAFFIC_LIGHT_COST else RoadCatalog.STOP_SIGN_COST
+		local cost = if currentTool == "TrafficLight"
+			then RoadCatalog.TRAFFIC_LIGHT_COST
+			else RoadCatalog.STOP_SIGN_COST
 		showCostBillboard(hoverX, hoverZ, FormatUtil.money(cost) .. " · " .. currentTool, true)
 	elseif currentTool == "TerrainRaise" then
 		updateTerrainPreview("Raise")
@@ -578,7 +610,12 @@ local function refreshPreview()
 			clearPreview()
 			ensurePreviewFolder()
 			makePreviewPart(hoverX, hoverZ, Color3.fromRGB(80, 90, 110), 0.85)
-			showCostBillboard(hoverX, hoverZ, FormatUtil.money(EconomyConfig.CONNECTION_COST) .. " · Regional Gate", true)
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				FormatUtil.money(EconomyConfig.CONNECTION_COST) .. " · Regional Gate",
+				true
+			)
 			return
 		end
 		if currentTool == "DistrictPaint" or currentTool == "DistrictErase" then
@@ -689,7 +726,8 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 		if processed or busy or isTyping() or not placementEnabled then
 			return
 		end
-		if input.UserInputType ~= Enum.UserInputType.MouseButton1
+		if
+			input.UserInputType ~= Enum.UserInputType.MouseButton1
 			and input.UserInputType ~= Enum.UserInputType.Touch
 		then
 			return
@@ -907,7 +945,10 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						table.insert(routeDraftStops, info.busStopId)
 						Feedback.select()
 						if onNotify then
-							onNotify(string.format("Added stop %s (%d total)", info.busStopId, #routeDraftStops), "info")
+							onNotify(
+								string.format("Added stop %s (%d total)", info.busStopId, #routeDraftStops),
+								"info"
+							)
 						end
 						if onRouteDraft then
 							onRouteDraft(routeDraftStops)
@@ -1041,7 +1082,8 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch
 		then
 			if dragging then

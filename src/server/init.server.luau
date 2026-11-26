@@ -289,7 +289,12 @@ local REMOTE_BUCKET_REFILL_PER_SECOND = 3
 local GLOBAL_BUCKET_CAPACITY = 60
 local GLOBAL_BUCKET_REFILL_PER_SECOND = 30
 
-local function consumeBucket(bucket: { tokens: number, updatedAt: number }, capacity: number, refill: number, now: number): boolean
+local function consumeBucket(
+	bucket: { tokens: number, updatedAt: number },
+	capacity: number,
+	refill: number,
+	now: number
+): boolean
 	bucket.tokens = math.min(capacity, bucket.tokens + (now - bucket.updatedAt) * refill)
 	bucket.updatedAt = now
 	if bucket.tokens < 1 then
@@ -456,7 +461,10 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 		if not safeRemoteArgs(...) then
 			return { ok = false, message = "Invalid request data" }
 		end
-		if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded()
+		if
+			SaveDataService
+			and SaveDataService.isSessionEnded
+			and SaveDataService.isSessionEnded()
 			and not READ_ONLY_AFTER_HOST_LEAVE[name]
 		then
 			return { ok = false, message = "The host ended this city session. Rejoin a server to start a new city." }
@@ -465,9 +473,12 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true
 			local guestBuild = GUEST_BUILD_ACTIONS[name] == true
 			if not playerLocal and not (guestBuild and SaveDataService.areGuestsAllowedToBuild()) then
-				return { ok = false, message = if guestBuild
-					then "The city host has set guest building to view-only"
-					else "Only the city host can manage this city" }
+				return {
+					ok = false,
+					message = if guestBuild
+						then "The city host has set guest building to view-only"
+						else "Only the city host can manage this city",
+				}
 			end
 		elseif not SaveDataService then
 			-- If persistence/ownership did not initialize, fail closed on mutations.
@@ -492,7 +503,12 @@ bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, en
 	if gate then
 		return gate
 	end
-	if typeof(startX) ~= "number" or typeof(startZ) ~= "number" or typeof(endX) ~= "number" or typeof(endZ) ~= "number" then
+	if
+		typeof(startX) ~= "number"
+		or typeof(startZ) ~= "number"
+		or typeof(endX) ~= "number"
+		or typeof(endZ) ~= "number"
+	then
 		return { ok = false, message = "Invalid road arguments" }
 	end
 	local rType = if typeof(roadType) == "string" then roadType else nil
@@ -569,7 +585,13 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 	if gate then
 		return gate
 	end
-	if typeof(minX) ~= "number" or typeof(minZ) ~= "number" or typeof(maxX) ~= "number" or typeof(maxZ) ~= "number" or typeof(zoneType) ~= "string" then
+	if
+		typeof(minX) ~= "number"
+		or typeof(minZ) ~= "number"
+		or typeof(maxX) ~= "number"
+		or typeof(maxZ) ~= "number"
+		or typeof(zoneType) ~= "string"
+	then
 		return { ok = false, message = "Invalid zone arguments" }
 	end
 	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType)
@@ -766,9 +788,13 @@ bindRF(remotes.SetGuestBuildPermission, "SetGuestBuildPermission", function(play
 		return { ok = false, message = "Invalid guest permission" }
 	end
 	local ok = SaveDataService.setGuestBuildPermission(player, allowed)
-	return { ok = ok, message = if ok
-		then (if allowed then "Guests can build in this city" else "Guests can view this city")
-		else "Could not update guest permission", guestBuildAllowed = SaveDataService.areGuestsAllowedToBuild() }
+	return {
+		ok = ok,
+		message = if ok
+			then (if allowed then "Guests can build in this city" else "Guests can view this city")
+			else "Could not update guest permission",
+		guestBuildAllowed = SaveDataService.areGuestsAllowedToBuild(),
+	}
 end)
 
 bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings)
@@ -804,9 +830,19 @@ bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings
 	local maxVehicleVisuals = numberSetting("maxVehicleVisuals", 80)
 	local tutorialStep = numberSetting("tutorialStep", 0)
 	local visualQuality = numberSetting("visualQuality", 2)
-	if uiSounds == nil or reducedMotion == nil or tooltips == nil or tutorialSkipped == nil
-		or dayNightEnabled == nil or weatherEnabled == nil or streetFurniture == nil or ambientAudio == nil
-		or cameraSpeed == nil or maxVehicleVisuals == nil or tutorialStep == nil or visualQuality == nil
+	if
+		uiSounds == nil
+		or reducedMotion == nil
+		or tooltips == nil
+		or tutorialSkipped == nil
+		or dayNightEnabled == nil
+		or weatherEnabled == nil
+		or streetFurniture == nil
+		or ambientAudio == nil
+		or cameraSpeed == nil
+		or maxVehicleVisuals == nil
+		or tutorialStep == nil
+		or visualQuality == nil
 	then
 		return { ok = false, message = "Invalid settings values" }
 	end
@@ -1041,20 +1077,26 @@ bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
 	return PlayableVehicleService.exitVehicle(player)
 end)
 
-remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, throttle: any, pitch: any, yaw: any, roll: any, ascend: any)
-	if not rateOk(player, "AircraftInput") or not safeRemoteArgs(throttle, pitch, yaw, roll, ascend) then
-		return
+remotes.AircraftInput.OnServerEvent:Connect(
+	function(player: Player, throttle: any, pitch: any, yaw: any, roll: any, ascend: any)
+		if not rateOk(player, "AircraftInput") or not safeRemoteArgs(throttle, pitch, yaw, roll, ascend) then
+			return
+		end
+		if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
+			return
+		end
+		if
+			typeof(throttle) ~= "number"
+			or typeof(pitch) ~= "number"
+			or typeof(yaw) ~= "number"
+			or typeof(roll) ~= "number"
+			or typeof(ascend) ~= "number"
+		then
+			return
+		end
+		PlayableVehicleService.setAircraftInput(player, throttle, pitch, yaw, roll, ascend)
 	end
-	if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
-		return
-	end
-	if typeof(throttle) ~= "number" or typeof(pitch) ~= "number" or typeof(yaw) ~= "number"
-		or typeof(roll) ~= "number" or typeof(ascend) ~= "number"
-	then
-		return
-	end
-	PlayableVehicleService.setAircraftInput(player, throttle, pitch, yaw, roll, ascend)
-end)
+)
 
 bindRF(remotes.EnterInterior, "EnterInterior", function(player, buildingId)
 	return InteriorService.enter(player, buildingId)

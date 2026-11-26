@@ -42,8 +42,10 @@ end
 local CameraController = safeRequire(Controllers:WaitForChild("CameraController", 10), "CameraController")
 local PlacementController = safeRequire(Controllers:WaitForChild("PlacementController", 10), "PlacementController")
 local UIController = safeRequire(Controllers:WaitForChild("UIController", 10), "UIController")
-local EnvironmentController = safeRequire(Controllers:WaitForChild("EnvironmentController", 10), "EnvironmentController")
-local GameplayModeController = safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
+local EnvironmentController =
+	safeRequire(Controllers:WaitForChild("EnvironmentController", 10), "EnvironmentController")
+local GameplayModeController =
+	safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
 
 script:WaitForChild("UI", 10)
 
@@ -54,7 +56,11 @@ end)
 
 local cityFolder = Workspace:WaitForChild(Config.FOLDER_CITY, 45)
 if not cityFolder then
-	warn("[Client] Workspace." .. Config.FOLDER_CITY .. " not found after 45s — server MapService may not have run. Check Output for [Server] errors.")
+	warn(
+		"[Client] Workspace."
+			.. Config.FOLDER_CITY
+			.. " not found after 45s — server MapService may not have run. Check Output for [Server] errors."
+	)
 else
 	print("[Client] City folder present")
 end
@@ -113,7 +119,11 @@ end
 local player = Players.LocalPlayer
 local function onCharacter(character: Model)
 	task.defer(function()
-		if GameplayModeController and GameplayModeController.shouldHideCharacter and GameplayModeController.shouldHideCharacter() then
+		if
+			GameplayModeController
+			and GameplayModeController.shouldHideCharacter
+			and GameplayModeController.shouldHideCharacter()
+		then
 			for _, desc in character:GetDescendants() do
 				if desc:IsA("BasePart") then
 					desc.LocalTransparencyModifier = 1

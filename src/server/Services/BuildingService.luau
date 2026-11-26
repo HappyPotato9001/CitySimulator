@@ -120,7 +120,12 @@ local function updateLotIndicator(x: number, z: number, status: Types.BuildingSt
 	lotIndicators[key] = bb
 end
 
-local function computeStatus(x: number, z: number, zoneType: Types.ZoneType?, current: Types.BuildingData?): Types.BuildingStatus
+local function computeStatus(
+	x: number,
+	z: number,
+	zoneType: Types.ZoneType?,
+	current: Types.BuildingData?
+): Types.BuildingStatus
 	if not GridService.hasRoadAccess(x, z) then
 		return "NoRoad"
 	end
@@ -422,7 +427,12 @@ function BuildingService.removeBuilding(x: number, z: number, doRefund: boolean)
 	return true
 end
 
-function BuildingService.spawnBuilding(x: number, z: number, zoneType: Types.ZoneType, level: number?): Types.BuildingData?
+function BuildingService.spawnBuilding(
+	x: number,
+	z: number,
+	zoneType: Types.ZoneType,
+	level: number?
+): Types.BuildingData?
 	if GridService.hasBuilding(x, z) or GridService.hasRoad(x, z) then
 		return nil
 	end
@@ -536,10 +546,10 @@ function BuildingService.tryUpgrade(data: Types.BuildingData): boolean
 		serviceMult *= 0.8
 	end
 
-	data.upgradeProgress += Config.UPGRADE_PROGRESS_PER_TICK
-		* (demandFor(data.zoneType) / 100)
-		* serviceMult
-		* (if serviceMult < 0.9 then 1 else 1)
+	data.upgradeProgress += Config.UPGRADE_PROGRESS_PER_TICK * (demandFor(data.zoneType) / 100) * serviceMult * (if serviceMult
+			< 0.9
+		then 1
+		else 1)
 	if data.upgradeProgress < 1 then
 		return false
 	end
@@ -637,7 +647,8 @@ function BuildingService.updateOccupancyAndAbandonment()
 					rebuildVisual(data)
 				end
 			else
-				data.abandonmentProgress = math.min(1, data.abandonmentProgress + Config.ABANDON_PROGRESS_PER_TICK * 0.5)
+				data.abandonmentProgress =
+					math.min(1, data.abandonmentProgress + Config.ABANDON_PROGRESS_PER_TICK * 0.5)
 				data.status = "Abandoned"
 				data.operational = false
 			end
@@ -894,7 +905,11 @@ function BuildingService.restoreBuilding(raw: {
 		zoneType = raw.zoneType,
 		level = level,
 		capacity = math.max(1, math.floor(raw.capacity or levelInfo.capacity)),
-		occupied = math.clamp(math.floor(raw.occupied or 0), 0, math.max(1, math.floor(raw.capacity or levelInfo.capacity))),
+		occupied = math.clamp(
+			math.floor(raw.occupied or 0),
+			0,
+			math.max(1, math.floor(raw.capacity or levelInfo.capacity))
+		),
 		status = raw.status or "Ok",
 		upgradeProgress = math.clamp(raw.upgradeProgress or 0, 0, 1),
 		abandonmentProgress = math.clamp(raw.abandonmentProgress or 0, 0, 1),

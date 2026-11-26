@@ -291,9 +291,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	end
 
 	-- Construction scaffolding for new / early-stage builds
-	local showScaffold = not abandoned
-		and data.level <= 1
-		and (data.upgradeProgress < 0.35 or data.status == "Vacant")
+	local showScaffold = not abandoned and data.level <= 1 and (data.upgradeProgress < 0.35 or data.status == "Vacant")
 	if showScaffold then
 		local scaffoldColor = Color3.fromRGB(180, 140, 70)
 		local postH = height * 0.9
@@ -369,7 +367,10 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	-- Residential balconies (road-facing)
 	if family and family.hasBalconies and data.level >= 2 and not abandoned and variant % 2 == 0 then
 		local balY = yBase + height * 0.45
-		local balPos = center + faceDir * (footprint / 2 + 0.35) + Vector3.new(0, balY - center.Y, 0) + faceRight * (footprint * 0.12)
+		local balPos = center
+			+ faceDir * (footprint / 2 + 0.35)
+			+ Vector3.new(0, balY - center.Y, 0)
+			+ faceRight * (footprint * 0.12)
 		part(
 			model,
 			"Balcony",
@@ -452,7 +453,9 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	end
 
 	-- Roof — houses get real WedgePart gables; towers get parapet / crown
-	local roofColor = if abandoned then Config.ABANDONED_COLOR else (if family then family.roofColor else darkenLocal(color, 0.3))
+	local roofColor = if abandoned
+		then Config.ABANDONED_COLOR
+		else (if family then family.roofColor else darkenLocal(color, 0.3))
 	local roofY = yBase + foundationH + height + 0.12
 	local roofStyle = variant % 3
 	local roofPeakY = roofY

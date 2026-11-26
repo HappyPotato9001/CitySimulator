@@ -198,10 +198,8 @@ function DemandService.compute(
 
 	local shopNeed = safeDiv(agg.population, math.max(agg.commercialJobCapacity, 1))
 	local popPressure = math.clamp(shopNeed / 2, 0, 1) * Config.DEMAND_COM_POP_WEIGHT
-	local comVacancyRatio = safeDiv(
-		agg.commercialJobCapacity - agg.commercialJobsFilled,
-		math.max(agg.commercialJobCapacity, 1)
-	)
+	local comVacancyRatio =
+		safeDiv(agg.commercialJobCapacity - agg.commercialJobsFilled, math.max(agg.commercialJobCapacity, 1))
 	local comVacancyPenalty = comVacancyRatio * Config.DEMAND_COM_VACANCY_PENALTY
 	local workerSupport = safeDiv(agg.totalJobsFilled, math.max(agg.availableWorkers, 1))
 	local workerBonus = math.clamp(workerSupport, 0, 1) * Config.DEMAND_COM_WORKER_BONUS

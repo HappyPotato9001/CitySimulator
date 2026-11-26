@@ -71,12 +71,14 @@ function MapService.init()
 
 	local ServiceConfig = require(game:GetService("ReplicatedStorage").Shared.ServiceConfig)
 	local SimulationConfig = require(game:GetService("ReplicatedStorage").Shared.SimulationConfig)
-	for _, name in {
-		ServiceConfig.FOLDER_SERVICES,
-		ServiceConfig.FOLDER_DISTRICTS,
-		ServiceConfig.FOLDER_INCIDENTS,
-		SimulationConfig.FOLDER_PEDESTRIANS,
-	} do
+	for _, name in
+		{
+			ServiceConfig.FOLDER_SERVICES,
+			ServiceConfig.FOLDER_DISTRICTS,
+			ServiceConfig.FOLDER_INCIDENTS,
+			SimulationConfig.FOLDER_PEDESTRIANS,
+		}
+	do
 		local sub = Instance.new("Folder")
 		sub.Name = name
 		sub.Parent = city
@@ -122,12 +124,9 @@ function MapService.init()
 	border.Position = Vector3.new(0, Config.MAP_HEIGHT - Config.GROUND_THICKNESS - 0.2, 0)
 	border.Parent = groundFolder
 
-	print(string.format(
-		"[MapService] Map ready: %dx%d cells (%.0f studs)",
-		Config.MAP_CELLS,
-		Config.MAP_CELLS,
-		mapSize
-	))
+	print(
+		string.format("[MapService] Map ready: %dx%d cells (%.0f studs)", Config.MAP_CELLS, Config.MAP_CELLS, mapSize)
+	)
 end
 
 function MapService.getCityFolder(): Folder

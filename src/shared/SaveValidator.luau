@@ -231,7 +231,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	blob.schemaVersion = SaveConfig.SCHEMA_VERSION
 	local safeCityName = if typeof(blob.cityName) == "string" then truncateUtf8(blob.cityName, 40) else nil
 	blob.cityName = if safeCityName and safeCityName ~= "" then safeCityName else "City"
-	blob.ownerUserId = clampInt(blob.ownerUserId, 1, 2^53, expectedOwner or 1)
+	blob.ownerUserId = clampInt(blob.ownerUserId, 1, 2 ^ 53, expectedOwner or 1)
 	blob.createdAt = clampInt(blob.createdAt, 0, 4_000_000_000, os.time())
 	blob.savedAt = clampInt(blob.savedAt, 0, 4_000_000_000, os.time())
 	blob.playtimeSeconds = clampInt(blob.playtimeSeconds, 0, 1_000_000_000, 0)
@@ -269,9 +269,24 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 			industrial = Config.DEFAULT_TAX_INDUSTRIAL,
 		}
 	else
-		blob.economy.taxRates.residential = clampInt(blob.economy.taxRates.residential, Config.TAX_RATE_MIN, Config.TAX_RATE_MAX, Config.DEFAULT_TAX_RESIDENTIAL)
-		blob.economy.taxRates.commercial = clampInt(blob.economy.taxRates.commercial, Config.TAX_RATE_MIN, Config.TAX_RATE_MAX, Config.DEFAULT_TAX_COMMERCIAL)
-		blob.economy.taxRates.industrial = clampInt(blob.economy.taxRates.industrial, Config.TAX_RATE_MIN, Config.TAX_RATE_MAX, Config.DEFAULT_TAX_INDUSTRIAL)
+		blob.economy.taxRates.residential = clampInt(
+			blob.economy.taxRates.residential,
+			Config.TAX_RATE_MIN,
+			Config.TAX_RATE_MAX,
+			Config.DEFAULT_TAX_RESIDENTIAL
+		)
+		blob.economy.taxRates.commercial = clampInt(
+			blob.economy.taxRates.commercial,
+			Config.TAX_RATE_MIN,
+			Config.TAX_RATE_MAX,
+			Config.DEFAULT_TAX_COMMERCIAL
+		)
+		blob.economy.taxRates.industrial = clampInt(
+			blob.economy.taxRates.industrial,
+			Config.TAX_RATE_MIN,
+			Config.TAX_RATE_MAX,
+			Config.DEFAULT_TAX_INDUSTRIAL
+		)
 	end
 
 	if typeof(blob.progression) ~= "table" then
@@ -615,14 +630,16 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 					name = if typeof(d.name) == "string" then (truncateUtf8(d.name, 32) or d.id) else d.id,
 					colorIndex = clampInt(d.colorIndex, 1, 12, 1),
 					cells = cells,
-					policies = if typeof(d.policies) == "table" then d.policies else {
-						ResTaxAdj = 0,
-						ComTaxAdj = 0,
-						IndTaxAdj = 0,
-						EnergyConservation = false,
-						RecyclingPriority = false,
-						TransitPriority = false,
-					},
+					policies = if typeof(d.policies) == "table"
+						then d.policies
+						else {
+							ResTaxAdj = 0,
+							ComTaxAdj = 0,
+							IndTaxAdj = 0,
+							EnergyConservation = false,
+							RecyclingPriority = false,
+							TransitPriority = false,
+						},
 				})
 			end
 		end

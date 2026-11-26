@@ -118,12 +118,7 @@ local function createSiteVisual(proj: MegaProject): Model
 	label.TextColor3 = Color3.fromRGB(230, 230, 230)
 	label.Font = Enum.Font.GothamMedium
 	label.TextSize = 12
-	label.Text = string.format(
-		"%s\n%d/%d",
-		if def then def.displayName else proj.kind,
-		proj.stage,
-		proj.stages
-	)
+	label.Text = string.format("%s\n%d/%d", if def then def.displayName else proj.kind, proj.stage, proj.stages)
 	label.Parent = bb
 
 	model.PrimaryPart = body

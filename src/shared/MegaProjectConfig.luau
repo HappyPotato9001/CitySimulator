@@ -5,12 +5,7 @@
 
 local MegaProjectConfig = {}
 
-export type MegaKind =
-	"Stadium"
-	| "Landmark"
-	| "ConventionCenter"
-	| "UniversityCampus"
-	| "CentralPark"
+export type MegaKind = "Stadium" | "Landmark" | "ConventionCenter" | "UniversityCampus" | "CentralPark"
 
 export type MegaDef = {
 	kind: MegaKind,

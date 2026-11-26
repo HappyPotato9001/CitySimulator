@@ -49,14 +49,15 @@ end
 
 function GridService.get(x: number, z: number): Occupancy
 	local key = GridUtil.cellKey(x, z)
-	return cells[key] or {
-		hasRoad = false,
-		zoneType = nil,
-		buildingId = nil,
-		utilityConduit = nil,
-		utilityFacilityId = nil,
-		busStopId = nil,
-	}
+	return cells[key]
+		or {
+			hasRoad = false,
+			zoneType = nil,
+			buildingId = nil,
+			utilityConduit = nil,
+			utilityFacilityId = nil,
+			busStopId = nil,
+		}
 end
 
 function GridService.setRoad(x: number, z: number, hasRoad: boolean)

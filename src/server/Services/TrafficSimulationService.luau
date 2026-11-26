@@ -67,7 +67,12 @@ local function vehiclesFolder(): Folder
 	return f
 end
 
-local function worldOnRoad(key: Types.CellKey, nextKey: Types.CellKey?, progress: number, lane: number): (Vector3, number)
+local function worldOnRoad(
+	key: Types.CellKey,
+	nextKey: Types.CellKey?,
+	progress: number,
+	lane: number
+): (Vector3, number)
 	local x, z = GridUtil.parseKey(key)
 	local y = Config.MAP_HEIGHT + TrafficConfig.VEHICLE_Y
 	local from = GridUtil.gridToWorld(x, z, y)
@@ -184,7 +189,12 @@ end
 function TrafficSimulationService.spawnVehicle(
 	path: { Types.CellKey },
 	categoryHint: string?,
-	opts: { isBus: boolean?, routeId: string?, passengers: number?, dwell: number? }?
+	opts: {
+		isBus: boolean?,
+		routeId: string?,
+		passengers: number?,
+		dwell: number?,
+	}?
 ): string?
 	if #path < 2 then
 		return nil
@@ -327,7 +337,9 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	end
 
 	local m = RoadNetworkService.getMetrics(cur)
-	local speedLimit = if RoadService.getSpeedLimit then RoadService.getSpeedLimit(cx, cz) else TrafficConfig.DEFAULT_SPEED_LIMIT
+	local speedLimit = if RoadService.getSpeedLimit
+		then RoadService.getSpeedLimit(cx, cz)
+		else TrafficConfig.DEFAULT_SPEED_LIMIT
 	local speed = if m then m.avgSpeed else speedLimit
 	-- Slow near intersections / turns
 	if RoadNetworkService.getDegree(cur) >= 3 or RoadNetworkService.getDegree(nxt) >= 3 then
@@ -484,14 +496,16 @@ function TrafficSimulationService.generateTrips(agg: Types.CityAggregates, trans
 
 	if TrafficConfig.DEBUG and os.clock() - lastDebug > TrafficConfig.DEBUG_LOG_INTERVAL then
 		lastDebug = os.clock()
-		print(string.format(
-			"[Traffic] active=%d spawned=%d completed=%d failed=%d cong=%d",
-			countVehicles(),
-			spawned,
-			completedTrips,
-			failedTrips,
-			RoadNetworkService.getOverallCongestion()
-		))
+		print(
+			string.format(
+				"[Traffic] active=%d spawned=%d completed=%d failed=%d cong=%d",
+				countVehicles(),
+				spawned,
+				completedTrips,
+				failedTrips,
+				RoadNetworkService.getOverallCongestion()
+			)
+		)
 	end
 end
 

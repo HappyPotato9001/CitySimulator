@@ -93,15 +93,51 @@ ProgressionConfig.MILESTONES = {
 } :: { MilestoneDef }
 
 ProgressionConfig.TUTORIAL_STEPS = {
-	{ id = "camera", title = "Look around", description = "Drag the map to look around. Use two fingers to zoom, or scroll on computer." },
-	{ id = "roads", title = "Connect a road", description = "Choose Roads from the bottom Build menu, then drag across the open plot." },
-	{ id = "zoning", title = "Choose a home area", description = "Choose Zones from Build, select Residential, and drag beside your road." },
-	{ id = "buildings", title = "Watch your town grow", description = "Keep residential lots beside a road. Your first home and residents arrive as the city updates." },
-	{ id = "budget", title = "Understand your budget · optional", description = "Open Budget from the city menu to see where money comes from and goes." },
-	{ id = "utilities", title = "Power · optional", description = "Open Utilities and connect a power source to homes that need electricity." },
-	{ id = "sewage", title = "Water and sewage · optional", description = "Connect water and sewage networks to improve services as your town grows." },
-	{ id = "transit", title = "Public transit · optional", description = "Add bus stops and connect them with a route when your town is ready." },
-	{ id = "save", title = "Saving · optional", description = "Your city autosaves. The status in the top bar shows whether your latest changes are saved." },
+	{
+		id = "camera",
+		title = "Look around",
+		description = "Drag the map to look around. Use two fingers to zoom, or scroll on computer.",
+	},
+	{
+		id = "roads",
+		title = "Connect a road",
+		description = "Choose Roads from the bottom Build menu, then drag across the open plot.",
+	},
+	{
+		id = "zoning",
+		title = "Choose a home area",
+		description = "Choose Zones from Build, select Residential, and drag beside your road.",
+	},
+	{
+		id = "buildings",
+		title = "Watch your town grow",
+		description = "Keep residential lots beside a road. Your first home and residents arrive as the city updates.",
+	},
+	{
+		id = "budget",
+		title = "Understand your budget · optional",
+		description = "Open Budget from the city menu to see where money comes from and goes.",
+	},
+	{
+		id = "utilities",
+		title = "Power · optional",
+		description = "Open Utilities and connect a power source to homes that need electricity.",
+	},
+	{
+		id = "sewage",
+		title = "Water and sewage · optional",
+		description = "Connect water and sewage networks to improve services as your town grows.",
+	},
+	{
+		id = "transit",
+		title = "Public transit · optional",
+		description = "Add bus stops and connect them with a route when your town is ready.",
+	},
+	{
+		id = "save",
+		title = "Saving · optional",
+		description = "Your city autosaves. The status in the top bar shows whether your latest changes are saved.",
+	},
 }
 
 return ProgressionConfig

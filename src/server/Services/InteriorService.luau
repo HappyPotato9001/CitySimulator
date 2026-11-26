@@ -66,12 +66,14 @@ local function makeRoom(name: string, index: number, color: Color3): Model
 	ceiling.Position = origin + Vector3.new(0, 10, 0)
 	ceiling.Parent = model
 
-	for _, wall in {
-		{ Vector3.new(28, 10, 1), Vector3.new(0, 5, 14) },
-		{ Vector3.new(28, 10, 1), Vector3.new(0, 5, -14) },
-		{ Vector3.new(1, 10, 28), Vector3.new(14, 5, 0) },
-		{ Vector3.new(1, 10, 28), Vector3.new(-14, 5, 0) },
-	} do
+	for _, wall in
+		{
+			{ Vector3.new(28, 10, 1), Vector3.new(0, 5, 14) },
+			{ Vector3.new(28, 10, 1), Vector3.new(0, 5, -14) },
+			{ Vector3.new(1, 10, 28), Vector3.new(14, 5, 0) },
+			{ Vector3.new(1, 10, 28), Vector3.new(-14, 5, 0) },
+		}
+	do
 		local w = Instance.new("Part")
 		w.Name = "Wall"
 		w.Anchored = true

@@ -184,8 +184,7 @@ function PublicServiceService.setBudget(key: string, value: number): (boolean, s
 	if typeof(value) ~= "number" or value ~= value then
 		return false, "Invalid budget value", nil
 	end
-	budgets[key :: Types.ServiceBudgetKey] =
-		math.clamp(value, ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
+	budgets[key :: Types.ServiceBudgetKey] = math.clamp(value, ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
 	markCoverageDirty()
 	return true, "Budget updated", PublicServiceService.getBudgets()
 end
@@ -416,10 +415,7 @@ function PublicServiceService.getEffectiveness(category: Types.ServiceBudgetKey)
 	return math.clamp(budgetFor(category) * math.min(1.2, 0.5 + n * 0.25), 0, 1.5)
 end
 
-local function coverageShare(
-	store: { [Types.CellKey]: boolean },
-	buildings: { [string]: Types.BuildingData }
-): number
+local function coverageShare(store: { [Types.CellKey]: boolean }, buildings: { [string]: Types.BuildingData }): number
 	local total = 0
 	local covered = 0
 	for _, b in buildings do

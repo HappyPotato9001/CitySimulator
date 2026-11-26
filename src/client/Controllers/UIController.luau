@@ -277,44 +277,59 @@ local function showInspect(info: Types.SelectionInfo)
 	if info.building then
 		local b = info.building
 		local BuildingDefs = require(ReplicatedStorage.Shared.BuildingDefs)
-		table.insert(lines, string.format("Level %d · %s", b.level, BuildingDefs.stageLabel(b.level, b.status, b.upgradeProgress)))
+		table.insert(
+			lines,
+			string.format("Level %d · %s", b.level, BuildingDefs.stageLabel(b.level, b.status, b.upgradeProgress))
+		)
 		table.insert(lines, string.format("Status: %s", b.status))
 		table.insert(lines, BuildingDefs.statusExplanation(b.status))
-		table.insert(lines, string.format(
-			"%s: %d / %d (%s)",
-			if b.zoneType == "Residential" then "Residents" else "Jobs",
-			b.occupied,
-			b.capacity,
-			FormatUtil.percent(info.occupancyPercent or 0)
-		))
-		table.insert(lines, string.format("Upgrade %.0f%% · Decline %.0f%%", b.upgradeProgress * 100, b.abandonmentProgress * 100))
+		table.insert(
+			lines,
+			string.format(
+				"%s: %d / %d (%s)",
+				if b.zoneType == "Residential" then "Residents" else "Jobs",
+				b.occupied,
+				b.capacity,
+				FormatUtil.percent(info.occupancyPercent or 0)
+			)
+		)
+		table.insert(
+			lines,
+			string.format("Upgrade %.0f%% · Decline %.0f%%", b.upgradeProgress * 100, b.abandonmentProgress * 100)
+		)
 		table.insert(lines, if b.operational then "Operational: Yes" else "Operational: No")
 		if b.styleSeed then
 			table.insert(lines, string.format("Visual seed: %d", b.styleSeed))
 		end
 		if b.utilities then
 			local u = b.utilities
-			table.insert(lines, string.format(
-				"Utils P:%s/%s W:%s/%s S:%s/%s · Act %.0f%%",
-				if u.powerConnected then "C" else "—",
-				if u.powerSupplied then "OK" else "!",
-				if u.waterConnected then "C" else "—",
-				if u.waterSupplied then "OK" else "!",
-				if u.sewageConnected then "C" else "—",
-				if u.sewageCollected then "OK" else "!",
-				u.activityMultiplier * 100
-			))
+			table.insert(
+				lines,
+				string.format(
+					"Utils P:%s/%s W:%s/%s S:%s/%s · Act %.0f%%",
+					if u.powerConnected then "C" else "—",
+					if u.powerSupplied then "OK" else "!",
+					if u.waterConnected then "C" else "—",
+					if u.waterSupplied then "OK" else "!",
+					if u.sewageConnected then "C" else "—",
+					if u.sewageCollected then "OK" else "!",
+					u.activityMultiplier * 100
+				)
+			)
 		end
 		if info.serviceCoverage then
 			local sc = info.serviceCoverage
-			table.insert(lines, string.format(
-				"Coverage F:%s P:%s H:%s E:%s W:%s",
-				if sc.fire then "Y" else "N",
-				if sc.police then "Y" else "N",
-				if sc.healthcare then "Y" else "N",
-				if sc.education then "Y" else "N",
-				if sc.waste then "Y" else "N"
-			))
+			table.insert(
+				lines,
+				string.format(
+					"Coverage F:%s P:%s H:%s E:%s W:%s",
+					if sc.fire then "Y" else "N",
+					if sc.police then "Y" else "N",
+					if sc.healthcare then "Y" else "N",
+					if sc.education then "Y" else "N",
+					if sc.waste then "Y" else "N"
+				)
+			)
 		end
 	end
 	if info.estimatedTaxPerTick ~= nil then
@@ -325,13 +340,16 @@ local function showInspect(info: Types.SelectionInfo)
 	end
 	if info.roadStats then
 		local rs = info.roadStats
-		table.insert(lines, string.format(
-			"Traffic: %d/%d  Congestion %d%%  Speed %.1f",
-			rs.vehicleCount,
-			rs.capacity,
-			rs.congestion,
-			rs.avgSpeed
-		))
+		table.insert(
+			lines,
+			string.format(
+				"Traffic: %d/%d  Congestion %d%%  Speed %.1f",
+				rs.vehicleCount,
+				rs.capacity,
+				rs.congestion,
+				rs.avgSpeed
+			)
+		)
 	end
 	if info.message then
 		table.insert(lines, "")
@@ -359,19 +377,32 @@ local function refreshTrafficText(state: Types.CityStateSnapshot)
 	local routeLines = {}
 	if state.busRoutes then
 		for _, r in state.busRoutes do
-			table.insert(routeLines, string.format(
-				"  %s: %s · buses %d · ride %d · %s",
-				r.name,
-				if r.valid then "OK" else "INVALID",
-				r.busCount,
-				r.ridership,
-				r.status
-			))
+			table.insert(
+				routeLines,
+				string.format(
+					"  %s: %s · buses %d · ride %d · %s",
+					r.name,
+					if r.valid then "OK" else "INVALID",
+					r.busCount,
+					r.ridership,
+					r.status
+				)
+			)
 		end
 	end
 	trafficBody.Text = table.concat({
-		string.format("Vehicles active %d   Completed %d   Failed %d", t.activeVehicles, t.completedTrips, t.failedTrips),
-		string.format("Avg speed %.1f   Congestion %d%%   Congested segs %d", t.avgSpeed, t.overallCongestion, t.congestedSegments),
+		string.format(
+			"Vehicles active %d   Completed %d   Failed %d",
+			t.activeVehicles,
+			t.completedTrips,
+			t.failedTrips
+		),
+		string.format(
+			"Avg speed %.1f   Congestion %d%%   Congested segs %d",
+			t.avgSpeed,
+			t.overallCongestion,
+			t.congestedSegments
+		),
 		"",
 		string.format("Bus fleet %d   Active routes %d", t.busFleet, t.activeRoutes),
 		string.format("Waiting ~%d   Served (cum) %d", t.passengersWaiting, t.passengersServed),
@@ -453,7 +484,13 @@ local function refreshAnalyticsChart(state: Types.CityStateSnapshot)
 	if maxV <= minV then
 		maxV = minV + 1
 	end
-	analyticsTitle.Text = string.format("Analytics — %s (%d samples)  [%s→%s]", label, #values, FormatUtil.compact(minV), FormatUtil.compact(maxV))
+	analyticsTitle.Text = string.format(
+		"Analytics — %s (%d samples)  [%s→%s]",
+		label,
+		#values,
+		FormatUtil.compact(minV),
+		FormatUtil.compact(maxV)
+	)
 	local n = #values
 	local gap = 2
 	local barW = math.max(3, math.floor((320 - gap * (n - 1)) / n))
@@ -531,8 +568,13 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 	if growthDetailsPanel and growthDetailsPanel.Visible and growthDetailsBody then
 		local function section(title: string, value: number, reason: string, list: { Types.DemandFactor }?): string
 			local factorsText = formatTopFactors(list, 3)
-			return string.format("%s demand  %d/100\n%s%s", title, value, reason,
-				if factorsText ~= "" then ("\nFactors: " .. factorsText) else "")
+			return string.format(
+				"%s demand  %d/100\n%s%s",
+				title,
+				value,
+				reason,
+				if factorsText ~= "" then ("\nFactors: " .. factorsText) else ""
+			)
 		end
 		growthDetailsBody.Text = table.concat({
 			section("Residential", values.R, reasons.residential, if factors then factors.residential else nil),
@@ -574,7 +616,17 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 		end
 		advisorTool = tool
 		if growthAdvisorButton then
-			growthAdvisorButton.Text = "Show " .. (if tool == "Road" then "Roads" elseif tool == "ZoneResidential" then "Homes" elseif tool == "ZoneCommercial" then "Shops" elseif tool == "ZoneIndustrial" then "Industry" elseif tool == "PowerLine" then "Power" elseif tool == "WaterPipe" then "Water" else "Sewage")
+			growthAdvisorButton.Text = "Show "
+				.. (
+					if tool == "Road"
+						then "Roads"
+						elseif tool == "ZoneResidential" then "Homes"
+						elseif tool == "ZoneCommercial" then "Shops"
+						elseif tool == "ZoneIndustrial" then "Industry"
+						elseif tool == "PowerLine" then "Power"
+						elseif tool == "WaterPipe" then "Water"
+						else "Sewage"
+				)
 		end
 	end
 end
@@ -591,15 +643,25 @@ local function refreshEconomyText(state: Types.CityStateSnapshot)
 	local ops = state.businessOps
 	local lines = {
 		"=== METROPOLITAN ECONOMY ===",
-		string.format("Treasury %s · Net %s/tick", FormatUtil.money(state.money), FormatUtil.signedMoney(state.budget.netIncome)),
+		string.format(
+			"Treasury %s · Net %s/tick",
+			FormatUtil.money(state.money),
+			FormatUtil.signedMoney(state.budget.netIncome)
+		),
 		if ops then string.format("City ops: %s", ops.summary) else "City ops: —",
 	}
 	if ind then
 		table.insert(lines, "")
 		table.insert(lines, "Indicators")
 		table.insert(lines, string.format("  Employment %.0f%% · Unemp %.0f", ind.employmentRate, ind.unemployment))
-		table.insert(lines, string.format("  Profitability %d · Purchasing power %d", ind.businessProfitability, ind.purchasingPower))
-		table.insert(lines, string.format("  Cost of living %d · Attractiveness %d", ind.costOfLiving, ind.cityAttractiveness))
+		table.insert(
+			lines,
+			string.format("  Profitability %d · Purchasing power %d", ind.businessProfitability, ind.purchasingPower)
+		)
+		table.insert(
+			lines,
+			string.format("  Cost of living %d · Attractiveness %d", ind.costOfLiving, ind.cityAttractiveness)
+		)
 		table.insert(lines, string.format("  Growth %+.0f · %s", ind.economicGrowth, ind.workforceNote))
 	end
 	if pol then
@@ -616,20 +678,56 @@ local function refreshEconomyText(state: Types.CityStateSnapshot)
 		table.insert(lines, "")
 		table.insert(lines, "Supply chain — " .. sc.shortageNote)
 		for _, r in sc.resources do
-			table.insert(lines, string.format("  %s  stock %.0f  +%.1f/−%.1f", r.displayName, r.stock, r.produced, r.consumed))
+			table.insert(
+				lines,
+				string.format("  %s  stock %.0f  +%.1f/−%.1f", r.displayName, r.stock, r.produced, r.consumed)
+			)
 		end
 	end
 	if tr then
 		table.insert(lines, "")
 		table.insert(lines, "Trade — " .. tr.note)
-		table.insert(lines, string.format("  Export %s (%d u) · Import %s (%d u)", FormatUtil.money(tr.exportRevenue), tr.exportUnits, FormatUtil.money(tr.importCost), tr.importUnits))
-		table.insert(lines, string.format("  Connections %d · Cap %d · Auto %s", #tr.connections, tr.capacity, if tr.autoTrade then "ON" else "OFF"))
+		table.insert(
+			lines,
+			string.format(
+				"  Export %s (%d u) · Import %s (%d u)",
+				FormatUtil.money(tr.exportRevenue),
+				tr.exportUnits,
+				FormatUtil.money(tr.importCost),
+				tr.importUnits
+			)
+		)
+		table.insert(
+			lines,
+			string.format(
+				"  Connections %d · Cap %d · Auto %s",
+				#tr.connections,
+				tr.capacity,
+				if tr.autoTrade then "ON" else "OFF"
+			)
+		)
 	end
 	if tour then
 		table.insert(lines, "")
 		table.insert(lines, "Tourism — " .. tour.note)
-		table.insert(lines, string.format("  Arrivals %d · Spend %s · Hotels %d%%", tour.arrivals, FormatUtil.money(tour.spending), tour.hotelOccupancy))
-		table.insert(lines, string.format("  Attractions %d · Hotels %d · Rooms %d", tour.attractionCount, tour.hotelCount, tour.roomCapacity))
+		table.insert(
+			lines,
+			string.format(
+				"  Arrivals %d · Spend %s · Hotels %d%%",
+				tour.arrivals,
+				FormatUtil.money(tour.spending),
+				tour.hotelOccupancy
+			)
+		)
+		table.insert(
+			lines,
+			string.format(
+				"  Attractions %d · Hotels %d · Rooms %d",
+				tour.attractionCount,
+				tour.hotelCount,
+				tour.roomCapacity
+			)
+		)
 	end
 	economyBody.Text = table.concat(lines, "\n")
 end
@@ -717,10 +815,22 @@ local function refreshStatsText(state: Types.CityStateSnapshot)
 
 	statsBody.Text = table.concat({
 		string.format("Population %d  (%s / tick)  Cap %d", a.population, deltaStr, a.residentialCapacity),
-		string.format("Occupancy %s   Vacant homes %d", FormatUtil.percent(if a.residentialCapacity > 0 then 100 * a.residentialOccupied / a.residentialCapacity else 0), a.residentialVacant),
+		string.format(
+			"Occupancy %s   Vacant homes %d",
+			FormatUtil.percent(
+				if a.residentialCapacity > 0 then 100 * a.residentialOccupied / a.residentialCapacity else 0
+			),
+			a.residentialVacant
+		),
 		string.format("Workers %d | Jobs %d / %d", a.availableWorkers, a.totalJobsFilled, a.totalJobCapacity),
 		string.format("Unemployment %d | Vacant jobs %d", a.unemployment, a.vacantJobs),
-		string.format("Com %d/%d   Ind %d/%d", a.commercialJobsFilled, a.commercialJobCapacity, a.industrialJobsFilled, a.industrialJobCapacity),
+		string.format(
+			"Com %d/%d   Ind %d/%d",
+			a.commercialJobsFilled,
+			a.commercialJobCapacity,
+			a.industrialJobsFilled,
+			a.industrialJobCapacity
+		),
 		state.workforceNote or "Workforce = pop × WORKFORCE_RATIO (aggregate)",
 		"",
 		string.format("Demand  R:%d  C:%d  I:%d", d.residential, d.commercial, d.industrial),
@@ -731,8 +841,17 @@ local function refreshStatsText(state: Types.CityStateSnapshot)
 		string.format("Avg land value %d", math.floor(state.avgLandValue + 0.5)),
 		if state.cityStage then ("City stage: " .. state.cityStage.title) else "City stage: —",
 		"",
-		string.format("Treasury %s   Net/tick %s", FormatUtil.money(state.money), FormatUtil.signedMoney(state.budget.netIncome)),
-		string.format("Roads %d   Zones %d   Buildings %d", state.roadCount or 0, state.zoneCount or 0, a.buildingCount),
+		string.format(
+			"Treasury %s   Net/tick %s",
+			FormatUtil.money(state.money),
+			FormatUtil.signedMoney(state.budget.netIncome)
+		),
+		string.format(
+			"Roads %d   Zones %d   Buildings %d",
+			state.roadCount or 0,
+			state.zoneCount or 0,
+			a.buildingCount
+		),
 		string.format("Abandoned %d   Levels %s", a.abandonedCount, table.concat(levels, " ")),
 		string.format("Ped visuals %d (presentation only)", state.pedestrianVisuals or 0),
 		histLine,
@@ -761,37 +880,33 @@ local function refreshStatsText(state: Types.CityStateSnapshot)
 
 	local svc = state.services
 	if svc then
-		statsBody.Text ..= "\n\n— Public services —\n"
-			.. string.format(
-				"Coverage F:%.0f%% P:%.0f%% H:%.0f%% E:%.0f%% W:%.0f%%\n",
-				svc.fireCoverageShare * 100,
-				svc.policeCoverageShare * 100,
-				svc.healthcareCoverageShare * 100,
-				svc.educationCoverageShare * 100,
-				svc.wasteCoverageShare * 100
-			)
-			.. string.format(
-				"Health %d  Edu %d  Clean %d  Crime risk %d\n",
-				svc.healthcareQuality,
-				svc.educationLevel,
-				svc.cleanliness,
-				svc.crimeRisk
-			)
-			.. string.format(
-				"Waste gen %.1f / proc %.1f / backlog %.1f\n",
-				svc.wasteGenerated,
-				svc.wasteProcessed,
-				svc.wasteBacklog
-			)
-			.. string.format(
-				"Stations Fire %d Police %d Clinics %d Hosp %d Schools %d Waste %d",
-				svc.fireStations,
-				svc.policeStations,
-				svc.clinics,
-				svc.hospitals,
-				svc.schools,
-				svc.wasteFacilities
-			)
+		statsBody.Text ..= "\n\n— Public services —\n" .. string.format(
+			"Coverage F:%.0f%% P:%.0f%% H:%.0f%% E:%.0f%% W:%.0f%%\n",
+			svc.fireCoverageShare * 100,
+			svc.policeCoverageShare * 100,
+			svc.healthcareCoverageShare * 100,
+			svc.educationCoverageShare * 100,
+			svc.wasteCoverageShare * 100
+		) .. string.format(
+			"Health %d  Edu %d  Clean %d  Crime risk %d\n",
+			svc.healthcareQuality,
+			svc.educationLevel,
+			svc.cleanliness,
+			svc.crimeRisk
+		) .. string.format(
+			"Waste gen %.1f / proc %.1f / backlog %.1f\n",
+			svc.wasteGenerated,
+			svc.wasteProcessed,
+			svc.wasteBacklog
+		) .. string.format(
+			"Stations Fire %d Police %d Clinics %d Hosp %d Schools %d Waste %d",
+			svc.fireStations,
+			svc.policeStations,
+			svc.clinics,
+			svc.hospitals,
+			svc.schools,
+			svc.wasteFacilities
+		)
 		if state.activeDisaster then
 			statsBody.Text ..= "\nDisaster: " .. state.activeDisaster
 		end
@@ -1737,7 +1852,8 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 	isCityOwner = status.isOwner == true
 	guestBuildAllowed = status.guestBuildAllowed == true
 	if guestBuildPermissionButton then
-		guestBuildPermissionButton.Text = if not isCityOwner then "Guest building: host only"
+		guestBuildPermissionButton.Text = if not isCityOwner
+			then "Guest building: host only"
 			elseif guestBuildAllowed then "Guest building: allowed"
 			else "Guest building: view-only"
 		guestBuildPermissionButton.Active = isCityOwner
@@ -1952,12 +2068,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	sLayout.Padding = UDim.new(0, 3)
 	sLayout.Parent = speedCluster
 
-	for _, def in {
-		{ 0, IconConfig.getHud("SpeedPause").glyph },
-		{ 1, IconConfig.getHud("Speed1").glyph },
-		{ 2, IconConfig.getHud("Speed2").glyph },
-		{ 3, IconConfig.getHud("Speed3").glyph },
-	} do
+	for _, def in
+		{
+			{ 0, IconConfig.getHud("SpeedPause").glyph },
+			{ 1, IconConfig.getHud("Speed1").glyph },
+			{ 2, IconConfig.getHud("Speed2").glyph },
+			{ 3, IconConfig.getHud("Speed3").glyph },
+		}
+	do
 		local speed = def[1] :: number
 		local btn = button(speedCluster, "Sp" .. speed, def[2] :: string, UDim2.fromOffset(30, 24))
 		speedButtons[speed] = btn
@@ -2032,14 +2150,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				if ok and list and milestonesBody then
 					local lines = {}
 					for _, m in list do
-						table.insert(lines, string.format(
-							"%s %s\n  %s\n  %s · reward %s",
-							if m.unlocked then "✓" else "○",
-							m.title,
-							m.description,
-							m.progressLabel or "",
-							FormatUtil.money(m.rewardMoney)
-						))
+						table.insert(
+							lines,
+							string.format(
+								"%s %s\n  %s\n  %s · reward %s",
+								if m.unlocked then "✓" else "○",
+								m.title,
+								m.description,
+								m.progressLabel or "",
+								FormatUtil.money(m.rewardMoney)
+							)
+						)
 					end
 					milestonesBody.Text = table.concat(lines, "\n\n")
 				end
@@ -2083,7 +2204,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Demand bars (left)
 	------------------------------------------------------------------
-	local demandPanel = panel(gui, "DemandPanel", UDim2.new(0, 240, 0, 110), UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16))
+	local demandPanel = panel(
+		gui,
+		"DemandPanel",
+		UDim2.new(0, 240, 0, 110),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16)
+	)
 	Theme.applyPanelStyle(demandPanel, true)
 	Theme.applyPadding(demandPanel, Theme.Space.sm)
 	local demandTitle = label(demandPanel, "Title", "DEMAND", UDim2.new(1, 0, 0, 16))
@@ -2094,7 +2220,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	whyButton.TextSize = Theme.TextSize.xs
 
 	local function makeDemandRow(key: string, title: string, y: number, color: Color3)
-		label(demandPanel, key .. "T", title, UDim2.fromOffset(18, 16), UDim2.new(0, 0, 0, y)).TextSize = Theme.TextSize.sm
+		label(demandPanel, key .. "T", title, UDim2.fromOffset(18, 16), UDim2.new(0, 0, 0, y)).TextSize =
+			Theme.TextSize.sm
 		local track = Instance.new("Frame")
 		track.Name = key .. "Track"
 		track.Size = UDim2.new(1, -70, 0, 10)
@@ -2125,24 +2252,48 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	makeDemandRow("C", "C", 52, Theme.Colors.zoneCom)
 	makeDemandRow("I", "I", 82, Theme.Colors.zoneInd)
 
-	growthDetailsPanel = panel(gui, "WhyGrowthPanel", UDim2.fromOffset(340, 270),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 138), true)
+	growthDetailsPanel = panel(
+		gui,
+		"WhyGrowthPanel",
+		UDim2.fromOffset(340, 270),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 138),
+		true
+	)
 	growthDetailsPanel.Visible = false
-	local growthTitle = Components.label(growthDetailsPanel, "Title", "WHY IS GROWTH SLOW?", UDim2.new(1, -16, 0, 24), UDim2.fromOffset(10, 8))
+	local growthTitle = Components.label(
+		growthDetailsPanel,
+		"Title",
+		"WHY IS GROWTH SLOW?",
+		UDim2.new(1, -16, 0, 24),
+		UDim2.fromOffset(10, 8)
+	)
 	growthTitle.Font = Theme.Font.bold
 	growthTitle.TextSize = Theme.TextSize.md
 	growthTitle.TextColor3 = Theme.Colors.accentMuted
-	growthAdvisorLabel = Components.label(growthDetailsPanel, "NextAction", "NEXT: Waiting for city data…", UDim2.new(1, -20, 0, 42), UDim2.fromOffset(10, 34))
+	growthAdvisorLabel = Components.label(
+		growthDetailsPanel,
+		"NextAction",
+		"NEXT: Waiting for city data…",
+		UDim2.new(1, -20, 0, 42),
+		UDim2.fromOffset(10, 34)
+	)
 	growthAdvisorLabel.TextWrapped = true
 	growthAdvisorLabel.TextYAlignment = Enum.TextYAlignment.Top
 	growthAdvisorLabel.TextSize = Theme.TextSize.sm
 	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
-	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -126), UDim2.fromOffset(10, 80))
+	growthDetailsBody = Components.label(
+		growthDetailsPanel,
+		"Details",
+		"Waiting for city data…",
+		UDim2.new(1, -20, 1, -126),
+		UDim2.fromOffset(10, 80)
+	)
 	growthDetailsBody.TextWrapped = true
 	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
 	growthDetailsBody.TextSize = Theme.TextSize.sm
 	growthDetailsBody.TextColor3 = Theme.Colors.text
-	growthAdvisorButton = Components.button(growthDetailsPanel, "AdvisorAction", "Show Homes", UDim2.fromOffset(112, 28))
+	growthAdvisorButton =
+		Components.button(growthDetailsPanel, "AdvisorAction", "Show Homes", UDim2.fromOffset(112, 28))
 	growthAdvisorButton.Position = UDim2.new(1, -124, 1, -36)
 	whyButton.Activated:Connect(function()
 		local opening = growthDetailsPanel ~= nil and not growthDetailsPanel.Visible
@@ -2166,7 +2317,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Cost hint under top bar center
 	------------------------------------------------------------------
-	costHintLabel = label(gui, "CostHint", "", UDim2.new(0, 220, 0, 22), UDim2.new(0.5, -110, 0, Theme.Layout.topBarHeight + 18))
+	costHintLabel =
+		label(gui, "CostHint", "", UDim2.new(0, 220, 0, 22), UDim2.new(0.5, -110, 0, Theme.Layout.topBarHeight + 18))
 	costHintLabel.BackgroundColor3 = Theme.Colors.bgElevated
 	costHintLabel.BackgroundTransparency = 0.2
 	costHintLabel.TextXAlignment = Enum.TextXAlignment.Center
@@ -2307,7 +2459,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	iLayout.Padding = UDim.new(0, 4)
 	iLayout.Parent = infraToolbar
 	addTool("RoadUpgrade", "Upgrade", "click", Theme.Colors.accent, infraToolbar)
-	addTool("TrafficLight", "Lights", FormatUtil.money(RoadCatalog.TRAFFIC_LIGHT_COST), Color3.fromRGB(40, 200, 60), infraToolbar)
+	addTool(
+		"TrafficLight",
+		"Lights",
+		FormatUtil.money(RoadCatalog.TRAFFIC_LIGHT_COST),
+		Color3.fromRGB(40, 200, 60),
+		infraToolbar
+	)
 	addTool("StopSign", "Stop", FormatUtil.money(RoadCatalog.STOP_SIGN_COST), Color3.fromRGB(220, 60, 50), infraToolbar)
 	addTool("TerrainRaise", "Raise", "+/- brush", Color3.fromRGB(90, 140, 70), infraToolbar)
 	addTool("TerrainLower", "Lower", "+/- brush", Color3.fromRGB(110, 90, 60), infraToolbar)
@@ -2352,10 +2510,22 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	for _, kind in EconomyConfig.ATTRACTION_ORDER do
 		local def = EconomyConfig.ATTRACTIONS[kind]
 		if def then
-			addTool(kind :: Types.ToolId, def.displayName:sub(1, 9), FormatUtil.money(def.cost), def.color, tourismToolbar)
+			addTool(
+				kind :: Types.ToolId,
+				def.displayName:sub(1, 9),
+				FormatUtil.money(def.cost),
+				def.color,
+				tourismToolbar
+			)
 		end
 	end
-	addTool("RegionalGate", "Region\nGate", FormatUtil.money(EconomyConfig.CONNECTION_COST), Color3.fromRGB(80, 90, 110), tourismToolbar)
+	addTool(
+		"RegionalGate",
+		"Region\nGate",
+		FormatUtil.money(EconomyConfig.CONNECTION_COST),
+		Color3.fromRGB(80, 90, 110),
+		tourismToolbar
+	)
 
 	megaToolbar = panel(legacyTools, "MegaToolbar", UDim2.new(0, 720, 0, 72), UDim2.new())
 	megaToolbar.Visible = false
@@ -2376,18 +2546,30 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	for _, entry in megaTools do
 		local def = MegaProjectConfig.PROJECTS[entry.kind]
 		if def then
-			addTool(entry.tool :: Types.ToolId, def.displayName:sub(1, 9), FormatUtil.money(def.cost), def.color, megaToolbar)
+			addTool(
+				entry.tool :: Types.ToolId,
+				def.displayName:sub(1, 9),
+				FormatUtil.money(def.cost),
+				def.color,
+				megaToolbar
+			)
 		end
 	end
 	addTool("PlantTree", "Tree", "$75", Color3.fromRGB(50, 130, 60), megaToolbar)
 
 	-- Compact undo strip (right of demand / above dock)
-	constructionPanel = panel(gui, "ConstructionPanel", UDim2.new(0, 200, 0, 72), UDim2.new(0, 12, 1, -(Theme.Layout.toolbarHeight + 96)))
+	constructionPanel = panel(
+		gui,
+		"ConstructionPanel",
+		UDim2.new(0, 200, 0, 72),
+		UDim2.new(0, 12, 1, -(Theme.Layout.toolbarHeight + 96))
+	)
 	Theme.applyPadding(constructionPanel, Theme.Space.sm)
 	local cTitle = label(constructionPanel, "CTitle", "History", UDim2.new(1, -8, 0, 18), UDim2.new(0, 4, 0, 0))
 	cTitle.Font = Theme.Font.bold
 	cTitle.TextSize = Theme.TextSize.xs
-	constructionBody = label(constructionPanel, "CBody", "Ctrl+Z / Ctrl+Y", UDim2.new(1, -8, 0, 16), UDim2.new(0, 4, 0, 18))
+	constructionBody =
+		label(constructionPanel, "CBody", "Ctrl+Z / Ctrl+Y", UDim2.new(1, -8, 0, 16), UDim2.new(0, 4, 0, 18))
 	constructionBody.TextXAlignment = Enum.TextXAlignment.Left
 	constructionBody.TextSize = Theme.TextSize.xs
 	constructionBody.TextColor3 = Theme.Colors.textDim
@@ -2400,7 +2582,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				return remotes.UndoConstruction:InvokeServer()
 			end)
 			if ok and result then
-				Notify.push(result.message or (if result.ok then "Undone" else "Undo failed"), if result.ok then "success" else "error")
+				Notify.push(
+					result.message or (if result.ok then "Undone" else "Undo failed"),
+					if result.ok then "success" else "error"
+				)
 			end
 		end)
 	end)
@@ -2413,12 +2598,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				return remotes.RedoConstruction:InvokeServer()
 			end)
 			if ok and result then
-				Notify.push(result.message or (if result.ok then "Redone" else "Redo failed"), if result.ok then "success" else "error")
+				Notify.push(
+					result.message or (if result.ok then "Redone" else "Redo failed"),
+					if result.ok then "success" else "error"
+				)
 			end
 		end)
 	end)
 
-	cityViewLegend = label(gui, "ViewLegend", "", UDim2.new(0, 420, 0, 22), UDim2.new(0.5, -210, 1, -(Theme.Layout.toolbarHeight + Theme.Layout.contextPanelHeight + 36)))
+	cityViewLegend = label(
+		gui,
+		"ViewLegend",
+		"",
+		UDim2.new(0, 420, 0, 22),
+		UDim2.new(0.5, -210, 1, -(Theme.Layout.toolbarHeight + Theme.Layout.contextPanelHeight + 36))
+	)
 	cityViewLegend.BackgroundColor3 = Theme.Colors.bgElevated
 	cityViewLegend.BackgroundTransparency = 0.15
 	cityViewLegend.TextXAlignment = Enum.TextXAlignment.Center
@@ -2439,7 +2633,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	for _, kind in ServiceConfig.PLACEABLE_ORDER do
 		local def = ServiceConfig.CIVIC[kind]
 		if def then
-			addTool(kind :: Types.ToolId, def.displayName:sub(1, 10), FormatUtil.money(def.cost), def.color, servicesToolbar)
+			addTool(
+				kind :: Types.ToolId,
+				def.displayName:sub(1, 10),
+				FormatUtil.money(def.cost),
+				def.color,
+				servicesToolbar
+			)
 		end
 	end
 
@@ -2618,7 +2818,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Inspection panel (left — Phase 15)
 	------------------------------------------------------------------
 	local inspectW = Theme.Layout.inspectWidth or Theme.Layout.panelWidth
-	inspectPanel = panel(gui, "Inspect", UDim2.new(0, inspectW, 0, 360), UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 140))
+	inspectPanel = panel(
+		gui,
+		"Inspect",
+		UDim2.new(0, inspectW, 0, 360),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 140)
+	)
 	inspectPanel.Visible = false
 	Theme.applyPanelStyle(inspectPanel, true)
 	Theme.applyPadding(inspectPanel, Theme.Space.md)
@@ -2662,11 +2867,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Economy dashboard (Phase 9)
 	------------------------------------------------------------------
-	economyPanel = panel(gui, "EconomyDash", UDim2.new(0, 380, 0, 560), UDim2.new(1, -392, 0, Theme.Layout.topBarHeight + 12))
+	economyPanel =
+		panel(gui, "EconomyDash", UDim2.new(0, 380, 0, 560), UDim2.new(1, -392, 0, Theme.Layout.topBarHeight + 12))
 	economyPanel.Visible = false
 	Theme.applyPadding(economyPanel, Theme.Space.md)
 	label(economyPanel, "ET", "Economy Dashboard", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	economyBody = label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -160), UDim2.new(0, 0, 0, 28))
+	economyBody =
+		label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -160), UDim2.new(0, 0, 0, 28))
 	economyBody.TextXAlignment = Enum.TextXAlignment.Left
 	economyBody.TextYAlignment = Enum.TextYAlignment.Top
 	economyBody.TextWrapped = true
@@ -2715,15 +2922,46 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	budgetPanel.Visible = false
 	Theme.applyPadding(budgetPanel, Theme.Space.md)
 	label(budgetPanel, "T", "City Budget", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	label(budgetPanel, "TaxL", "Tax rates %  (R / C / I)  clamped 0–20", UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 0, 28)).TextColor3 = Theme.Colors.textMuted
-	taxResBox = textBox(budgetPanel, "TR", tostring(Config.DEFAULT_TAX_RESIDENTIAL), UDim2.fromOffset(56, 28), UDim2.new(0, 0, 0, 50))
-	taxComBox = textBox(budgetPanel, "TC", tostring(Config.DEFAULT_TAX_COMMERCIAL), UDim2.fromOffset(56, 28), UDim2.new(0, 64, 0, 50))
-	taxIndBox = textBox(budgetPanel, "TI", tostring(Config.DEFAULT_TAX_INDUSTRIAL), UDim2.fromOffset(56, 28), UDim2.new(0, 128, 0, 50))
+	label(
+		budgetPanel,
+		"TaxL",
+		"Tax rates %  (R / C / I)  clamped 0–20",
+		UDim2.new(1, 0, 0, 18),
+		UDim2.new(0, 0, 0, 28)
+	).TextColor3 =
+		Theme.Colors.textMuted
+	taxResBox = textBox(
+		budgetPanel,
+		"TR",
+		tostring(Config.DEFAULT_TAX_RESIDENTIAL),
+		UDim2.fromOffset(56, 28),
+		UDim2.new(0, 0, 0, 50)
+	)
+	taxComBox = textBox(
+		budgetPanel,
+		"TC",
+		tostring(Config.DEFAULT_TAX_COMMERCIAL),
+		UDim2.fromOffset(56, 28),
+		UDim2.new(0, 64, 0, 50)
+	)
+	taxIndBox = textBox(
+		budgetPanel,
+		"TI",
+		tostring(Config.DEFAULT_TAX_INDUSTRIAL),
+		UDim2.fromOffset(56, 28),
+		UDim2.new(0, 128, 0, 50)
+	)
 	local applyBtn = button(budgetPanel, "Apply", "Apply", UDim2.fromOffset(72, 28))
 	applyBtn.Position = UDim2.new(0, 196, 0, 50)
 	applyBtn.MouseButton1Click:Connect(applyTaxRates)
 
-	label(budgetPanel, "SvcL", "Service funding (affects coverage & costs)", UDim2.new(1, 0, 0, 16), UDim2.new(0, 0, 0, 84)).TextColor3 =
+	label(
+		budgetPanel,
+		"SvcL",
+		"Service funding (affects coverage & costs)",
+		UDim2.new(1, 0, 0, 16),
+		UDim2.new(0, 0, 0, 84)
+	).TextColor3 =
 		Theme.Colors.textMuted
 	local fundY = 104
 	for i, key in ServiceConfig.BUDGET_KEYS do
@@ -2749,7 +2987,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end
 
-	budgetBody = label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -140), UDim2.new(0, 0, 0, 136))
+	budgetBody =
+		label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -140), UDim2.new(0, 0, 0, 136))
 	budgetBody.TextColor3 = Theme.Colors.textDim
 	budgetBody.TextWrapped = true
 	budgetBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2768,7 +3007,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Analytics charts (Phase 12)
 	------------------------------------------------------------------
-	analyticsPanel = panel(gui, "Analytics", UDim2.new(0, 360, 0, 280), UDim2.new(1, -372, 0, Theme.Layout.topBarHeight + 20))
+	analyticsPanel =
+		panel(gui, "Analytics", UDim2.new(0, 360, 0, 280), UDim2.new(1, -372, 0, Theme.Layout.topBarHeight + 20))
 	analyticsPanel.Visible = false
 	Theme.applyPadding(analyticsPanel, Theme.Space.md)
 	analyticsTitle = label(analyticsPanel, "T", "Analytics", UDim2.new(1, 0, 0, 22))
@@ -2814,7 +3054,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	statsPanel.Visible = false
 	Theme.applyPadding(statsPanel, Theme.Space.md)
 	label(statsPanel, "T", "City Overview", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	statsBody = label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -50), UDim2.new(0, 0, 0, 30))
+	statsBody =
+		label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -50), UDim2.new(0, 0, 0, 30))
 	statsBody.TextColor3 = Theme.Colors.textDim
 	statsBody.TextWrapped = true
 	statsBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2879,11 +3120,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Traffic / transit panel
 	------------------------------------------------------------------
-	trafficPanel = panel(gui, "Traffic", UDim2.new(0, 380, 0, 480), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	trafficPanel =
+		panel(gui, "Traffic", UDim2.new(0, 380, 0, 480), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
 	trafficPanel.Visible = false
 	Theme.applyPadding(trafficPanel, Theme.Space.md)
 	label(trafficPanel, "T", "Traffic & Transit", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	trafficBody = label(trafficPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -100), UDim2.new(0, 0, 0, 28))
+	trafficBody =
+		label(trafficPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -100), UDim2.new(0, 0, 0, 28))
 	trafficBody.TextColor3 = Theme.Colors.textDim
 	trafficBody.TextWrapped = true
 	trafficBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2921,24 +3164,35 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	helpPanel.Visible = false
 	Theme.applyPadding(helpPanel, Theme.Space.md)
 	label(helpPanel, "T", "Controls & Help", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	local helpBody = label(helpPanel, "Body", table.concat({
-		"CAMERA: WASD pan | RMB rotate | Scroll zoom",
-		"",
-		"CONSTRUCTION DOCK (bottom): categories open a tool panel",
-		"1 Road  2–4 Zones  5 Demolish  6 Inspect  Esc cancel / close",
-		"U Power  S Services  D Districts  Y/G Buildings  V Views",
-		"Shift+click road waypoints · Enter build · +/- terrain brush",
-		"Ctrl+Z undo · Ctrl+Y redo (session history)",
-		"",
-		"PANELS: B Budget  E Economy  N City  I Infra  T Traffic  J Alerts  H Help",
-		"Top bar shows real treasury, income, expenses, population, and day.",
-	}, "\n"), UDim2.new(1, 0, 1, -70), UDim2.new(0, 0, 0, 28))
+	local helpBody = label(
+		helpPanel,
+		"Body",
+		table.concat({
+			"CAMERA: WASD pan | RMB rotate | Scroll zoom",
+			"",
+			"CONSTRUCTION DOCK (bottom): categories open a tool panel",
+			"1 Road  2–4 Zones  5 Demolish  6 Inspect  Esc cancel / close",
+			"U Power  S Services  D Districts  Y/G Buildings  V Views",
+			"Shift+click road waypoints · Enter build · +/- terrain brush",
+			"Ctrl+Z undo · Ctrl+Y redo (session history)",
+			"",
+			"PANELS: B Budget  E Economy  N City  I Infra  T Traffic  J Alerts  H Help",
+			"Top bar shows real treasury, income, expenses, population, and day.",
+		}, "\n"),
+		UDim2.new(1, 0, 1, -70),
+		UDim2.new(0, 0, 0, 28)
+	)
 	helpBody.TextColor3 = Theme.Colors.textDim
 	helpBody.TextYAlignment = Enum.TextYAlignment.Top
 	helpBody.TextSize = Theme.TextSize.sm
 	helpBody.Font = Theme.Font.mono
 
-	local muteBtn = button(helpPanel, "Mute", if Feedback.isEnabled() then "Mute UI sounds" else "Enable UI sounds", UDim2.new(0.7, 0, 0, 28))
+	local muteBtn = button(
+		helpPanel,
+		"Mute",
+		if Feedback.isEnabled() then "Mute UI sounds" else "Enable UI sounds",
+		UDim2.new(0.7, 0, 0, 28)
+	)
 	muteBtn.Position = UDim2.new(0, 0, 1, -34)
 	muteBtn.MouseButton1Click:Connect(function()
 		Feedback.setEnabled(not Feedback.isEnabled())
@@ -2987,7 +3241,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Tutorial banner
 	------------------------------------------------------------------
-	tutorialBanner = panel(gui, "Tutorial", UDim2.new(0, 520, 0, 56), UDim2.new(0.5, -260, 1, -(Theme.Layout.toolbarHeight + 100)))
+	tutorialBanner =
+		panel(gui, "Tutorial", UDim2.new(0, 520, 0, 56), UDim2.new(0.5, -260, 1, -(Theme.Layout.toolbarHeight + 100)))
 	tutorialBanner.Visible = false
 	Theme.applyPadding(tutorialBanner, Theme.Space.sm)
 	tutorialLabel = label(tutorialBanner, "Txt", "", UDim2.new(1, -140, 1, 0))
@@ -3007,7 +3262,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		task.spawn(function()
 			local step = tutorialLabel:GetAttribute("Step") or 0
 			if not tutorialStepSatisfied(step) then
-				local current = ProgressionConfig.TUTORIAL_STEPS[math.clamp(step + 1, 1, #ProgressionConfig.TUTORIAL_STEPS)]
+				local current =
+					ProgressionConfig.TUTORIAL_STEPS[math.clamp(step + 1, 1, #ProgressionConfig.TUTORIAL_STEPS)]
 				Notify.push("Complete this step first: " .. current.description, "info")
 				return
 			end
@@ -3027,18 +3283,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Settings panel (Phase 10 visuals)
 	------------------------------------------------------------------
-	settingsPanel = panel(gui, "Settings", UDim2.new(0, 340, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	settingsPanel =
+		panel(gui, "Settings", UDim2.new(0, 340, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
 	settingsPanel.Visible = false
 	Theme.applyPadding(settingsPanel, Theme.Space.md)
 	local settingsTitle = label(settingsPanel, "T", "Settings", UDim2.new(1, -90, 0, 22))
 	settingsTitle.Font = Theme.Font.bold
-	local versionLabel = label(
-		settingsPanel,
-		"Version",
-		"v" .. ReleaseConfig.VERSION,
-		UDim2.new(0, 90, 0, 20),
-		UDim2.new(1, -90, 0, 0)
-	)
+	local versionLabel =
+		label(settingsPanel, "Version", "v" .. ReleaseConfig.VERSION, UDim2.new(0, 90, 0, 20), UDim2.new(1, -90, 0, 0))
 	versionLabel.TextXAlignment = Enum.TextXAlignment.Right
 	versionLabel.TextColor3 = Theme.Colors.textDim
 
@@ -3086,19 +3338,25 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	local dayNightBtn = settingsRow("DayNight", 164, "Day/night cycle: On", function()
 		localSettings.dayNightEnabled = localSettings.dayNightEnabled == false
-		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false then "Day/night cycle: On" else "Day/night cycle: Off"
+		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false
+			then "Day/night cycle: On"
+			else "Day/night cycle: Off"
 		pushSettingsToServer()
 	end)
 
 	local weatherVisBtn = settingsRow("WeatherVis", 196, "Weather effects: On", function()
 		localSettings.weatherEnabled = localSettings.weatherEnabled == false
-		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false then "Weather effects: On" else "Weather effects: Off"
+		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false
+			then "Weather effects: On"
+			else "Weather effects: Off"
 		pushSettingsToServer()
 	end)
 
 	local furnBtn = settingsRow("Furniture", 228, "Street furniture: On", function()
 		localSettings.streetFurniture = localSettings.streetFurniture == false
-		furnBtn.Text = if localSettings.streetFurniture ~= false then "Street furniture: On" else "Street furniture: Off"
+		furnBtn.Text = if localSettings.streetFurniture ~= false
+			then "Street furniture: On"
+			else "Street furniture: Off"
 		pushSettingsToServer()
 	end)
 
@@ -3125,7 +3383,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			local ok, result = pcall(function()
 				return remotes.RebuildStreetFurniture:InvokeServer()
 			end)
-			Notify.push((result and result.message) or "Rebuild", if ok and result and result.ok then "success" else "error")
+			Notify.push(
+				(result and result.message) or "Rebuild",
+				if ok and result and result.ok then "success" else "error"
+			)
 		end)
 	end)
 
@@ -3154,10 +3415,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			end)
 			if ok and result and result.ok then
 				guestBuildAllowed = result.guestBuildAllowed == true
-				guestBuildPermissionButton.Text = if guestBuildAllowed then "Guest building: allowed" else "Guest building: view-only"
+				guestBuildPermissionButton.Text = if guestBuildAllowed
+					then "Guest building: allowed"
+					else "Guest building: view-only"
 				Notify.push(result.message or "Guest permission updated", "success")
 			else
-				Notify.push(if ok and result and result.message then result.message else "Could not update guest permission", "error")
+				Notify.push(
+					if ok and result and result.message then result.message else "Could not update guest permission",
+					"error"
+				)
 			end
 		end)
 	end)
@@ -3176,15 +3442,22 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		qualityBtn.Text = "Visual quality: " .. qualityNames[localSettings.visualQuality or 2]
 		camBtn.Text = string.format("Camera speed: %.1f×", localSettings.cameraSpeed or 1)
 		motionBtn.Text = if localSettings.reducedMotion then "Reduced motion: On" else "Reduced motion: Off"
-		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false then "Day/night cycle: On" else "Day/night cycle: Off"
-		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false then "Weather effects: On" else "Weather effects: Off"
-		furnBtn.Text = if localSettings.streetFurniture ~= false then "Street furniture: On" else "Street furniture: Off"
+		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false
+			then "Day/night cycle: On"
+			else "Day/night cycle: Off"
+		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false
+			then "Weather effects: On"
+			else "Weather effects: Off"
+		furnBtn.Text = if localSettings.streetFurniture ~= false
+			then "Street furniture: On"
+			else "Street furniture: Off"
 	end)
 
 	------------------------------------------------------------------
 	-- Milestones panel
 	------------------------------------------------------------------
-	milestonesPanel = panel(gui, "Milestones", UDim2.new(0, 380, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	milestonesPanel =
+		panel(gui, "Milestones", UDim2.new(0, 380, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
 	milestonesPanel.Visible = false
 	Theme.applyPadding(milestonesPanel, Theme.Space.md)
 	label(milestonesPanel, "T", "City Goals", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
@@ -3204,11 +3477,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Phase 14 Event Center
 	------------------------------------------------------------------
-	eventCenterPanel = panel(gui, "EventCenter", UDim2.new(0, 420, 0, 520), UDim2.new(1, -432, 0, Theme.Layout.topBarHeight + 20))
+	eventCenterPanel =
+		panel(gui, "EventCenter", UDim2.new(0, 420, 0, 520), UDim2.new(1, -432, 0, Theme.Layout.topBarHeight + 20))
 	eventCenterPanel.Visible = false
 	Theme.applyPadding(eventCenterPanel, Theme.Space.md)
 	label(eventCenterPanel, "T", "Event Center", UDim2.new(1, -70, 0, 22)).Font = Theme.Font.bold
-	eventCenterBody = label(eventCenterPanel, "Sub", "Alerts · incidents · goals", UDim2.new(1, -8, 0, 18), UDim2.new(0, 0, 0, 24))
+	eventCenterBody =
+		label(eventCenterPanel, "Sub", "Alerts · incidents · goals", UDim2.new(1, -8, 0, 18), UDim2.new(0, 0, 0, 24))
 	eventCenterBody.TextColor3 = Theme.Colors.textDim
 	eventCenterBody.TextSize = Theme.TextSize.xs
 	eventCenterBody.TextXAlignment = Enum.TextXAlignment.Left
@@ -3331,7 +3606,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 		-- Ctrl+Z / Ctrl+Y construction history
-		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
+		if
+			UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+		then
 			if input.KeyCode == Enum.KeyCode.Z then
 				task.spawn(function()
 					local ok, result = pcall(function()

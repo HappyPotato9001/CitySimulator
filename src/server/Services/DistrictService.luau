@@ -191,10 +191,7 @@ function DistrictService.getArchThemeAt(x: number, z: number): string
 end
 
 --- Paint or erase cells for the active district (or erase any).
-function DistrictService.paintCells(
-	cells: { { x: number, z: number } },
-	erase: boolean?
-): Types.ActionResult
+function DistrictService.paintCells(cells: { { x: number, z: number } }, erase: boolean?): Types.ActionResult
 	if typeof(cells) ~= "table" or #cells == 0 then
 		return { ok = false, message = "No cells" }
 	end
@@ -356,9 +353,21 @@ function DistrictService.restoreDistricts(list: { Types.DistrictData }?)
 		end
 		local pol = defaultPolicies()
 		if typeof(raw.policies) == "table" then
-			pol.ResTaxAdj = math.clamp(tonumber(raw.policies.ResTaxAdj) or 0, ServiceConfig.TAX_POLICY_MIN, ServiceConfig.TAX_POLICY_MAX)
-			pol.ComTaxAdj = math.clamp(tonumber(raw.policies.ComTaxAdj) or 0, ServiceConfig.TAX_POLICY_MIN, ServiceConfig.TAX_POLICY_MAX)
-			pol.IndTaxAdj = math.clamp(tonumber(raw.policies.IndTaxAdj) or 0, ServiceConfig.TAX_POLICY_MIN, ServiceConfig.TAX_POLICY_MAX)
+			pol.ResTaxAdj = math.clamp(
+				tonumber(raw.policies.ResTaxAdj) or 0,
+				ServiceConfig.TAX_POLICY_MIN,
+				ServiceConfig.TAX_POLICY_MAX
+			)
+			pol.ComTaxAdj = math.clamp(
+				tonumber(raw.policies.ComTaxAdj) or 0,
+				ServiceConfig.TAX_POLICY_MIN,
+				ServiceConfig.TAX_POLICY_MAX
+			)
+			pol.IndTaxAdj = math.clamp(
+				tonumber(raw.policies.IndTaxAdj) or 0,
+				ServiceConfig.TAX_POLICY_MIN,
+				ServiceConfig.TAX_POLICY_MAX
+			)
 			pol.EnergyConservation = raw.policies.EnergyConservation == true
 			pol.RecyclingPriority = raw.policies.RecyclingPriority == true
 			pol.TransitPriority = raw.policies.TransitPriority == true

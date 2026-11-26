@@ -118,11 +118,7 @@ function ConstructionHistoryService.redo(player: Player): Types.ActionResult
 end
 
 --- Helper: record road placement (cells newly added).
-function ConstructionHistoryService.recordRoadPlace(
-	cells: { { x: number, z: number } },
-	roadType: string,
-	cost: number
-)
+function ConstructionHistoryService.recordRoadPlace(cells: { { x: number, z: number } }, roadType: string, cost: number)
 	if #cells == 0 then
 		return
 	end
@@ -170,11 +166,7 @@ function ConstructionHistoryService.recordRoadPlace(
 	})
 end
 
-function ConstructionHistoryService.recordZonePlace(
-	cells: { { x: number, z: number } },
-	zoneType: string,
-	cost: number
-)
+function ConstructionHistoryService.recordZonePlace(cells: { { x: number, z: number } }, zoneType: string, cost: number)
 	if #cells == 0 then
 		return
 	end

@@ -669,15 +669,31 @@ function SaveDataService.saveNow(reason: string?): boolean
 	end
 	local saveBytes = #encoded
 	if saveBytes >= SaveConfig.SAVE_WARNING_BYTES then
-		sizeWarning = string.format("Save is large (%d%% of DataStore limit)", math.floor(saveBytes / SaveConfig.MAX_SAVE_BYTES * 100))
+		sizeWarning = string.format(
+			"Save is large (%d%% of DataStore limit)",
+			math.floor(saveBytes / SaveConfig.MAX_SAVE_BYTES * 100)
+		)
 		lastMessage = sizeWarning
-		warn(string.format("[SaveDataService] Save size %d bytes (%.1f%% of per-key limit)", saveBytes, saveBytes / SaveConfig.MAX_SAVE_BYTES * 100))
+		warn(
+			string.format(
+				"[SaveDataService] Save size %d bytes (%.1f%% of per-key limit)",
+				saveBytes,
+				saveBytes / SaveConfig.MAX_SAVE_BYTES * 100
+			)
+		)
 	end
 	if saveBytes >= SaveConfig.MAX_SAVE_BYTES then
 		saving = false
 		lastSaveOk = false
-		lastMessage = string.format("Save too large (%d bytes); remove city items before saving. Last good save kept.", saveBytes)
-		warn(string.format("[SaveDataService] Refusing oversized %d-byte save (limit %d)", saveBytes, SaveConfig.MAX_SAVE_BYTES))
+		lastMessage =
+			string.format("Save too large (%d bytes); remove city items before saving. Last good save kept.", saveBytes)
+		warn(
+			string.format(
+				"[SaveDataService] Refusing oversized %d-byte save (limit %d)",
+				saveBytes,
+				SaveConfig.MAX_SAVE_BYTES
+			)
+		)
 		broadcastStatus(nil)
 		return false
 	end
@@ -789,13 +805,7 @@ local function startFallbackCity(player: Player, reason: string)
 	end
 	-- Prefer memory-only play when a cloud store exists (avoid wiping a good save)
 	local canSave = cityStore == nil
-	finishReadySession(
-		player,
-		blob,
-		true,
-		"Studio/fallback city (" .. reason .. ")",
-		canSave
-	)
+	finishReadySession(player, blob, true, "Studio/fallback city (" .. reason .. ")", canSave)
 end
 
 function SaveDataService.beginSession(player: Player)

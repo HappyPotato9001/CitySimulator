@@ -70,13 +70,7 @@ end
 ----------------------------------------------------------------------
 -- Text
 ----------------------------------------------------------------------
-function Components.label(
-	parent: Instance,
-	name: string,
-	text: string,
-	size: UDim2?,
-	pos: UDim2?
-): TextLabel
+function Components.label(parent: Instance, name: string, text: string, size: UDim2?, pos: UDim2?): TextLabel
 	local l = Instance.new("TextLabel")
 	l.Name = name
 	l.BackgroundTransparency = 1
@@ -333,8 +327,8 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 		btn.MouseButton1Click:Connect(opts.onClick)
 	end
 
-	btn:SetAttribute("UpdateAfford", true)
-	;(btn :: any)._applyAfford = applyAfford
+	btn:SetAttribute("UpdateAfford", true);
+	(btn :: any)._applyAfford = applyAfford
 	return btn
 end
 

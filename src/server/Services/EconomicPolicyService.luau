@@ -167,7 +167,15 @@ function EconomicPolicyService.tickEvents(day: number)
 	end
 end
 
-function EconomicPolicyService.getActiveEvents(): { { id: string, kind: string, title: string, explanation: string, ticksLeft: number } }
+function EconomicPolicyService.getActiveEvents(): {
+	{
+		id: string,
+		kind: string,
+		title: string,
+		explanation: string,
+		ticksLeft: number,
+	}
+}
 	local list = {}
 	for _, ev in activeEvents do
 		table.insert(list, {
@@ -197,7 +205,11 @@ function EconomicPolicyService.exportState(): { specialization: string }
 end
 
 function EconomicPolicyService.restoreState(raw: any)
-	if typeof(raw) == "table" and typeof(raw.specialization) == "string" and EconomyConfig.SPECIALIZATIONS[raw.specialization] then
+	if
+		typeof(raw) == "table"
+		and typeof(raw.specialization) == "string"
+		and EconomyConfig.SPECIALIZATIONS[raw.specialization]
+	then
 		specialization = raw.specialization
 	else
 		specialization = "Balanced"

@@ -165,7 +165,9 @@ function TradeService.refreshEdgeConnections()
 			return
 		end
 		local rType = RoadService.getRoadType(x, z)
-		local kind = if rType == "Highway" or rType == "Elevated" or rType == "Arterial"
+		local kind = if rType == "Highway"
+				or rType == "Elevated"
+				or rType == "Arterial"
 			then "Highway"
 			else "RegionalRoad"
 		table.insert(candidates, { x = x, z = z, kind = kind })
@@ -423,7 +425,9 @@ function TradeService.restoreState(raw: any)
 					kind = if typeof(e.kind) == "string" then e.kind else "RegionalRoad",
 					x = math.floor(e.x),
 					z = math.floor(e.z),
-					capacity = if typeof(e.capacity) == "number" then e.capacity else EconomyConfig.CONNECTION_CAPACITY_BASE,
+					capacity = if typeof(e.capacity) == "number"
+						then e.capacity
+						else EconomyConfig.CONNECTION_CAPACITY_BASE,
 					usage = 0,
 					operational = true,
 					autoDetected = false,

@@ -78,7 +78,9 @@ function PlacementRules.probeWorkspaceCell(x: number, z: number): CellFlags
 		return p:GetAttribute("IsZone") == true
 	end)
 	flags.hasUtility = scanFolder(Config.FOLDER_UTILITIES, function(p)
-		return p:GetAttribute("UtilityConduit") ~= nil or p:GetAttribute("FacilityId") ~= nil or p:GetAttribute("Network") ~= nil
+		return p:GetAttribute("UtilityConduit") ~= nil
+			or p:GetAttribute("FacilityId") ~= nil
+			or p:GetAttribute("Network") ~= nil
 	end)
 	flags.hasBusStop = scanFolder(Config.FOLDER_TRANSIT, function(p)
 		return p:GetAttribute("BusStopId") ~= nil

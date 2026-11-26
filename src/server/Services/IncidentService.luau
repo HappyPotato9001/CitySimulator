@@ -213,7 +213,10 @@ local function createIncident(kind: Types.IncidentKind, x: number, z: number, bu
 	incidents[id] = inc
 	attachVisual(inc)
 	tryDispatch(inc)
-	local title = if kind == "Fire" then "Fire reported" elseif kind == "Crime" then "Crime reported" else "Medical emergency"
+	local title = if kind == "Fire"
+		then "Fire reported"
+		elseif kind == "Crime" then "Crime reported"
+		else "Medical emergency"
 	notify(string.format("%s at (%d, %d)", title, x, z), "warning")
 	return inc
 end
@@ -379,10 +382,7 @@ function IncidentService.simulationTick()
 			if inc.ticksToResolve <= 0 then
 				inc.state = "Resolved"
 				table.insert(toRemove, id)
-				notify(
-					string.format("%s resolved at (%d, %d)", inc.kind, inc.x, inc.z),
-					"success"
-				)
+				notify(string.format("%s resolved at (%d, %d)", inc.kind, inc.x, inc.z), "success")
 			end
 		elseif inc.state == "Active" or inc.state == "Responding" then
 			-- Unhandled fire timeout → abandon

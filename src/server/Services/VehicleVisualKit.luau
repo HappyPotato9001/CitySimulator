@@ -126,20 +126,14 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 	tail:SetAttribute("Taillight", true)
 
 	-- Bumper accents
-	part(
-		model,
-		"BumperF",
-		Vector3.new(size.X * 0.95, 0.22, 0.18),
-		Color3.fromRGB(40, 40, 45),
-		Enum.Material.Metal
-	):SetAttribute("Bumper", 1)
-	part(
-		model,
-		"BumperR",
-		Vector3.new(size.X * 0.95, 0.22, 0.18),
-		Color3.fromRGB(40, 40, 45),
-		Enum.Material.Metal
-	):SetAttribute("Bumper", -1)
+	part(model, "BumperF", Vector3.new(size.X * 0.95, 0.22, 0.18), Color3.fromRGB(40, 40, 45), Enum.Material.Metal):SetAttribute(
+		"Bumper",
+		1
+	)
+	part(model, "BumperR", Vector3.new(size.X * 0.95, 0.22, 0.18), Color3.fromRGB(40, 40, 45), Enum.Material.Metal):SetAttribute(
+		"Bumper",
+		-1
+	)
 
 	model.PrimaryPart = body
 	return body

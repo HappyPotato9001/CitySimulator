@@ -102,7 +102,11 @@ local function updateRoadVisual(x: number, z: number)
 
 	if degree >= 3 then
 		part.Color = def.color:Lerp(Config.ROAD_INTERSECT_COLOR, 0.35)
-		part.Size = Vector3.new(Config.GRID_SIZE * 0.95 * def.widthScale, Config.ROAD_HEIGHT, Config.GRID_SIZE * 0.95 * def.widthScale)
+		part.Size = Vector3.new(
+			Config.GRID_SIZE * 0.95 * def.widthScale,
+			Config.ROAD_HEIGHT,
+			Config.GRID_SIZE * 0.95 * def.widthScale
+		)
 	elseif degree == 2 then
 		local neighbors = graph[key]
 		local keys = {}
@@ -121,7 +125,11 @@ local function updateRoadVisual(x: number, z: number)
 			end
 		else
 			part.Color = def.color:Lerp(Config.ROAD_INTERSECT_COLOR, 0.4)
-			part.Size = Vector3.new(Config.GRID_SIZE * 0.9 * def.widthScale, Config.ROAD_HEIGHT, Config.GRID_SIZE * 0.9 * def.widthScale)
+			part.Size = Vector3.new(
+				Config.GRID_SIZE * 0.9 * def.widthScale,
+				Config.ROAD_HEIGHT,
+				Config.GRID_SIZE * 0.9 * def.widthScale
+			)
 		end
 	else
 		part.Color = def.color
@@ -854,7 +862,16 @@ function RoadService.getSpeedLimit(x: number, z: number): number
 	return def.speedLimit
 end
 
-function RoadService.exportRoads(): { { x: number, z: number, roadType: string?, elevation: number?, oneWayDx: number?, oneWayDz: number? } }
+function RoadService.exportRoads(): {
+	{
+		x: number,
+		z: number,
+		roadType: string?,
+		elevation: number?,
+		oneWayDx: number?,
+		oneWayDz: number?,
+	}
+}
 	local list = {}
 	for key in roadParts do
 		local x, z = GridUtil.parseKey(key)

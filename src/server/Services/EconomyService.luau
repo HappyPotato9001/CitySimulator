@@ -438,13 +438,15 @@ function EconomyService.applySimulationTick(
 		tickIntervalSeconds = Config.SIM_TICK_INTERVAL,
 	}
 
-	print(string.format(
-		"[EconomyService] Tick net=%+.2f tour=%.0f trade=%+.0f money=$%d",
-		lastBudget.netIncome,
-		tourism,
-		exports - imports,
-		money
-	))
+	print(
+		string.format(
+			"[EconomyService] Tick net=%+.2f tour=%.0f trade=%+.0f money=$%d",
+			lastBudget.netIncome,
+			tourism,
+			exports - imports,
+			money
+		)
+	)
 
 	return EconomyService.getLastBudget()
 end

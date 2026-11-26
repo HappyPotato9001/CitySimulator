@@ -61,14 +61,16 @@ EconomyConfig.RESOURCES = {
 		exportMult = 0.9,
 		color = Color3.fromRGB(180, 90, 140),
 	},
-} :: { [string]: {
-	id: string,
-	displayName: string,
-	basePrice: number,
-	importMult: number,
-	exportMult: number,
-	color: Color3,
-} }
+} :: {
+	[string]: {
+		id: string,
+		displayName: string,
+		basePrice: number,
+		importMult: number,
+		exportMult: number,
+		color: Color3,
+	},
+}
 
 EconomyConfig.RESOURCE_ORDER = { "Raw", "Materials", "Food", "Goods", "Consumer" }
 
@@ -216,18 +218,20 @@ EconomyConfig.ATTRACTIONS = {
 		color = Color3.fromRGB(190, 160, 120),
 		size = Vector3.new(7, 14, 7),
 	},
-} :: { [string]: {
-	kind: string,
-	displayName: string,
-	cost: number,
-	maintenance: number,
-	attractiveness: number,
-	visitorCapacity: number,
-	isHotel: boolean,
-	rooms: number,
-	color: Color3,
-	size: Vector3,
-} }
+} :: {
+	[string]: {
+		kind: string,
+		displayName: string,
+		cost: number,
+		maintenance: number,
+		attractiveness: number,
+		visitorCapacity: number,
+		isHotel: boolean,
+		rooms: number,
+		color: Color3,
+		size: Vector3,
+	},
+}
 
 EconomyConfig.ATTRACTION_ORDER = {
 	"CityPark",
@@ -254,13 +258,7 @@ EconomyConfig.CONGESTION_PENALTY = 0.4
 ----------------------------------------------------------------------
 -- City specialization (city-wide strategy)
 ----------------------------------------------------------------------
-export type SpecializationId =
-	"Balanced"
-	| "Manufacturing"
-	| "Commercial"
-	| "Tourism"
-	| "Logistics"
-	| "Residential"
+export type SpecializationId = "Balanced" | "Manufacturing" | "Commercial" | "Tourism" | "Logistics" | "Residential"
 
 EconomyConfig.SPECIALIZATIONS = {
 	Balanced = {
@@ -335,18 +333,20 @@ EconomyConfig.SPECIALIZATIONS = {
 		truckTrafficHint = 0.05,
 		serviceDemandMult = 1.1,
 	},
-} :: { [string]: {
-	id: string,
-	displayName: string,
-	description: string,
-	indProdMult: number,
-	comTaxMult: number,
-	tourismMult: number,
-	tradeCapacityMult: number,
-	pollutionHint: number,
-	truckTrafficHint: number,
-	serviceDemandMult: number,
-} }
+} :: {
+	[string]: {
+		id: string,
+		displayName: string,
+		description: string,
+		indProdMult: number,
+		comTaxMult: number,
+		tourismMult: number,
+		tradeCapacityMult: number,
+		pollutionHint: number,
+		truckTrafficHint: number,
+		serviceDemandMult: number,
+	},
+}
 
 ----------------------------------------------------------------------
 -- Economic events (mild cycles)
@@ -354,12 +354,48 @@ EconomyConfig.SPECIALIZATIONS = {
 EconomyConfig.EVENT_CHANCE_PER_TICK = 0.08
 EconomyConfig.EVENT_MAX_DURATION = 12 -- ticks
 EconomyConfig.EVENTS = {
-	TourismBoom = { weight = 2, duration = 6, tourismMult = 1.5, title = "Tourism Boom", explanation = "Regional visitors are flooding in." },
-	ManufacturingSurge = { weight = 2, duration = 5, indProdMult = 1.3, title = "Manufacturing Demand", explanation = "Factories are running overtime." },
-	TradeDisruption = { weight = 1, duration = 4, tradeCapacityMult = 0.55, title = "Trade Disruption", explanation = "Regional freight is delayed." },
-	TransportCostSpike = { weight = 1, duration = 5, importCostMult = 1.4, title = "Transport Costs Up", explanation = "Import prices temporarily rose." },
-	VisitorSeason = { weight = 2, duration = 8, tourismMult = 1.25, title = "Visitor Season", explanation = "Seasonal tourism is peaking." },
-	SupplyShortage = { weight = 1, duration = 4, consumeMult = 1.35, title = "Supply Crunch", explanation = "Commercial goods are scarce." },
+	TourismBoom = {
+		weight = 2,
+		duration = 6,
+		tourismMult = 1.5,
+		title = "Tourism Boom",
+		explanation = "Regional visitors are flooding in.",
+	},
+	ManufacturingSurge = {
+		weight = 2,
+		duration = 5,
+		indProdMult = 1.3,
+		title = "Manufacturing Demand",
+		explanation = "Factories are running overtime.",
+	},
+	TradeDisruption = {
+		weight = 1,
+		duration = 4,
+		tradeCapacityMult = 0.55,
+		title = "Trade Disruption",
+		explanation = "Regional freight is delayed.",
+	},
+	TransportCostSpike = {
+		weight = 1,
+		duration = 5,
+		importCostMult = 1.4,
+		title = "Transport Costs Up",
+		explanation = "Import prices temporarily rose.",
+	},
+	VisitorSeason = {
+		weight = 2,
+		duration = 8,
+		tourismMult = 1.25,
+		title = "Visitor Season",
+		explanation = "Seasonal tourism is peaking.",
+	},
+	SupplyShortage = {
+		weight = 1,
+		duration = 4,
+		consumeMult = 1.35,
+		title = "Supply Crunch",
+		explanation = "Commercial goods are scarce.",
+	},
 }
 
 ----------------------------------------------------------------------

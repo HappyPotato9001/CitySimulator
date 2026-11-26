@@ -60,19 +60,41 @@ local nextComponentId = 1
 
 local lastStats: Types.UtilityCityStats = {
 	power = {
-		generation = 0, demand = 0, supplied = 0, unsupplied = 0,
-		connectedBuildings = 0, disconnectedBuildings = 0,
-		facilityCount = 0, conduitCount = 0, maintenance = 0, utilization = 0,
+		generation = 0,
+		demand = 0,
+		supplied = 0,
+		unsupplied = 0,
+		connectedBuildings = 0,
+		disconnectedBuildings = 0,
+		facilityCount = 0,
+		conduitCount = 0,
+		maintenance = 0,
+		utilization = 0,
 	},
 	water = {
-		generation = 0, demand = 0, supplied = 0, unsupplied = 0,
-		connectedBuildings = 0, disconnectedBuildings = 0,
-		facilityCount = 0, conduitCount = 0, maintenance = 0, utilization = 0,
+		generation = 0,
+		demand = 0,
+		supplied = 0,
+		unsupplied = 0,
+		connectedBuildings = 0,
+		disconnectedBuildings = 0,
+		facilityCount = 0,
+		conduitCount = 0,
+		maintenance = 0,
+		utilization = 0,
 	},
 	sewage = {
-		generation = 0, demand = 0, supplied = 0, unsupplied = 0,
-		connectedBuildings = 0, disconnectedBuildings = 0,
-		facilityCount = 0, conduitCount = 0, maintenance = 0, utilization = 0, extra = 0,
+		generation = 0,
+		demand = 0,
+		supplied = 0,
+		unsupplied = 0,
+		connectedBuildings = 0,
+		disconnectedBuildings = 0,
+		facilityCount = 0,
+		conduitCount = 0,
+		maintenance = 0,
+		utilization = 0,
+		extra = 0,
 	},
 	alerts = {},
 }
@@ -410,7 +432,13 @@ function UtilityService.placeConduitLine(
 		local can, reason = GridService.canPlaceUtility(cell.x, cell.z)
 		if not can then
 			-- Allow overwriting empty zone
-			if occ.zoneType and not occ.buildingId and not occ.hasRoad and not occ.utilityFacilityId and not occ.utilityConduit then
+			if
+				occ.zoneType
+				and not occ.buildingId
+				and not occ.hasRoad
+				and not occ.utilityFacilityId
+				and not occ.utilityConduit
+			then
 				table.insert(newCells, cell)
 			else
 				return { ok = false, message = reason or "Cannot place conduit" }
@@ -475,7 +503,13 @@ function UtilityService.placeFacility(
 		local can, reason = GridService.canPlaceUtility(cell.x, cell.z)
 		local occ = GridService.get(cell.x, cell.z)
 		if not can then
-			if occ.zoneType and not occ.buildingId and not occ.hasRoad and not occ.utilityFacilityId and not occ.utilityConduit then
+			if
+				occ.zoneType
+				and not occ.buildingId
+				and not occ.hasRoad
+				and not occ.utilityFacilityId
+				and not occ.utilityConduit
+			then
 				-- ok clear zone
 			else
 				return { ok = false, message = reason or "Cannot place facility" }
@@ -580,7 +614,10 @@ function UtilityService.removeAt(x: number, z: number, doRefund: boolean): Types
 			conduitParts[key] = nil
 		end
 		if doRefund then
-			EconomyService.refund(math.floor(conduitCost(kind) * UtilityConfig.BULLDOZE_CONDUIT_REFUND), "Conduit demolition")
+			EconomyService.refund(
+				math.floor(conduitCost(kind) * UtilityConfig.BULLDOZE_CONDUIT_REFUND),
+				"Conduit demolition"
+			)
 		end
 		markDirty()
 		return { ok = true, message = kind .. " conduit removed", money = EconomyService.getMoney() }
@@ -881,7 +918,8 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 		if not sewageRequired then
 			util.sewageCollected = true
 		else
-			util.sewageCollected = util.sewageConnected and (util.sewageOutput <= 0 or sewageSuppliedMap[bld.id] == true)
+			util.sewageCollected = util.sewageConnected
+				and (util.sewageOutput <= 0 or sewageSuppliedMap[bld.id] == true)
 		end
 
 		if util.powerSupplied then
@@ -1096,7 +1134,9 @@ function UtilityService.getHappinessPenalties(): (number, { string })
 end
 
 --- Overlay cell keys for client (connected conduits/facilities).
-function UtilityService.getOverlayCells(kind: Types.UtilityNetworkKind): { { x: number, z: number, connected: boolean } }
+function UtilityService.getOverlayCells(
+	kind: Types.UtilityNetworkKind
+): { { x: number, z: number, connected: boolean } }
 	ensureComponents()
 	local result = {}
 	for key in conduits[kind] do

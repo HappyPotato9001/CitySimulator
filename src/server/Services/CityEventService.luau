@@ -469,7 +469,11 @@ function CityEventService.evaluate(snapshot: Types.CityStateSnapshot)
 				category = "Housing",
 				severity = "warning",
 				title = "Buildings abandoned",
-				explanation = string.format("%d abandoned buildings (%.0f%% of stock).", agg.abandonedCount, share * 100),
+				explanation = string.format(
+					"%d abandoned buildings (%.0f%% of stock).",
+					agg.abandonedCount,
+					share * 100
+				),
 				suggestedAction = "Improve demand, happiness, utilities, and road access.",
 				day = snapshot.day,
 			})
@@ -485,7 +489,10 @@ function CityEventService.evaluate(snapshot: Types.CityStateSnapshot)
 				category = "Services",
 				severity = "warning",
 				title = "Low fire coverage",
-				explanation = string.format("Only %.0f%% of buildings covered by fire service.", svc.fireCoverageShare * 100),
+				explanation = string.format(
+					"Only %.0f%% of buildings covered by fire service.",
+					svc.fireCoverageShare * 100
+				),
 				suggestedAction = "Place Fire Stations near dense residential areas.",
 				day = snapshot.day,
 			})
@@ -581,12 +588,7 @@ function CityEventService.evaluate(snapshot: Types.CityStateSnapshot)
 					category = "Emergency",
 					severity = "critical",
 					title = "Cannot dispatch " .. inc.kind,
-					explanation = string.format(
-						"No suitable unit/route for %s at (%d,%d).",
-						inc.kind,
-						inc.x,
-						inc.z
-					),
+					explanation = string.format("No suitable unit/route for %s at (%d,%d).", inc.kind, inc.x, inc.z),
 					suggestedAction = "Add stations, restore road access, or clear congestion.",
 					day = snapshot.day,
 					x = inc.x,

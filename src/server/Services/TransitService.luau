@@ -672,7 +672,11 @@ function TransitService.restoreRoute(raw: { id: string, name: string, stopIds: {
 			nextRouteId = num + 1
 		end
 	end
-	local count = math.clamp(math.floor(raw.busCount or TrafficConfig.DEFAULT_BUSES_PER_ROUTE), 1, TrafficConfig.MAX_BUSES_PER_ROUTE)
+	local count = math.clamp(
+		math.floor(raw.busCount or TrafficConfig.DEFAULT_BUSES_PER_ROUTE),
+		1,
+		TrafficConfig.MAX_BUSES_PER_ROUTE
+	)
 	local route: BusRoute = {
 		id = id,
 		name = if typeof(raw.name) == "string" and raw.name ~= "" then raw.name else ("Route " .. id),

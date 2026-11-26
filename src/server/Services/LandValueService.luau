@@ -130,11 +130,7 @@ function LandValueService.updateAll(
 	local sum = 0
 	local count = 0
 	for _, data in buildings do
-		local nearTransit = TransitService.hasStopNear(
-			data.x,
-			data.z,
-			SimulationConfig.LAND_VALUE_TRANSIT_RADIUS
-		)
+		local nearTransit = TransitService.hasStopNear(data.x, data.z, SimulationConfig.LAND_VALUE_TRANSIT_RADIUS)
 		local seg = RoadNetworkService.getSegmentStats(data.x, data.z)
 		-- Prefer adjacent road congestion; fall back to city-wide
 		local localCong = congCity
@@ -150,11 +146,8 @@ function LandValueService.updateAll(
 			localCong = seg.congestion
 		end
 
-		local attractionBonus = TourismService.getAttractivenessNear(
-			data.x,
-			data.z,
-			EconomyConfig.LAND_ATTRACTION_RADIUS
-		)
+		local attractionBonus =
+			TourismService.getAttractivenessNear(data.x, data.z, EconomyConfig.LAND_ATTRACTION_RADIUS)
 		if okL and LandscapingService and LandscapingService.getGreenBonusNear then
 			attractionBonus += LandscapingService.getGreenBonusNear(data.x, data.z, 3)
 		end
@@ -171,19 +164,12 @@ function LandValueService.updateAll(
 			end
 		end
 
-		data.landValue = LandValueService.computeForCell(
-			data.x,
-			data.z,
-			data.zoneType,
-			happiness,
-			getBuildingAt,
-			{
-				hasTransitNear = nearTransit,
-				localCongestion = localCong,
-				attractionBonus = attractionBonus,
-				pollutionHint = localPollution,
-			}
-		)
+		data.landValue = LandValueService.computeForCell(data.x, data.z, data.zoneType, happiness, getBuildingAt, {
+			hasTransitNear = nearTransit,
+			localCongestion = localCong,
+			attractionBonus = attractionBonus,
+			pollutionHint = localPollution,
+		})
 		-- Store for client pollution overlay (actual computed value)
 		data.pollutionScore = math.clamp(localPollution, -0.2, 1.5)
 		sum += data.landValue

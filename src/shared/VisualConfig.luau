@@ -151,23 +151,25 @@ VisualConfig.WEATHER = {
 		tourismMult = 0.55,
 		happinessDelta = -4,
 	},
-} :: { [string]: {
-	id: string,
-	displayName: string,
-	weight: number,
-	minTicks: number,
-	maxTicks: number,
-	brightness: number,
-	ambient: Color3,
-	outdoorAmbient: Color3,
-	fogEnd: number,
-	rainRate: number,
-	wind: number,
-	roadSpeedMult: number,
-	visibility: number,
-	tourismMult: number,
-	happinessDelta: number,
-} }
+} :: {
+	[string]: {
+		id: string,
+		displayName: string,
+		weight: number,
+		minTicks: number,
+		maxTicks: number,
+		brightness: number,
+		ambient: Color3,
+		outdoorAmbient: Color3,
+		fogEnd: number,
+		rainRate: number,
+		wind: number,
+		roadSpeedMult: number,
+		visibility: number,
+		tourismMult: number,
+		happinessDelta: number,
+	},
+}
 
 VisualConfig.WEATHER_TRANSITION_SECONDS = 8
 VisualConfig.MANUAL_WEATHER_OVERRIDE = nil :: string? -- set via remote for testing
@@ -175,14 +177,7 @@ VisualConfig.MANUAL_WEATHER_OVERRIDE = nil :: string? -- set via remote for test
 ----------------------------------------------------------------------
 -- District architectural themes
 ----------------------------------------------------------------------
-export type ArchThemeId =
-	"Suburban"
-	| "Traditional"
-	| "Modern"
-	| "Downtown"
-	| "Industrial"
-	| "HighStreet"
-	| "Historic"
+export type ArchThemeId = "Suburban" | "Traditional" | "Modern" | "Downtown" | "Industrial" | "HighStreet" | "Historic"
 
 VisualConfig.ARCH_THEMES = {
 	Suburban = {
@@ -262,17 +257,19 @@ VisualConfig.ARCH_THEMES = {
 		streetBenches = true,
 		description = "Warm tones, traditional roofs, tree-lined streets.",
 	},
-} :: { [string]: {
-	id: string,
-	displayName: string,
-	heightScale: number,
-	saturation: number,
-	windowDensity: number,
-	preferBrick: boolean,
-	streetTrees: boolean,
-	streetBenches: boolean,
-	description: string,
-} }
+} :: {
+	[string]: {
+		id: string,
+		displayName: string,
+		heightScale: number,
+		saturation: number,
+		windowDensity: number,
+		preferBrick: boolean,
+		streetTrees: boolean,
+		streetBenches: boolean,
+		description: string,
+	},
+}
 
 VisualConfig.DEFAULT_ARCH_THEME = "Traditional"
 
