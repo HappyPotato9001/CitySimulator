@@ -284,6 +284,18 @@ end)
 local remoteBuckets: { [number]: { [string]: { tokens: number, updatedAt: number } } } = {}
 local REMOTE_BUCKET_CAPACITY = 5
 local REMOTE_BUCKET_REFILL_PER_SECOND = 3
+local GLOBAL_BUCKET_CAPACITY = 60
+local GLOBAL_BUCKET_REFILL_PER_SECOND = 30
+
+local function consumeBucket(bucket: { tokens: number, updatedAt: number }, capacity: number, refill: number, now: number): boolean
+	bucket.tokens = math.min(capacity, bucket.tokens + (now - bucket.updatedAt) * refill)
+	bucket.updatedAt = now
+	if bucket.tokens < 1 then
+		return false
+	end
+	bucket.tokens -= 1
+	return true
+end
 
 local function rateOk(player: Player, remoteName: string): boolean
 	local userId = player.UserId
@@ -293,18 +305,22 @@ local function rateOk(player: Player, remoteName: string): boolean
 		playerBuckets = {}
 		remoteBuckets[userId] = playerBuckets
 	end
-	local bucket = playerBuckets[remoteName]
-	if not bucket then
-		bucket = { tokens = REMOTE_BUCKET_CAPACITY, updatedAt = now }
-		playerBuckets[remoteName] = bucket
+	local globalBucket = playerBuckets.__global
+	if not globalBucket then
+		globalBucket = { tokens = GLOBAL_BUCKET_CAPACITY, updatedAt = now }
+		playerBuckets.__global = globalBucket
 	end
-	bucket.tokens = math.min(REMOTE_BUCKET_CAPACITY, bucket.tokens + (now - bucket.updatedAt) * REMOTE_BUCKET_REFILL_PER_SECOND)
-	bucket.updatedAt = now
-	if bucket.tokens < 1 then
+	if not consumeBucket(globalBucket, GLOBAL_BUCKET_CAPACITY, GLOBAL_BUCKET_REFILL_PER_SECOND, now) then
 		return false
 	end
-	bucket.tokens -= 1
-	return true
+	local bucket = playerBuckets[remoteName]
+	local capacity = if remoteName == "AircraftInput" then 24 else REMOTE_BUCKET_CAPACITY
+	local refill = if remoteName == "AircraftInput" then 20 else REMOTE_BUCKET_REFILL_PER_SECOND
+	if not bucket then
+		bucket = { tokens = capacity, updatedAt = now }
+		playerBuckets[remoteName] = bucket
+	end
+	return consumeBucket(bucket, capacity, refill, now)
 end
 
 Players.PlayerRemoving:Connect(function(player)
@@ -855,16 +871,19 @@ bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
 	return PlayableVehicleService.exitVehicle(player)
 end)
 
-remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, payload: any)
-	if not rateOk(player, "AircraftInput") or not safeRemoteArgs(payload) then
+remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, throttle: any, pitch: any, yaw: any, roll: any, ascend: any)
+	if not rateOk(player, "AircraftInput") or not safeRemoteArgs(throttle, pitch, yaw, roll, ascend) then
 		return
 	end
 	if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
 		return
 	end
-	pcall(function()
-		PlayableVehicleService.aircraftInput(player, payload)
-	end)
+	if typeof(throttle) ~= "number" or typeof(pitch) ~= "number" or typeof(yaw) ~= "number"
+		or typeof(roll) ~= "number" or typeof(ascend) ~= "number"
+	then
+		return
+	end
+	PlayableVehicleService.setAircraftInput(player, throttle, pitch, yaw, roll, ascend)
 end)
 
 bindRF(remotes.EnterInterior, "EnterInterior", function(player, buildingId)

@@ -99,10 +99,16 @@ end
 
 local function startAircraftInput()
 	stopAircraftInput()
-	aircraftConn = RunService.RenderStepped:Connect(function()
+	local sendAccumulator = 0
+	aircraftConn = RunService.RenderStepped:Connect(function(dt)
 		if mode ~= "Fly" then
 			return
 		end
+		sendAccumulator += dt
+		if sendAccumulator < 0.05 then
+			return
+		end
+		sendAccumulator %= 0.05
 		local throttle = 0
 		local pitch = 0
 		local yaw = 0
