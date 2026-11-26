@@ -1,4 +1,4 @@
-# Roblox City Simulator (Phases 1–14)
+# Roblox City Simulator (Phases 1–17)
 
 ## Phase 14 — Living metropolis & event center
 
@@ -95,6 +95,10 @@ See **[PHASE10.md](PHASE10.md)** for full deliverables, Studio setup, test check
 # Roblox City Simulator (Phases 1–5)
 
 Cities: Skylines–inspired city builder for **Roblox Studio + Luau**.
+
+## Phase 17 — Stability, remote safety & release pass
+
+See **[PHASE17.md](PHASE17.md)** for the source audit, remote validation and rate limits, aircraft input repair, verified tutorial steps, growth explanations, host-leave session behavior, and the Studio release checklist.
 
 | Phase | Contents |
 |-------|----------|
