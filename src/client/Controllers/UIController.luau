@@ -54,6 +54,8 @@ local constructionDock: ConstructionDock.DockApi? = nil
 local demandBars: { [string]: Frame } = {}
 local demandValueLabels: { [string]: TextLabel } = {}
 local demandReasonLabels: { [string]: TextLabel } = {}
+local growthDetailsPanel: Frame? = nil
+local growthDetailsBody: TextLabel? = nil
 
 local inspectPanel: Frame
 local inspectBody: TextLabel
@@ -87,6 +89,8 @@ local milestonesOpen = false
 local analyticsOpen = false
 local eventCenterOpen = false
 local lastState: Types.CityStateSnapshot? = nil
+local tutorialBudgetViewed = false
+local tutorialSaveVerified = false
 -- Forward declare: updateCityState (above) and init keybinds call this after assignment
 local refreshEventCenterUI: (Types.CityStateSnapshot?) -> ()
 local analyticsPanel: Frame? = nil
@@ -516,6 +520,20 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 				reasonLbl.Text = reasonMap[key] or ""
 			end
 		end
+	end
+	if growthDetailsPanel and growthDetailsPanel.Visible and growthDetailsBody then
+		local function section(title: string, value: number, reason: string, list: { Types.DemandFactor }?): string
+			local factorsText = formatTopFactors(list, 3)
+			return string.format("%s demand  %d/100\n%s%s", title, value, reason,
+				if factorsText ~= "" then ("\nFactors: " .. factorsText) else "")
+		end
+		growthDetailsBody.Text = table.concat({
+			section("Residential", values.R, reasons.residential, if factors then factors.residential else nil),
+			"",
+			section("Commercial", values.C, reasons.commercial, if factors then factors.commercial else nil),
+			"",
+			section("Industrial", values.I, reasons.industrial, if factors then factors.industrial else nil),
+		}, "\n")
 	end
 end
 
@@ -1406,6 +1424,9 @@ local function closePanels()
 	if eventCenterPanel then
 		eventCenterPanel.Visible = false
 	end
+	if growthDetailsPanel then
+		growthDetailsPanel.Visible = false
+	end
 	infraOpen = false
 	trafficOpen = false
 	settingsOpen = false
@@ -1719,10 +1740,39 @@ local function refreshTutorialBanner(step: number, complete: boolean)
 	tutorialLabel.Text = string.format("Tutorial %d/%d — %s: %s", idx, #steps, s.title, s.description)
 end
 
+local function tutorialStepSatisfied(step: number): boolean
+	local state = lastState
+	if step == 0 then
+		return CameraController.hasUserInteracted()
+	elseif step == 1 then
+		return state ~= nil and (state.roadCount or 0) > 0
+	elseif step == 2 then
+		return state ~= nil and (state.zoneCount or 0) > 0
+	elseif step == 3 then
+		return state ~= nil and state.aggregates.buildingCount > 0
+	elseif step == 4 then
+		return tutorialBudgetViewed
+	elseif step == 5 then
+		local power = if state then state.utilities and state.utilities.power else nil
+		return power ~= nil and power.facilityCount > 0 and power.conduitCount > 0 and power.connectedBuildings > 0
+	elseif step == 6 then
+		local sewage = if state then state.utilities and state.utilities.sewage else nil
+		return sewage ~= nil and sewage.facilityCount > 0 and sewage.conduitCount > 0
+	elseif step == 7 then
+		return state ~= nil and state.busRoutes ~= nil and #state.busRoutes > 0
+	elseif step == 8 then
+		return tutorialSaveVerified
+	end
+	return false
+end
+
 local function toggleBudget()
 	local open = not budgetOpen
 	closePanels()
 	budgetOpen = open
+	if open then
+		tutorialBudgetViewed = true
+	end
 	budgetPanel.Visible = open
 	if open and lastState then
 		refreshBudgetText(lastState)
@@ -1996,6 +2046,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local demandTitle = label(demandPanel, "Title", "DEMAND", UDim2.new(1, 0, 0, 16))
 	demandTitle.TextColor3 = Theme.Colors.textMuted
 	demandTitle.TextSize = Theme.TextSize.xs
+	local whyButton = Components.button(demandPanel, "WhyGrowthButton", "WHY?", UDim2.fromOffset(58, 26))
+	whyButton.Position = UDim2.new(1, -64, 0, 2)
+	whyButton.TextSize = Theme.TextSize.xs
 
 	local function makeDemandRow(key: string, title: string, y: number, color: Color3)
 		label(demandPanel, key .. "T", title, UDim2.fromOffset(18, 16), UDim2.new(0, 0, 0, y)).TextSize = Theme.TextSize.sm
@@ -2028,6 +2081,29 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	makeDemandRow("R", "R", 22, Theme.Colors.zoneRes)
 	makeDemandRow("C", "C", 52, Theme.Colors.zoneCom)
 	makeDemandRow("I", "I", 82, Theme.Colors.zoneInd)
+
+	growthDetailsPanel = panel(gui, "WhyGrowthPanel", UDim2.fromOffset(340, 270),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 138), true)
+	growthDetailsPanel.Visible = false
+	local growthTitle = Components.label(growthDetailsPanel, "Title", "WHY IS GROWTH SLOW?", UDim2.new(1, -16, 0, 24), UDim2.fromOffset(10, 8))
+	growthTitle.Font = Theme.Font.bold
+	growthTitle.TextSize = Theme.TextSize.md
+	growthTitle.TextColor3 = Theme.Colors.accentMuted
+	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -44), UDim2.fromOffset(10, 34))
+	growthDetailsBody.TextWrapped = true
+	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
+	growthDetailsBody.TextSize = Theme.TextSize.sm
+	growthDetailsBody.TextColor3 = Theme.Colors.text
+	whyButton.Activated:Connect(function()
+		local opening = growthDetailsPanel ~= nil and not growthDetailsPanel.Visible
+		closePanels()
+		if growthDetailsPanel then
+			growthDetailsPanel.Visible = opening
+		end
+		if opening and lastState then
+			refreshDemandUI(lastState)
+		end
+	end)
 
 	------------------------------------------------------------------
 	-- Cost hint under top bar center
@@ -2845,7 +2921,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	tutorialLabel.TextSize = Theme.TextSize.sm
 	local skipTut = button(tutorialBanner, "Skip", "Skip", UDim2.fromOffset(56, 28))
 	skipTut.Position = UDim2.new(1, -120, 0.5, -14)
-	skipTut.MouseButton1Click:Connect(function()
+	skipTut.Activated:Connect(function()
 		task.spawn(function()
 			remotes.SetTutorialProgress:InvokeServer(0, true, true)
 			refreshTutorialBanner(0, true)
@@ -2853,22 +2929,16 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	local nextTut = button(tutorialBanner, "Next", "Next", UDim2.fromOffset(56, 28))
 	nextTut.Position = UDim2.new(1, -60, 0.5, -14)
-	nextTut.MouseButton1Click:Connect(function()
+	nextTut.Activated:Connect(function()
 		task.spawn(function()
-			local status = remotes.RequestSaveStatus:InvokeServer()
-			local step = 0
-			if status and status.ready then
-				-- advance locally then sync
+			local step = tutorialLabel:GetAttribute("Step") or 0
+			if not tutorialStepSatisfied(step) then
+				local current = ProgressionConfig.TUTORIAL_STEPS[math.clamp(step + 1, 1, #ProgressionConfig.TUTORIAL_STEPS)]
+				Notify.push("Complete this step first: " .. current.description, "info")
+				return
 			end
-			local cur = 0
-			for i, _ in ProgressionConfig.TUTORIAL_STEPS do
-				cur = i
-			end
-			-- Read from save status message path — use settings.tutorialStep via milestones request workaround
-			local prog = remotes.RequestSaveStatus:InvokeServer()
-			local _ = prog
-			remotes.SetTutorialProgress:InvokeServer(math.min(8, (tutorialLabel:GetAttribute("Step") or 0) + 1), false, false)
-			local newStep = (tutorialLabel:GetAttribute("Step") or 0) + 1
+			local newStep = math.min(#ProgressionConfig.TUTORIAL_STEPS, step + 1)
+			remotes.SetTutorialProgress:InvokeServer(newStep, false, false)
 			tutorialLabel:SetAttribute("Step", newStep)
 			if newStep >= #ProgressionConfig.TUTORIAL_STEPS then
 				remotes.SetTutorialProgress:InvokeServer(newStep, true, false)
@@ -3119,6 +3189,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	remotes.SaveStatusUpdated.OnClientEvent:Connect(function(status)
 		applySaveStatus(status)
+		if status.lastSaveAt and not status.dirty and status.lastSaveOk ~= false then
+			tutorialSaveVerified = true
+		end
 		if status.ready and not status.loading and status.isOwner then
 			local step = status.tutorialStep or 0
 			tutorialLabel:SetAttribute("Step", step)

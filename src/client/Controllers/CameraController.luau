@@ -36,6 +36,7 @@ local halfMap = GridUtil.mapHalfStuds()
 local bound = halfMap + Config.CAMERA_BOUNDS_PADDING
 local speedMult = 1
 local reducedMotion = false
+local userInteracted = false
 
 local function isTyping(): boolean
 	return UserInputService:GetFocusedTextBox() ~= nil
@@ -79,6 +80,13 @@ function CameraController.init()
 			lastMousePos = UserInputService:GetMouseLocation()
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = true
+			if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.A
+				or input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.D
+				or input.KeyCode == Enum.KeyCode.Up or input.KeyCode == Enum.KeyCode.Down
+				or input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.Right
+			then
+				userInteracted = true
+			end
 		end
 	end)
 
@@ -98,6 +106,7 @@ function CameraController.init()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseWheel and not processed then
+			userInteracted = true
 			local delta = -input.Position.Z * Config.CAMERA_ZOOM_SPEED
 			targetDistance = math.clamp(
 				targetDistance + delta,
@@ -109,6 +118,9 @@ function CameraController.init()
 			if lastMousePos then
 				local dx = pos.X - lastMousePos.X
 				local dy = pos.Y - lastMousePos.Y
+				if math.abs(dx) + math.abs(dy) > 2 then
+					userInteracted = true
+				end
 				targetYaw -= dx * Config.CAMERA_ROTATE_SPEED
 				targetPitch = math.clamp(
 					targetPitch + dy * Config.CAMERA_ROTATE_SPEED,
@@ -125,6 +137,7 @@ function CameraController.init()
 			return
 		end
 		if state == Enum.UserInputState.Change then
+			userInteracted = true
 			targetDistance = math.clamp(
 				targetDistance / math.max(scale, 0.01),
 				Config.CAMERA_MIN_DISTANCE,
@@ -216,6 +229,10 @@ end
 
 function CameraController.getFocus(): Vector3
 	return focus
+end
+
+function CameraController.hasUserInteracted(): boolean
+	return userInteracted
 end
 
 function CameraController.focusOn(worldPos: Vector3)
