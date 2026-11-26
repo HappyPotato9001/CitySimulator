@@ -6,3 +6,7 @@
 /*.rbxl.lock
 
 sourcemap.json
+
+# Repo-local tools: keep verified binaries and release archives untracked.
+/tools/bin/
+/tools/downloads/

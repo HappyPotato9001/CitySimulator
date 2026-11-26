@@ -14,7 +14,14 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | DS-1 | Test-experience save/rejoin round trip | Not run | |
 | DS-2 | DataStore outage/failure safety | Not run | |
 | SLOT-1 | Three-slot create/load/isolation | Not run (slot feature not implemented) | |
+| SLOT-2 | Occupied slot offers Load/Delete; New City rejects occupied slot | Not run | |
+| SLOT-3 | Typed-name soft delete, backup retained 30+ days, restore runbook | Not run | |
+| SLOT-4 | Per-player/per-slot concurrent lock contention; no early lock steal | Not run | |
+| SLOT-5 | Failed load offers Retry/Back and performs no write | Not run | |
 | MIG-1 | Legacy save copied to slot 1, idempotently | Not run (slot migration not implemented) | |
+| MIG-2 | v1/v2/v3/v4/corrupt legacy copies preserve legacy key | Not run | |
+| MIG-3 | Migration double-run and injected mid-failure retry | Not run | |
+| SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
 | PERF-1 | Small-city MicroProfiler capture | Not run | |
@@ -139,4 +146,5 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 3. Check server Output and compare the world, balances, save status, and lock state before/after rejected requests.
 
 **Expected:** Invalid or unauthorized requests are rate-limited/rejected, make no state changes, and produce no unhandled server errors.
+
 
