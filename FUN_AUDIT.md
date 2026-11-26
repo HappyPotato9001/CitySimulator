@@ -59,7 +59,7 @@ The first satisfying city-growth moment is not guaranteed to land within 60–90
 1. Add a short first-session path with exact tool/plot highlights and state verification. Keep service/transit lessons optional.
 2. Add touch-first placement/camera controls and mobile-safe HUD sizing. Test desktop and mobile before balancing further.
 3. Guarantee a readable early growth path and milestone payoff, tuning starter cash/plot only with measured economy behavior.
-4. Add a data-driven next-action advisor and consistent plain-language placement failures with focus markers.
+4. Extend the existing WHY panel with a data-driven next-action suggestion/tool jump, then add consistent plain-language placement failures with focus markers. The first advisor implementation is best-effort and does not replace server placement validation.
 5. Add lightweight building/milestone/money feedback, then scenarios/report cards/photo mode once save slots, city ownership, and performance budgets are stable.
 
 ## Confidence limits

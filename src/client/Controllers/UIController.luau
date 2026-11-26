@@ -56,6 +56,9 @@ local demandValueLabels: { [string]: TextLabel } = {}
 local demandReasonLabels: { [string]: TextLabel } = {}
 local growthDetailsPanel: Frame? = nil
 local growthDetailsBody: TextLabel? = nil
+local growthAdvisorButton: TextButton? = nil
+local advisorTool: Types.ToolId? = nil
+local growthAdvisorLabel: TextLabel? = nil
 
 local inspectPanel: Frame
 local inspectBody: TextLabel
@@ -537,6 +540,41 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 			"",
 			section("Industrial", values.I, reasons.industrial, if factors then factors.industrial else nil),
 		}, "\n")
+		local aggregates = state.aggregates
+		local utilities = state.utilities
+		local tool: Types.ToolId = "ZoneResidential"
+		local suggestion = "Zone a few residential lots beside a road to invite your first residents."
+		if (state.roadCount or 0) <= 0 then
+			tool = "Road"
+			suggestion = "Start with one road. Homes need road access before the city can grow."
+		elseif aggregates.buildingCount > 0 and utilities then
+			if utilities.power.unsupplied > 0 then
+				tool = "PowerLine"
+				suggestion = "Some buildings need electricity. Connect a plant to your neighborhood with power lines."
+			elseif utilities.water.unsupplied > 0 then
+				tool = "WaterPipe"
+				suggestion = "Some buildings need water. Connect a water source to the neighborhood."
+			elseif utilities.sewage.extra and utilities.sewage.extra > 0 then
+				tool = "SewagePipe"
+				suggestion = "Your city has untreated sewage. Extend pipes to a treatment facility."
+			elseif values.R >= values.C and values.R >= values.I then
+				tool = "ZoneResidential"
+				suggestion = "Residential demand is strongest. Add home lots beside a road."
+			elseif values.C >= values.I then
+				tool = "ZoneCommercial"
+				suggestion = "Commercial demand is strongest. Add shop lots near homes and roads."
+			else
+				tool = "ZoneIndustrial"
+				suggestion = "Industrial demand is strongest. Add work lots beside road access."
+			end
+		end
+		if growthAdvisorLabel then
+			growthAdvisorLabel.Text = "NEXT: " .. suggestion
+		end
+		advisorTool = tool
+		if growthAdvisorButton then
+			growthAdvisorButton.Text = "Show " .. (if tool == "Road" then "Roads" elseif tool == "ZoneResidential" then "Homes" elseif tool == "ZoneCommercial" then "Shops" elseif tool == "ZoneIndustrial" then "Industry" elseif tool == "PowerLine" then "Power" elseif tool == "WaterPipe" then "Water" else "Sewage")
+		end
 	end
 end
 
@@ -2093,11 +2131,18 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	growthTitle.Font = Theme.Font.bold
 	growthTitle.TextSize = Theme.TextSize.md
 	growthTitle.TextColor3 = Theme.Colors.accentMuted
-	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -44), UDim2.fromOffset(10, 34))
+	growthAdvisorLabel = Components.label(growthDetailsPanel, "NextAction", "NEXT: Waiting for city data…", UDim2.new(1, -20, 0, 42), UDim2.fromOffset(10, 34))
+	growthAdvisorLabel.TextWrapped = true
+	growthAdvisorLabel.TextYAlignment = Enum.TextYAlignment.Top
+	growthAdvisorLabel.TextSize = Theme.TextSize.sm
+	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
+	growthDetailsBody = Components.label(growthDetailsPanel, "Details", "Waiting for city data…", UDim2.new(1, -20, 1, -92), UDim2.fromOffset(10, 80))
 	growthDetailsBody.TextWrapped = true
 	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
 	growthDetailsBody.TextSize = Theme.TextSize.sm
 	growthDetailsBody.TextColor3 = Theme.Colors.text
+	growthAdvisorButton = Components.button(growthDetailsPanel, "AdvisorAction", "Show Homes", UDim2.fromOffset(112, 28))
+	growthAdvisorButton.Position = UDim2.new(1, -124, 1, -36)
 	whyButton.Activated:Connect(function()
 		local opening = growthDetailsPanel ~= nil and not growthDetailsPanel.Visible
 		closePanels()
@@ -2175,6 +2220,22 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			end)
 		end,
 	})
+	if growthAdvisorButton then
+		growthAdvisorButton.Activated:Connect(function()
+			local tool = advisorTool
+			if not tool then
+				return
+			end
+			PlacementController.setTool(tool)
+			if constructionDock then
+				constructionDock.openCategoryForTool(tool)
+			end
+			if growthDetailsPanel then
+				growthDetailsPanel.Visible = false
+			end
+			Notify.push("Tool selected. Place it on the map to follow this suggestion.", "info")
+		end)
+	end
 
 	-- Info-views strip (above construction dock)
 	viewsToolbar = panel(gui, "ViewsToolbar", UDim2.new(0, 920, 0, 48), UDim2.new())

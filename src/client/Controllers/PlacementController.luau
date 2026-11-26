@@ -656,7 +656,7 @@ local function finishDrag()
 		if not okInvoke then
 			Feedback.fail()
 			if onNotify then
-				onNotify("Action failed (network).", "error")
+				onNotify("The city did not confirm that action. Check your connection and try again.", "error")
 			end
 			return
 		end

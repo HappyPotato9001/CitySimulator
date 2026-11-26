@@ -36,6 +36,7 @@ Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes 
 - Added a settings row for the owner’s guest-build permission.
 - Added JSON-encoded DataStore size measurement, a warning at 87.5%, and a pre-write refusal at/above the 4 MiB key cap. Failed writes leave the previous good value intact and dirty state visible.
 - Shortened the required onboarding path to camera → road → residential zone → first building. Existing lesson indices stay stable; budget, utilities, sewage, transit, and save become optional tips. Lesson text now refers to the bottom dock and touch gestures.
+- Extended the existing WHY panel with one live-state-based next suggestion and a button that selects/opens the suggested construction tool; it does not place or fund actions. Placement network failures now tell the player the server did not confirm the action and suggest retrying.
 - Fixed the host departure lock-loss/runtime issues in the preceding committed fix batch.
 - Updated README and publishing notes to state the current release blockers.
 
@@ -46,6 +47,7 @@ Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes 
 - `src/shared/Remotes.luau`, `src/shared/Types.luau` — permission remote and status field.
 - `src/shared/SaveConfig.luau` — DataStore size and warning thresholds.
 - `src/client/Controllers/UIController.luau` — owner permission control, save-status tooltip, and shorter state-verified onboarding.
+- `src/client/Controllers/PlacementController.luau` — actionable network failure message.
 - `src/shared/ProgressionConfig.luau` — tutorial lesson text; indices remain stable for existing saves.
 - `README.md`, `PUBLISHING.md`, `ASSETS_NEEDED.md`, `PHASE17.md` — release notes and operator guidance.
 
