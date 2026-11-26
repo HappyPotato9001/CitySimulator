@@ -279,20 +279,37 @@ task.defer(function()
 end)
 
 ----------------------------------------------------------------------
--- Rate limiting (per player)
-----------------------------------------------------------------------
-local lastActionAt: { [number]: number } = {}
-local ACTION_COOLDOWN = 0.05
+-- Per-player, per-remote token buckets. This covers every inbound endpoint,
+-- including read requests, while allowing short UI bursts.
+local remoteBuckets: { [number]: { [string]: { tokens: number, updatedAt: number } } } = {}
+local REMOTE_BUCKET_CAPACITY = 5
+local REMOTE_BUCKET_REFILL_PER_SECOND = 3
 
-local function rateOk(player: Player): boolean
+local function rateOk(player: Player, remoteName: string): boolean
+	local userId = player.UserId
 	local now = os.clock()
-	local last = lastActionAt[player.UserId] or 0
-	if now - last < ACTION_COOLDOWN then
+	local playerBuckets = remoteBuckets[userId]
+	if not playerBuckets then
+		playerBuckets = {}
+		remoteBuckets[userId] = playerBuckets
+	end
+	local bucket = playerBuckets[remoteName]
+	if not bucket then
+		bucket = { tokens = REMOTE_BUCKET_CAPACITY, updatedAt = now }
+		playerBuckets[remoteName] = bucket
+	end
+	bucket.tokens = math.min(REMOTE_BUCKET_CAPACITY, bucket.tokens + (now - bucket.updatedAt) * REMOTE_BUCKET_REFILL_PER_SECOND)
+	bucket.updatedAt = now
+	if bucket.tokens < 1 then
 		return false
 	end
-	lastActionAt[player.UserId] = now
+	bucket.tokens -= 1
 	return true
 end
+
+Players.PlayerRemoving:Connect(function(player)
+	remoteBuckets[player.UserId] = nil
+end)
 
 local function worldGate(): Types.ActionResult?
 	if SimulationService and SimulationService.isWorldReady and not SimulationService.isWorldReady() then
@@ -307,8 +324,62 @@ local function afterMutate()
 	end
 end
 
+-- Bound attacker-controlled argument trees before any endpoint reaches a service.
+local function safeRemoteValue(value: any, depth: number, budget: { count: number }): boolean
+	budget.count += 1
+	if budget.count > 10000 or depth > 8 then
+		return false
+	end
+	local valueType = typeof(value)
+	if valueType == "number" then
+		return value == value and math.abs(value) < math.huge and math.abs(value) <= 1_000_000_000
+	elseif valueType == "string" then
+		return #value <= 256
+	elseif valueType == "table" then
+		local count = 0
+		for key, item in value do
+			count += 1
+			if count > 4096 then
+				return false
+			end
+			local keyType = typeof(key)
+			if keyType ~= "string" and keyType ~= "number" then
+				return false
+			end
+			if keyType == "number" and (key ~= key or math.abs(key) == math.huge or math.abs(key) > 1_000_000_000) then
+				return false
+			end
+			if keyType == "string" and #key > 128 then
+				return false
+			end
+			if not safeRemoteValue(item, depth + 1, budget) then
+				return false
+			end
+		end
+		return true
+	end
+	return valueType == "boolean" or value == nil
+end
+
+local function safeRemoteArgs(...: any): boolean
+	local args = table.pack(...)
+	local budget = { count = 0 }
+	for i = 1, args.n do
+		if not safeRemoteValue(args[i], 0, budget) then
+			return false
+		end
+	end
+	return true
+end
+
 local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
 	remote.OnServerInvoke = function(player: Player, ...)
+		if not rateOk(player, name) then
+			return { ok = false, message = "Too many requests; please slow down" }
+		end
+		if not safeRemoteArgs(...) then
+			return { ok = false, message = "Invalid request data" }
+		end
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
 			warn("[Server]", name, "error:", result)
@@ -326,9 +397,6 @@ bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, en
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if typeof(startX) ~= "number" or typeof(startZ) ~= "number" or typeof(endX) ~= "number" or typeof(endZ) ~= "number" then
 		return { ok = false, message = "Invalid road arguments" }
 	end
@@ -345,9 +413,6 @@ bindRF(remotes.UpgradeRoad, "UpgradeRoad", function(player, x, z, toType)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	if typeof(x) ~= "number" or typeof(z) ~= "number" or typeof(toType) ~= "string" then
 		return { ok = false, message = "Invalid upgrade arguments" }
@@ -374,9 +439,6 @@ bindRF(remotes.PlaceTrafficControl, "PlaceTrafficControl", function(player, kind
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid traffic control arguments" }
 	end
@@ -391,9 +453,6 @@ bindRF(remotes.ModifyTerrain, "ModifyTerrain", function(player, mode, x, z, radi
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	if typeof(mode) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid terrain arguments" }
@@ -415,9 +474,6 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if typeof(minX) ~= "number" or typeof(minZ) ~= "number" or typeof(maxX) ~= "number" or typeof(maxZ) ~= "number" or typeof(zoneType) ~= "string" then
 		return { ok = false, message = "Invalid zone arguments" }
 	end
@@ -432,9 +488,6 @@ bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	if typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid bulldoze arguments" }
@@ -451,9 +504,6 @@ bindRF(remotes.PlaceUtilityLine, "PlaceUtilityLine", function(player, kind, star
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if typeof(kind) ~= "string" then
 		return { ok = false, message = "Invalid utility kind" }
 	end
@@ -469,9 +519,6 @@ bindRF(remotes.PlaceUtilityFacility, "PlaceUtilityFacility", function(player, ki
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	local result = UtilityService.placeFacility(player, kind, x, z)
 	if result and result.ok then
 		afterMutate()
@@ -483,9 +530,6 @@ bindRF(remotes.PlaceBusStop, "PlaceBusStop", function(player, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	local result = TransitService.placeBusStop(player, x, z)
 	if result and result.ok then
@@ -548,7 +592,10 @@ bindRF(remotes.RequestState, "RequestState", function(_player)
 end)
 
 remotes.SetSimSpeed.OnServerEvent:Connect(function(player: Player, speed: any)
-	if typeof(speed) ~= "number" then
+	if not rateOk(player, "SetSimSpeed") or not safeRemoteArgs(speed) then
+		return
+	end
+	if typeof(speed) ~= "number" or speed ~= speed or math.abs(speed) == math.huge then
 		return
 	end
 	if not SaveDataService.isOwner(player) then
@@ -557,12 +604,18 @@ remotes.SetSimSpeed.OnServerEvent:Connect(function(player: Player, speed: any)
 	SimulationService.setSpeed(speed)
 end)
 
-remotes.SetUtilityOverlay.OnServerEvent:Connect(function(_player: Player, _kind: any)
+remotes.SetUtilityOverlay.OnServerEvent:Connect(function(player: Player, _kind: any)
+	if not rateOk(player, "SetUtilityOverlay") or not safeRemoteArgs(_kind) then
+		return
+	end
 	-- client-side overlay only; acknowledged for compatibility
 end)
 
-remotes.SetTool.OnServerEvent:Connect(function(_player: Player, _tool: any)
-	-- client authority for tool selection
+remotes.SetTool.OnServerEvent:Connect(function(player: Player, _tool: any)
+	if not rateOk(player, "SetTool") or not safeRemoteArgs(_tool) then
+		return
+	end
+	-- Client-only selection state; no server mutation.
 end)
 
 ----------------------------------------------------------------------
@@ -636,9 +689,6 @@ bindRF(remotes.PlaceCivic, "PlaceCivic", function(player, kind, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	local result = PublicServiceService.placeCivic(player, kind, x, z)
 	if result and result.ok then
@@ -715,9 +765,6 @@ bindRF(remotes.PlaceAttraction, "PlaceAttraction", function(player, kind, x, z)
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	local result = TourismService.place(player, kind, x, z)
 	if result and result.ok then
 		afterMutate()
@@ -729,9 +776,6 @@ bindRF(remotes.PlaceRegionalGate, "PlaceRegionalGate", function(player, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	local result = TradeService.placeConnection(player, x, z)
 	if result and result.ok then
@@ -792,6 +836,9 @@ bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
 end)
 
 remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, payload: any)
+	if not rateOk(player, "AircraftInput") or not safeRemoteArgs(payload) then
+		return
+	end
 	pcall(function()
 		PlayableVehicleService.aircraftInput(player, payload)
 	end)
@@ -825,9 +872,6 @@ bindRF(remotes.PurchaseVehicle, "PurchaseVehicle", function(player)
 end)
 
 bindRF(remotes.RecoverVehicle, "RecoverVehicle", function(player, vehicleId)
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if SimulationService and not SimulationService.isWorldReady() then
 		return { ok = false, message = "City still loading" }
 	end
@@ -851,9 +895,6 @@ bindRF(remotes.UndoConstruction, "UndoConstruction", function(player)
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the city host can undo" }
 	end
@@ -868,9 +909,6 @@ bindRF(remotes.RedoConstruction, "RedoConstruction", function(player)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the city host can redo" }
@@ -891,9 +929,6 @@ bindRF(remotes.PlaceMegaProject, "PlaceMegaProject", function(player, kind, x, z
 	if gate then
 		return gate
 	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
-	end
 	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid mega-project arguments" }
 	end
@@ -908,9 +943,6 @@ bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
-	end
-	if not rateOk(player) then
-		return { ok = false, message = "Too fast" }
 	end
 	if typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid tree arguments" }
