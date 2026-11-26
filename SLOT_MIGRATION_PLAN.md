@@ -20,11 +20,11 @@ The pure key/index/lease core and a DataStore wrapper are implemented. This laye
 
 ## Legacy copy protocol
 
-1. Acquire the legacy lock `u_<UserId>` and the slot-1 lock. If the legacy lock is held by an older server, wait/fail with a retry message; do not bypass the lease.
+1. If the index says slot 1 migration is complete, skip. Otherwise acquire the legacy lock `u_<UserId>` and the slot-1 lock. If either lock is held, return a retry message; do not bypass the lease.
 2. Read the legacy value. Validate/migrate a copy in memory; do not mutate or write the legacy key. If unreadable, stop and preserve it.
 3. Read slot 1. If it contains a valid city, never overwrite it. If it is empty, write the validated copy using a conditional write that refuses an existing value.
-4. Include an additive migration source marker in the slot blob (for example source key/version plus a stable copy identifier) so a retry can distinguish the same completed copy from a user's existing slot. This exact marker shape needs review before implementation.
-5. Read slot 1 back, validate owner/schema/marker, and confirm the write succeeded. Only then update the index to mark migration complete and include the filtered summary.
+4. Include the approved additive marker `{migration = {sourceKey, sourceSchemaVersion, copyId}}`. `copyId` is deterministic from source key, original schema version, canonical normalized size, and Adler-32 checksum.
+5. Read slot 1 back, validate owner/schema/marker, remove the marker from a copy, and compare canonical serialized fields to the normalized legacy copy. Only then update the index to mark migration complete and include the filtered summary.
 6. If the city write succeeds but the index write fails, retain both city data and legacy data, leave the index unmarked, and retry later. On retry, recognize and verify the same slot-1 copy; do not duplicate or replace it.
 7. If slot 1 already has a valid user-created save while legacy data also exists, do not overwrite either. Present an explicit conflict state for user resolution.
 8. Release acquired locks in all success/failure paths. Keep the legacy key as backup with no cleanup path until the owner separately approves cleanup.
@@ -37,7 +37,7 @@ The pure key/index/lease core and a DataStore wrapper are implemented. This laye
 - Failed load presents Retry and Back and cannot save to that slot.
 - The title screen shows only index summaries and does not load full city blobs.
 
-Legacy copy identity marker shape remains an explicit design gate: review it before step 2 writes to slot 1.
+The user approved the marker shape. The pure retry-safe protocol and server DataStore adapter are implemented; they are not yet invoked from the startup path. The legacy source key is read-only in this protocol.
 
 ## Required checks before release
 

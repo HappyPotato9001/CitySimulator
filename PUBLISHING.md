@@ -38,11 +38,11 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
   1. Finish wiring the three-slot index/lease foundation into session selection, then implement the approved menu behavior: New City only on empty slots; occupied slots offer Load/Delete with typed-name soft deletion and 30-day backup retention. See [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md).
-  2. Implement verified, idempotent legacy-to-slot-1 copy while preserving the legacy key. Add v1/v2/v3/v4/corrupt-save tests.
+  2. The retry-safe legacy-copy protocol and v1/v2/v3/v4/corrupt/double-run/failure pure tests are implemented, but the DataStore path is not wired into startup and has not run in Studio. Next: integrate it into the title-screen flow and verify on disposable test accounts.
   3. Implement the Studio-only synthetic size estimator/generator and record real small/medium/large bytes. If large saves approach the cap, propose compaction savings and migration impact before coding it; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
   4. Complete the separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests. The result ledger is [TEST_PLAN.md](TEST_PLAN.md); every item is currently **Not run**.
   5. Verify mobile/tablet/real-phone safe areas and touch, then collect MicroProfiler/instance/memory results before choosing player caps or supported devices.
-  6. StyLua check/format passes and Selene reports no errors (145 warnings remain). Luau analyzer output is inconclusive without Roblox API definitions and Rojo mapping. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
+  6. StyLua check/format passes and Selene reports no errors (146 warnings remain). Luau analyzer output is inconclusive without Roblox API definitions and Rojo mapping. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
   7. Select and clear an original public title and listing art; see [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
 - The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented. Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
 

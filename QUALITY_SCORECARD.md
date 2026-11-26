@@ -13,7 +13,7 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
 | Release readiness | 1/5 | Slot index/key/lease foundation is implemented, but it is not wired into the boot/save path; migration, menu, and Studio/DataStore/device/performance evidence block public rollout. |
 
-Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot core has 17 passing Lune checks; Roblox DataStore integration, migration, menu, and size measurement remain unverified or unimplemented.
+Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Slot/index/lease and migration cores have 31 passing Lune checks; Roblox DataStore integration, boot integration, menu, and size measurement remain unverified or unimplemented.
 
 ## Known issues
 
@@ -27,7 +27,7 @@ Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently sta
 
 ### Should fix
 
-- Make pure grid/save validation tests runnable with Lune and extend the harness for slot/index/migration cases; Studio-specific checks remain not run.
+- Make pure grid/save validation tests runnable with Lune; the slot/index/migration core tests now run, while the Studio harness still includes Roblox-only grid/save validation and needs an adapter split.
 - Measure and improve the fixed-size management panels and 28-pixel controls against phone/tablet safe areas and the 44×44 target.
 - Add a boot-health summary for optional service failures so unavailable features are clear instead of relying on scattered logs.
 - Review verbose economy transaction prints and add a centralized logger if output volume becomes difficult to diagnose.
