@@ -1,87 +1,125 @@
-# Phase 17 — Stability, Remote Safety & Release Readiness
+# Phase 17 — Stability, Safety, and Release Assessment
 
-## Source audit (before changes)
+## Release decision
 
-The audit read `README.md`, `PHASE10.md`–`PHASE16.md`, and the Rojo source tree. Runtime behavior was not claimed from Studio.
+**No-go for public release.** The current Rojo project builds, and this phase adds stricter guest permissions plus a DataStore payload-size guard. The requested per-player slot menu, private/visiting-city flow, performance LOD, and Roblox Studio evidence are still missing. Use the checklist below in a separate published test experience before opening the experience publicly.
 
-| Severity | Finding | Resolution / remaining status |
+## Phase A audit summary
+
+The source review covered `README.md`, `PUBLISHING.md`, `PHASE10.md`–`PHASE16.md`, server/client source, remotes, save validation, and the generated UI review files. Roblox Studio runtime, cloud DataStores, multiplayer, device emulation, and profiling were **not run**.
+
+| Severity | Finding | Current status |
 |---|---|---|
-| **High** | `AircraftInput` did not match its client payload: the client sent five numeric arguments, while the server accepted one payload and called a nonexistent `PlayableVehicleService.aircraftInput` method inside a swallowed `pcall`. Flight controls therefore silently failed. | Fixed: server validates five finite numbers and calls existing `setAircraftInput`; client now sends at 20 Hz. |
-| **High** | Remote hardening was uneven. Some endpoints had only a shared 50 ms check and other handlers had no check; nested/oversized values could reach services. `SetPlayerSettings` copied the client table directly into persistent state. | Fixed: all RemoteFunctions use per-player global and per-endpoint token buckets plus bounded recursive argument checks. Inbound RemoteEvents are rate-limited and validate their arguments; aircraft input allows 20 Hz. Settings are copied from a validated field whitelist and clamped. Tutorial progress is bounded to the actual step list. Player buckets are cleared on leave. |
-| **High** | On host departure the old save was flushed, then the next guest's separate city was loaded into the same server, replacing the shared world. | Fixed per selected session policy: save the host city, freeze the shared world read-only, and do not load any guest save into the old server. A later join receives an ended-session status. |
-| **Medium** | Furniture rebuilding clears and recreates detail Parts across the road network. Building and road visuals scale with placed cells, and buildings do not have full distance-based detail culling. Large cities can create Part-count and rebuild-time spikes. | Still a performance risk. Vehicle and pedestrian simulation use centralized Heartbeat loops; AI traffic has an 80-vehicle cap and pedestrian visuals use a pooled quality cap. Test with a large city and profile in Studio. |
-| **Medium** | Several controllers use RenderStepped/Heartbeat connections. They are centralized rather than one script per agent; the client bootstrap initializes once, and vehicle, interior, gameplay-mode, and pedestrian systems contain leave/cleanup paths. | No additional leak was confirmed by static review. Confirm connection and Part counts during a long Studio session and repeated respawns. |
-| **Low** | README title said Phases 1–14 despite Phase 15 and 16 documents. `LegacyToolHosts` remains as a hidden 1×1 compatibility folder alongside the primary dock. | README now says Phases 1–17. Legacy host is documented as compatibility code; removing it needs a Studio regression pass. |
-| **Coverage** | 64 remotes are declared (53 RemoteFunctions, 11 RemoteEvents). Each is created by `Remotes.initServer` and exposed by `Remotes.getClient`; every RemoteFunction has a server binding, inbound events have handlers, and outbound events have server emitters. | Source cross-check passed; client references no undeclared remotes. Seven RemoteEvents are outbound notifications/state updates, so they correctly have no `OnServerEvent` handler. |
+| Critical | Save lock refresh previously ignored the returned lock token; a stale server could write after losing the lease. | Patched in commit `8898e90`: refresh must return the matching token; uncertain ownership aborts saves and freezes the city. Studio lock contention remains unverified. |
+| Critical | Host leave evaluated `PlayableVehicleService.releasePlayer` without requiring the service. | Patched in `8898e90`; verified by source/build only. The in-progress host-leave path now ends the session instead of promoting a guest. |
+| High | Guests could mutate the host’s shared city without the host opting in. | Patched in `7d52689`: guest mutations are denied by default; host can enable construction. Host-only economy, tutorial, save, settings, and undo/redo actions remain gated. Studio multiplayer verification remains outstanding. |
+| High | City saves could exceed Roblox’s per-key limit although entity count limits remained below their maxima. | Patched in `7d52689`: JSON-encoded size is checked; warning begins at 87.5% of 4,194,304 bytes; oversized or unserializable writes are refused, preserving the last successful key value. No compaction or chunking exists. |
+| High | One shared city per server; no independent player slots or selection menu. | Open release blocker. Current first player owns the active server city. Do not imply three slots or private co-op are implemented. |
+| High | Procedural visuals can scale to large Part counts; no global visual budget or distance LOD. | Open release blocker for mobile/performance claims. Large-city counts and frame time are not measured. |
+| Medium | Shutdown write retry duration can approach the configured close budget. | Needs a deadline-based Studio outage/throttling test and likely a bounded shutdown path. |
+| Medium | Optional service init can leave partial feature degradation without a clear player-facing boot health summary. | Source has startup failure checks for required services; degraded optional features still need an explicit health/readiness report. |
+| Medium | Current build has no Studio evidence for basic boot, two-client behavior, saves, mobile, or profiling. | All marked **not run** below. |
 
-## Changes implemented
+### Static remote coverage
 
-- Added a per-player global token bucket (30 requests/second sustained, burst 60) and per-remote buckets (3 requests/second sustained, burst 5). `AircraftInput` is separately capped at 20 updates/second with a burst of 24.
-- Added a common RemoteFunction argument-tree bound: rejects NaN/infinity, numbers outside ±1,000,000,000, strings longer than 256 bytes, keys longer than 128 bytes, nesting deeper than 8, tables with more than 4,096 entries, and total argument trees over 10,000 values. Endpoint handlers/services also check action-specific types, ownership, identifiers, and map cells.
-- Fixed the flight input event contract and throttled the client sender to 20 Hz.
-- Added a “WHY?” panel to the demand HUD using existing `demandReasons` and `demandFactors` from the live city snapshot.
-- Tutorial “Next” now checks actual camera interaction, road/zone/building state, budget panel use, utility connections, bus routes, and a successful clean save before advancing. Tutorial indices and save schema are unchanged.
-- Host departure now attempts the host save, ends the city session, pauses simulation/environment/traffic/pedestrians, releases any remaining vehicle occupants, and leaves the replicated city read-only for remaining players. It does not load or overwrite a guest's separate save. If the final save fails, the last successful save remains intact and the current server is still frozen.
-- Updated README and the publication checklist for the release behavior.
+Before the new permission remote, source checks found 53 RemoteFunctions and 11 RemoteEvents. This phase adds `SetGuestBuildPermission`, so current declarations are **54 RemoteFunctions + 11 RemoteEvents**. All RemoteFunctions are bound through the common rate-limit, bounded-argument, and `pcall` wrapper. `SetSimSpeed` has a separate explicit owner check; `AircraftInput`, `SetTool`, and `SetUtilityOverlay` are separately rate-limited and validated. Re-run the remote coverage scan after future remote changes. Static wrapper coverage does not prove each service-level validation, price, ownership check, or gameplay rule is correct.
 
-## Files created / modified
+### Current limits from Roblox documentation
 
-**Created:** `PHASE17.md`.
+Roblox documents a maximum DataStore value size of **4,194,304 characters/bytes per key** and notes that `HttpService:JSONEncode()` can estimate serialized payload size. The implementation uses JSON output byte length and blocks a write at the configured maximum; it does not reserve extra margin for engine serialization overhead. Keep saves comfortably below the warning threshold. [Roblox Creator Hub: Data store error codes and limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits)
 
-**Modified:**
+## Changes implemented in this release pass
 
-- `src/server/init.server.luau` — remote validation/rate limits, aircraft input contract, ended-session mutation gate.
-- `src/server/Services/SaveDataService.luau` — host departure session close and status.
-- `src/client/Controllers/GameplayModeController.luau` — 20 Hz aircraft input sender.
-- `src/client/Controllers/CameraController.luau` — camera interaction signal for tutorial verification.
-- `src/client/Controllers/UIController.luau` — verified tutorial progression and demand “WHY?” panel.
-- `README.md`, `PUBLISHING.md` — release notes/checklist and phase index.
+- Added server-authoritative, default view-only guest behavior with an owner-only opt-in for shared-city construction.
+- Guest access to city queries and player-local vehicle/interior actions is separated from city mutation. Host-only controls remain blocked to guests.
+- Save status no longer sends the owner’s saved settings to guests.
+- Added a settings row for the owner’s guest-build permission.
+- Added JSON-encoded DataStore size measurement, a warning at 87.5%, and a pre-write refusal at/above the 4 MiB key cap. Failed writes leave the previous good value intact and dirty state visible.
+- Fixed the host departure lock-loss/runtime issues in the preceding committed fix batch.
+- Updated README and publishing notes to state the current release blockers.
 
-**New remotes:** None.
+## Files changed
 
-## Save compatibility
+- `src/server/init.server.luau` — default-deny guest RemoteFunction policy and the permission setter.
+- `src/server/Services/SaveDataService.luau` — per-recipient save status, guest permission state, and safe save-size checking.
+- `src/shared/Remotes.luau`, `src/shared/Types.luau` — permission remote and status field.
+- `src/shared/SaveConfig.luau` — DataStore size and warning thresholds.
+- `src/client/Controllers/UIController.luau` — owner permission control and save-status tooltip.
+- `README.md`, `PUBLISHING.md`, `ASSETS_NEEDED.md`, `PHASE17.md` — release notes and operator guidance.
 
-- Save schema remains **v4**; no fields were added or removed.
-- Existing tutorial step values retain their current meaning. No migration is required.
-- Host departure writes through the existing save system and lock. No guest's save key is used for the closing session.
-- A failed final save leaves the last successful DataStore value untouched. Unsaved changes since that save can be lost when the host leaves.
+**New remote:** `SetGuestBuildPermission` (RemoteFunction).
 
-## Roblox Studio setup
+## Save compatibility and owner/guest model
 
-1. Build/open `CitySimulator.rbxlx` or run Rojo Live Sync.
-2. For cloud save tests, use a separate published test experience with **Enable Studio Access to API Services** enabled. Do not connect destructive save tests to production player data.
-3. Use **Start Server** with two clients for the host/guest tests below. No manual RemoteEvents or imported assets are required.
+- Save schema remains **v4**; the permission toggle is session-only and is not stored in owner city data.
+- The current key remains `u_<UserId>`. The new three-slot keys and migration are **not implemented**. Existing data is not moved or deleted by this phase.
+- Only the host’s active city is persisted. Guests can only build after the host opts in; guest-created construction is therefore saved into the host city.
+- When the host leaves, the service attempts to save the host city, ends the shared session, and does not load a guest save into that world. A failed final save preserves the last successful value; unsaved changes may be lost.
+- Large-city compression/chunking is **not implemented**. Roblox automatically compresses DataStore storage; Creator Hub recommends storing uncompressed values and avoiding pre-compression overhead.
 
-## Studio manual test checklist
+## Performance report
 
-1. **Boot:** Play Solo; confirm the map, `CityRemotes`, loading overlay, and one `CityHUD` appear. Check server/client Output for errors and warnings.
-2. **Fresh and old saves:** In the test experience, start a new city, place roads/zones, save, and rejoin. Also load a known pre-v4 save in a disposable test key and confirm migration. Inject a failed/corrupt load and verify it does not overwrite the last valid save.
-3. **Host/guest:** Start Server with two clients. Confirm guest can build. Leave as host; confirm save status reports the closed session, sim pauses, guest mutations are rejected, and no guest save loads into the old server. Rejoin a new server and verify host city data. Repeat with an injected save failure and confirm the previous good save remains.
-4. **Remote safety:** Use Studio test code to send NaN, infinity, oversized strings/tables, deeply nested tables, invalid enums, and out-of-bounds cells. Confirm rejected calls do not mutate money/world and Output has no unhandled errors. Confirm normal inputs remain usable.
-5. **Flight:** Enter a plane/helicopter; test forward/reverse, yaw, pitch, roll, ascend/descend, then exit. Confirm controls respond smoothly and no per-frame RemoteEvent spam.
-6. **Tutorial:** Start/replay it. Press Next without completing a step and confirm it stays on that step. Complete each action and confirm it advances from live state; confirm guest does not receive host tutorial persistence.
-7. **Growth explanation:** Open **WHY?**, confirm reasons and top factors update after zoning, utility, employment, and tax changes. Close it and check it does not block other panels.
-8. **Desktop/mobile:** Test Manager/Citizen/Drive/Fly, construction dock, demand panel, tutorial, settings, inspection, touch targets, and viewport resizing on a phone-sized device/emulator.
-9. **Long session/performance:** Build a large road grid and many buildings; profile Part count, memory, Heartbeat time, furniture rebuild spikes, repeated respawns, and player leave cleanup.
-10. **Release:** Confirm icon, thumbnails, description, supported devices, player cap, private-server behavior, and DataStore policy in Creator Dashboard before making the experience public.
+| City size | Instance count | Server tick time | Client memory / FPS | Status |
+|---|---:|---:|---:|---|
+| Small | Not measured | Not measured | Not measured | Studio test not run |
+| Medium | Not measured | Not measured | Not measured | Studio test not run |
+| Large / near configured caps | Not measured | Not measured | Not measured | Studio test not run; high Part-count risk |
 
-## Tests actually performed
+Static risk estimate: each high-density building can create up to 128 window Parts at current visual caps, plus its body, floors, roof, and detail Parts. Road cells add multiple markings, edge lines, curbs, and crossing details. Configured save caps allow thousands of buildings and tens of thousands of road cells. These are source-derived bounds, not measured city totals or frame-time results. Do not claim 60 FPS desktop or 30 FPS mobile until captured in Studio MicroProfiler/device tests.
 
-| Check | Result |
-|---|---|
-| `rojo build default.project.json -o CitySimulator.rbxlx` after each code batch | **Passed** (all build commands exited successfully) |
-| `git diff --check` | **Passed** |
-| Remote declaration/creation/client/server coverage cross-check | **Passed**: 64 declarations; no undeclared client remote references; inbound and outbound event patterns accounted for |
-| Source review of save load failure, lock, and host departure paths | **Reviewed**; no live DataStore behavior asserted |
-| Roblox Studio Play Solo / Start Server multiplayer | **Not run** |
-| DataStore round-trip, migration, lock contention, injected failure | **Not run** |
-| Mobile device/emulator and long-city profiling | **Not run** |
-| Static Luau analyzer/type checker | **Not run**; Rojo build checks project serialization, not runtime semantics |
+## Fidelity and readiness scorecard
 
-## Known limitations and Phase 18 recommendation
+Scores reflect current code, not planned work. `1` = largely absent; `5` = release-verified and mature.
 
-- This workspace cannot prove Studio runtime, cloud DataStore, multiplayer, or mobile behavior; those checks remain mandatory before public release.
-- If a host's final save fails, unsaved changes can be lost when the server ends; the prior good save is preserved.
-- Curved roads, saved personal cars, saved active-goal progress/history, and adaptive visual LOD remain unimplemented. Schema v4 remains unchanged in this phase.
-- The supplied Cities: Skylines reference images are only used by the separate HTML review mock. No licensed icon pack was supplied, so its text abbreviations remain placeholders; no HTML art was imported into Roblox.
-- **Recommended Phase 18:** add optional v4-compatible personal vehicle ownership persistence and bounded goal/history data, with a focused save validator/migration pass and two-client Studio verification before adding curved-road geometry.
+| Area | Score | Current evidence / limit |
+|---|---:|---|
+| Stability | 2/5 | Hardened boot, remote wrapper, lock-loss handling, and Rojo build. Studio runtime and multiplayer remain unverified. |
+| Saves | 2/5 | v4 validation/migration, session lock, autosave, and payload cap. No slots, byte compaction/chunking, or live DataStore verification. |
+| UI | 2/5 | Existing management HUD and layered panels; no main menu/slot flow, responsive safe-area proof, or full Frame-built icon pass. |
+| World visuals | 2/5 | Procedural city and road/building detail. Part budget, LOD, lighting review, and performance are unmeasured. |
+| Gameplay depth | 3/5 | Aggregate economy, demand, services, transit, events, districts, and construction tools. No full per-citizen simulation or advanced road geometry. |
+| Mobile | 1/5 | Landscape orientation configured; touch layout, safe areas, UIScale, and emulator behavior not verified. |
+| Monetization readiness | 1/5 | No monetization implementation. This is safe from receipt exploits today, but no purchase/receipt flows exist. |
+
+The game uses procedural Roblox Parts and built-in fonts/materials. It does not reproduce commercial game assets or support a 100k individually simulated population. The supplied reference screenshots remain review references only; no screenshot or extracted art was imported into the Roblox place.
+
+## Roblox Studio release checklist
+
+Use a **separate published test experience** with API Services enabled. Never run destructive save tests against production player data.
+
+| Test | Performed here? | Studio procedure |
+|---|---|---|
+| Rojo place build | Yes | `rojo build default.project.json -o CitySimulator.rbxlx` |
+| Diff whitespace check | Yes | `git diff --check` |
+| Play Solo boot / no duplicate HUD | No | Confirm map/remotes, one `CityHUD`, no errors, and loading completes. |
+| New city save/rejoin | No | Build, manual save, stop, rejoin, compare money/roads/zones/buildings. |
+| Old v4 save migration | No | Use disposable known v4 data and confirm current validation without data loss. |
+| Save near and over size threshold | No | Exercise warning and refused-write paths; confirm previous good value remains readable. |
+| Two-client host/guest | No | Confirm guests default view-only, host opt-in allows building, host-only economy/undo remain denied. |
+| Host leave/save success and failure | No | Confirm session ends, no guest city is loaded, and failed writes preserve last good data. |
+| Lock contention / lock loss | No | Two servers for the same test user; confirm second lock denial and read-only freeze on lost lock. |
+| Remote fuzz / invalid bounds | No | Send NaN, infinity, deep/large tables, invalid enums, and out-of-map coordinates; confirm no mutation/errors. |
+| Desktop and mobile emulator | No | Test safe areas, touch target size, orientation, overlays, panels, pinch zoom, and two-finger pan. |
+| Low-end and large-city performance | No | Capture Part count, server tick time, MicroProfiler, client memory and FPS at small/medium/large sizes. |
+| Public listing review | No | Set original title, description, icon, thumbnails, player cap, maturity, privacy, devices, and private-server settings. |
+
+## Build and checks performed in this workspace
+
+- `rojo build default.project.json -o CitySimulator.rbxlx` — **passed** after each source batch.
+- `git diff --check` — **passed**.
+- Source review of save locking, guest permissions, remote bindings, and byte-size guard — **completed**, static only.
+- Roblox Studio Play Solo, Start Server, DataStore, device emulator, low-end device, and performance profiling — **not run**.
+- Luau analyzer/type checker — **not run**; Rojo build verifies project serialization, not runtime semantics.
+
+## Phase 18 roadmap
+
+1. Implement three owner save slots and an original title/menu flow. Slot 1 must read legacy `u_<UserId>` data and only mark migration complete after a verified slot-1 write; preserve the legacy key as recovery until that succeeds.
+2. Resolve the world/session model: one active host city per server with clear visits/permissions, or isolated/reserved servers for independent cities. Keep the agreed host-leave save-and-end behavior.
+3. Add menu state for new/load/settings/help/credits and safe DataStore failure/retry messaging; never create over unreadable saves.
+4. Add city instance budgets and distance-based visual LOD, then capture small/medium/large Studio performance metrics and test mobile.
+5. Add compact/delta-friendly serialization only after baseline sizes are measured; add migrations and rollback checks for every schema/key change.
+6. Run the Studio checklist with 2+ clients and a disposable test experience. Reassess go/no-go only after these results are recorded.
+
+## Original assets and identity
+
+`ASSETS_NEEDED.md` lists optional original art/audio, with no fabricated asset IDs and silent/procedural fallbacks. “City Simulator” is only the working project label; the public title, icon, and store-page identity still need creator selection and review before listing.
