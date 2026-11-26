@@ -846,6 +846,10 @@ function SaveDataService.endSession(player: Player)
 	sessionEnded = true
 	SimulationService.setSpeed(0)
 	TrafficSimulationService.setPaused(true)
+	EnvironmentService.setPaused(true)
+	for _, remainingPlayer in Players:GetPlayers() do
+		pcall(PlayableVehicleService.releasePlayer, remainingPlayer)
+	end
 	SimulationService.setWorldReady(false)
 	lastMessage = if finalSaveOk
 		then "Host left — city saved and this session has ended."
