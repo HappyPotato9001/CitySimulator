@@ -1,0 +1,964 @@
+--!strict
+--[[
+	City Simulator — Server bootstrap.
+	Critical path: map + remotes first so the client never sits on a bare Baseplate
+	if a later optional service fails to require/init.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared", 30)
+if not Shared then
+	error("[Server] ReplicatedStorage.Shared missing — is Rojo connected?")
+end
+
+local Remotes = require(Shared:WaitForChild("Remotes"))
+local Config = require(Shared:WaitForChild("Config"))
+local Types = require(Shared:WaitForChild("Types"))
+
+local Services = script:WaitForChild("Services")
+
+local function safeRequire(name: string): any?
+	local mod = Services:FindFirstChild(name)
+	if not mod then
+		warn("[Server] Missing service module:", name)
+		return nil
+	end
+	local ok, result = pcall(require, mod)
+	if not ok then
+		warn("[Server] Failed to require", name, ":", result)
+		return nil
+	end
+	return result
+end
+
+----------------------------------------------------------------------
+-- CRITICAL: world + remotes before heavy systems
+----------------------------------------------------------------------
+local MapService = require(Services.MapService)
+local GridService = require(Services.GridService)
+
+print("[Server] City Simulator starting (critical boot)...")
+MapService.init()
+GridService.init()
+local remotes = Remotes.initServer()
+print("[Server] Map + CityRemotes ready")
+
+----------------------------------------------------------------------
+-- Remaining services (isolated failures should not erase the map)
+----------------------------------------------------------------------
+local EconomyService = safeRequire("EconomyService") :: any
+local RoadService = safeRequire("RoadService") :: any
+local ZoningService = safeRequire("ZoningService") :: any
+local BuildingService = safeRequire("BuildingService") :: any
+local BulldozeService = safeRequire("BulldozeService") :: any
+local SimulationService = safeRequire("SimulationService") :: any
+local DemandService = safeRequire("DemandService") :: any
+local HappinessService = safeRequire("HappinessService") :: any
+local LandValueService = safeRequire("LandValueService") :: any
+local UtilityService = safeRequire("UtilityService") :: any
+local RoadNetworkService = safeRequire("RoadNetworkService") :: any
+local TrafficSimulationService = safeRequire("TrafficSimulationService") :: any
+local TransitService = safeRequire("TransitService") :: any
+local SaveDataService = safeRequire("SaveDataService") :: any
+local ProgressionService = safeRequire("ProgressionService") :: any
+local PublicServiceService = safeRequire("PublicServiceService") :: any
+local DistrictService = safeRequire("DistrictService") :: any
+local TerrainService = safeRequire("TerrainService") :: any
+local TrafficControlService = safeRequire("TrafficControlService") :: any
+local SupplyChainService = safeRequire("SupplyChainService") :: any
+local TradeService = safeRequire("TradeService") :: any
+local TourismService = safeRequire("TourismService") :: any
+local EconomicPolicyService = safeRequire("EconomicPolicyService") :: any
+local EnvironmentService = safeRequire("EnvironmentService") :: any
+local StreetFurnitureService = safeRequire("StreetFurnitureService") :: any
+local PlayableVehicleService = safeRequire("PlayableVehicleService") :: any
+local InteriorService = safeRequire("InteriorService") :: any
+local GameplayModeService = safeRequire("GameplayModeService") :: any
+local ConstructionHistoryService = safeRequire("ConstructionHistoryService") :: any
+local CitizenPresentationService = safeRequire("CitizenPresentationService") :: any
+local MegaProjectService = safeRequire("MegaProjectService") :: any
+local LandscapingService = safeRequire("LandscapingService") :: any
+local GoalService = safeRequire("GoalService") :: any
+local CityEventService = safeRequire("CityEventService") :: any
+local IncidentService = safeRequire("IncidentService") :: any
+local DisasterService = safeRequire("DisasterService") :: any
+
+local initResults: { [string]: boolean } = {}
+local function safeInit(label: string, fn: (() -> ())?)
+	if not fn then
+		warn("[Server] Init skipped; module unavailable:", label)
+		initResults[label] = false
+		return
+	end
+	local ok, err = pcall(fn)
+	if not ok then
+		warn("[Server] Init failed:", label, err)
+		initResults[label] = false
+		return
+	end
+	initResults[label] = true
+	return true
+end
+
+if not EconomyService or not SimulationService or not SaveDataService then
+	warn("[Server] CORE services missing — placement/economy may be unavailable")
+end
+
+safeInit("Economy", function()
+	EconomyService.init(remotes)
+end)
+safeInit("Terrain", function()
+	TerrainService.init()
+end)
+safeInit("Road", function()
+	RoadService.init()
+end)
+safeInit("RoadNetwork", function()
+	RoadNetworkService.init()
+end)
+safeInit("TrafficControl", function()
+	TrafficControlService.init()
+end)
+safeInit("Zoning", function()
+	ZoningService.init()
+end)
+safeInit("Building", function()
+	BuildingService.init()
+end)
+safeInit("Demand", function()
+	DemandService.init()
+end)
+safeInit("Happiness", function()
+	HappinessService.init()
+end)
+safeInit("LandValue", function()
+	LandValueService.init()
+end)
+safeInit("Utility", function()
+	UtilityService.init(remotes)
+end)
+safeInit("TrafficSim", function()
+	TrafficSimulationService.init()
+end)
+safeInit("Transit", function()
+	TransitService.init(remotes)
+end)
+safeInit("PublicService", function()
+	PublicServiceService.init()
+end)
+safeInit("District", function()
+	DistrictService.init()
+end)
+safeInit("SupplyChain", function()
+	SupplyChainService.init()
+end)
+safeInit("Trade", function()
+	TradeService.init()
+end)
+safeInit("Tourism", function()
+	TourismService.init()
+end)
+safeInit("EconomicPolicy", function()
+	EconomicPolicyService.init(remotes)
+end)
+safeInit("Environment", function()
+	EnvironmentService.init(remotes)
+end)
+safeInit("StreetFurniture", function()
+	StreetFurnitureService.init()
+end)
+safeInit("CityEvent", function()
+	CityEventService.init(remotes)
+end)
+safeInit("CitizenPresentation", function()
+	CitizenPresentationService.init()
+end)
+safeInit("Incident", function()
+	IncidentService.init(remotes)
+end)
+safeInit("Disaster", function()
+	DisasterService.init(remotes)
+end)
+safeInit("PlayableVehicle", function()
+	PlayableVehicleService.init()
+end)
+safeInit("Interior", function()
+	InteriorService.init()
+end)
+safeInit("GameplayMode", function()
+	GameplayModeService.init(remotes)
+end)
+safeInit("ConstructionHistory", function()
+	ConstructionHistoryService.init()
+end)
+safeInit("MegaProject", function()
+	MegaProjectService.init(remotes)
+end)
+safeInit("Landscaping", function()
+	LandscapingService.init()
+end)
+safeInit("Goal", function()
+	GoalService.init(remotes)
+end)
+safeInit("Simulation", function()
+	SimulationService.init(remotes)
+end)
+safeInit("Progression", function()
+	ProgressionService.init(remotes)
+end)
+safeInit("SaveData", function()
+	SaveDataService.init(remotes, ProgressionService)
+end)
+
+local requiredServices = {
+	{ "Economy", EconomyService },
+	{ "Terrain", TerrainService },
+	{ "Road", RoadService },
+	{ "RoadNetwork", RoadNetworkService },
+	{ "TrafficControl", TrafficControlService },
+	{ "Zoning", ZoningService },
+	{ "Building", BuildingService },
+	{ "Demand", DemandService },
+	{ "Happiness", HappinessService },
+	{ "LandValue", LandValueService },
+	{ "Utility", UtilityService },
+	{ "TrafficSim", TrafficSimulationService },
+	{ "Transit", TransitService },
+	{ "PublicService", PublicServiceService },
+	{ "District", DistrictService },
+	{ "SupplyChain", SupplyChainService },
+	{ "Trade", TradeService },
+	{ "Tourism", TourismService },
+	{ "EconomicPolicy", EconomicPolicyService },
+	{ "Environment", EnvironmentService },
+	{ "StreetFurniture", StreetFurnitureService },
+	{ "PlayableVehicle", PlayableVehicleService },
+	{ "Interior", InteriorService },
+	{ "GameplayMode", GameplayModeService },
+	{ "ConstructionHistory", ConstructionHistoryService },
+	{ "MegaProject", MegaProjectService },
+	{ "Landscaping", LandscapingService },
+	{ "CityEvent", CityEventService },
+	{ "CitizenPresentation", CitizenPresentationService },
+	{ "Incident", IncidentService },
+	{ "Disaster", DisasterService },
+	{ "Goal", GoalService },
+	{ "Simulation", SimulationService },
+	{ "Progression", ProgressionService },
+	{ "SaveData", SaveDataService },
+}
+local startupFailures = {}
+for _, entry in requiredServices do
+	local label = entry[1] :: string
+	if entry[2] == nil or initResults[label] ~= true then
+		table.insert(startupFailures, label)
+	end
+end
+if #startupFailures > 0 then
+	error("[Server] Required systems failed to load or initialize: " .. table.concat(startupFailures, ", "))
+end
+safeInit("Trade.refresh", function()
+	TradeService.refreshEdgeConnections()
+end)
+safeInit("StreetFurniture.build", function()
+	StreetFurnitureService.markDirty()
+	StreetFurnitureService.ensureBuilt()
+end)
+
+task.defer(function()
+	task.wait(2)
+	pcall(function()
+		PlayableVehicleService.spawnFleet()
+	end)
+	pcall(function()
+		InteriorService.buildRooms()
+		InteriorService.attachEntrancePrompts()
+	end)
+end)
+
+----------------------------------------------------------------------
+-- Rate limiting (per player)
+----------------------------------------------------------------------
+local lastActionAt: { [number]: number } = {}
+local ACTION_COOLDOWN = 0.05
+
+local function rateOk(player: Player): boolean
+	local now = os.clock()
+	local last = lastActionAt[player.UserId] or 0
+	if now - last < ACTION_COOLDOWN then
+		return false
+	end
+	lastActionAt[player.UserId] = now
+	return true
+end
+
+local function worldGate(): Types.ActionResult?
+	if SimulationService and SimulationService.isWorldReady and not SimulationService.isWorldReady() then
+		return { ok = false, message = "City still loading — please wait" }
+	end
+	return nil
+end
+
+local function afterMutate()
+	if SaveDataService and SaveDataService.markDirty then
+		SaveDataService.markDirty("mutate")
+	end
+end
+
+local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
+	remote.OnServerInvoke = function(player: Player, ...)
+		local ok, result = pcall(handler, player, ...)
+		if not ok then
+			warn("[Server]", name, "error:", result)
+			return { ok = false, message = "Server error: " .. name }
+		end
+		return result
+	end
+end
+
+----------------------------------------------------------------------
+-- Placement / construction remotes
+----------------------------------------------------------------------
+bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, endZ, roadType, waypoints)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(startX) ~= "number" or typeof(startZ) ~= "number" or typeof(endX) ~= "number" or typeof(endZ) ~= "number" then
+		return { ok = false, message = "Invalid road arguments" }
+	end
+	local rType = if typeof(roadType) == "string" then roadType else nil
+	local pts = if typeof(waypoints) == "table" then waypoints else nil
+	local result = RoadService.placeRoad(player, startX, startZ, endX, endZ, rType, pts)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.UpgradeRoad, "UpgradeRoad", function(player, x, z, toType)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" or typeof(toType) ~= "string" then
+		return { ok = false, message = "Invalid upgrade arguments" }
+	end
+	local result = RoadService.upgradeRoad(player, x, z, toType)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetRoadType, "SetRoadType", function(_player, roadType)
+	if typeof(roadType) ~= "string" then
+		return { ok = false, message = "Invalid road type" }
+	end
+	if not RoadService.setActiveRoadType(roadType) then
+		return { ok = false, message = "Unknown road type" }
+	end
+	return { ok = true, message = "Road type: " .. roadType, roadType = roadType }
+end)
+
+bindRF(remotes.PlaceTrafficControl, "PlaceTrafficControl", function(player, kind, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid traffic control arguments" }
+	end
+	local result = TrafficControlService.place(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.ModifyTerrain, "ModifyTerrain", function(player, mode, x, z, radius, strength)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(mode) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid terrain arguments" }
+	end
+	if mode ~= "Raise" and mode ~= "Lower" and mode ~= "Flatten" and mode ~= "Level" and mode ~= "Smooth" then
+		return { ok = false, message = "Invalid terrain mode" }
+	end
+	local r = if typeof(radius) == "number" then radius else 2
+	local s = if typeof(strength) == "number" then strength else 1
+	local result = TerrainService.modify(player, mode, x, z, r, s)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, zoneType)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(minX) ~= "number" or typeof(minZ) ~= "number" or typeof(maxX) ~= "number" or typeof(maxZ) ~= "number" or typeof(zoneType) ~= "string" then
+		return { ok = false, message = "Invalid zone arguments" }
+	end
+	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid bulldoze arguments" }
+	end
+	local result = BulldozeService.bulldoze(player, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceUtilityLine, "PlaceUtilityLine", function(player, kind, startX, startZ, endX, endZ)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(kind) ~= "string" then
+		return { ok = false, message = "Invalid utility kind" }
+	end
+	local result = UtilityService.placeConduitLine(player, kind, startX, startZ, endX, endZ)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceUtilityFacility, "PlaceUtilityFacility", function(player, kind, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	local result = UtilityService.placeFacility(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceBusStop, "PlaceBusStop", function(player, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	local result = TransitService.placeBusStop(player, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.CreateBusRoute, "CreateBusRoute", function(player, stopIds, name)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	local result = TransitService.createRoute(player, stopIds, name)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.DeleteBusRoute, "DeleteBusRoute", function(player, routeId)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	local result = TransitService.deleteRoute(player, routeId)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetTaxRates, "SetTaxRates", function(player, r, c, i)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can set taxes" }
+	end
+	if typeof(r) ~= "number" or typeof(c) ~= "number" or typeof(i) ~= "number" then
+		return { ok = false, message = "Invalid tax rates" }
+	end
+	local ok, msg, rates = EconomyService.setTaxRates(r, c, i)
+	if ok then
+		afterMutate()
+		return { ok = true, message = msg or "Taxes updated", taxRates = rates, money = EconomyService.getMoney() }
+	end
+	return { ok = false, message = msg or "Could not set taxes" }
+end)
+
+bindRF(remotes.QuerySelection, "QuerySelection", function(_player, x, z)
+	if typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { kind = "empty", x = 0, z = 0, message = "Invalid selection" }
+	end
+	return SimulationService.querySelection(x, z)
+end)
+
+bindRF(remotes.RequestState, "RequestState", function(_player)
+	if not SimulationService then
+		return { ok = false, message = "Simulation unavailable" }
+	end
+	return SimulationService.getState()
+end)
+
+remotes.SetSimSpeed.OnServerEvent:Connect(function(player: Player, speed: any)
+	if typeof(speed) ~= "number" then
+		return
+	end
+	if not SaveDataService.isOwner(player) then
+		return
+	end
+	SimulationService.setSpeed(speed)
+end)
+
+remotes.SetUtilityOverlay.OnServerEvent:Connect(function(_player: Player, _kind: any)
+	-- client-side overlay only; acknowledged for compatibility
+end)
+
+remotes.SetTool.OnServerEvent:Connect(function(_player: Player, _tool: any)
+	-- client authority for tool selection
+end)
+
+----------------------------------------------------------------------
+-- Phase 5+ remotes (guarded)
+----------------------------------------------------------------------
+bindRF(remotes.RequestSaveStatus, "RequestSaveStatus", function(player)
+	if not SaveDataService then
+		return {
+			ready = true,
+			loading = false,
+			saving = false,
+			dirty = false,
+			message = "Save system unavailable — play without persistence",
+			cityName = "City",
+			isOwner = true,
+			tutorialStep = 0,
+			tutorialComplete = true,
+		}
+	end
+	return SaveDataService.getStatusFor(player)
+end)
+
+bindRF(remotes.RequestManualSave, "RequestManualSave", function(player)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can save" }
+	end
+	local ok = SaveDataService.saveNow("manual")
+	return { ok = ok, message = if ok then "Saved" else "Save failed", status = SaveDataService.getStatusFor(player) }
+end)
+
+bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can save settings" }
+	end
+	if typeof(settings) ~= "table" then
+		return { ok = false, message = "Invalid settings" }
+	end
+	SaveDataService.setSettings(settings :: any)
+	afterMutate()
+	return { ok = true, message = "Settings saved", settings = SaveDataService.getStatusFor(player).settings }
+end)
+
+bindRF(remotes.SetTutorialProgress, "SetTutorialProgress", function(player, step, complete, skipped)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can update tutorial" }
+	end
+	if typeof(step) == "number" then
+		SaveDataService.setTutorialStep(step)
+	end
+	if complete == true then
+		SaveDataService.setTutorialComplete(skipped == true)
+	end
+	afterMutate()
+	return { ok = true, message = "Tutorial updated", status = SaveDataService.getStatusFor(player) }
+end)
+
+bindRF(remotes.RequestMilestones, "RequestMilestones", function(_player)
+	return ProgressionService.getMilestoneSnapshot()
+end)
+
+bindRF(remotes.SetCityName, "SetCityName", function(player, name)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can rename the city" }
+	end
+	SaveDataService.setCityName(name)
+	afterMutate()
+	return { ok = true, message = "City renamed", cityName = name }
+end)
+
+bindRF(remotes.PlaceCivic, "PlaceCivic", function(player, kind, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	local result = PublicServiceService.placeCivic(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetServiceBudgets, "SetServiceBudgets", function(player, budgets)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can set budgets" }
+	end
+	PublicServiceService.setBudgets(budgets)
+	afterMutate()
+	return { ok = true, message = "Budgets updated", budgets = PublicServiceService.getBudgets() }
+end)
+
+bindRF(remotes.CreateDistrict, "CreateDistrict", function(_player, name)
+	local result = DistrictService.createDistrict(if typeof(name) == "string" then name else nil)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PaintDistrict, "PaintDistrict", function(_player, cells, erase)
+	local result = DistrictService.paintCells(cells, erase == true)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, districtId, policies)
+	if typeof(districtId) ~= "string" then
+		return { ok = false, message = "Invalid district" }
+	end
+	local result = DistrictService.setPolicies(districtId, policies)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.RenameDistrict, "RenameDistrict", function(_player, districtId, name)
+	if typeof(districtId) ~= "string" or typeof(name) ~= "string" then
+		return { ok = false, message = "Invalid rename arguments" }
+	end
+	local result = DistrictService.renameDistrict(districtId, name)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.DeleteDistrict, "DeleteDistrict", function(_player, districtId)
+	if typeof(districtId) ~= "string" then
+		return { ok = false, message = "Invalid district" }
+	end
+	local result = DistrictService.deleteDistrict(districtId)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetActiveDistrict, "SetActiveDistrict", function(_player, districtId)
+	local id = if typeof(districtId) == "string" then districtId else nil
+	return DistrictService.setActiveDistrict(id)
+end)
+
+bindRF(remotes.PlaceAttraction, "PlaceAttraction", function(player, kind, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	local result = TourismService.place(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceRegionalGate, "PlaceRegionalGate", function(player, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	local result = TradeService.placeConnection(player, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetSpecialization, "SetSpecialization", function(player, spec)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can set specialization" }
+	end
+	if typeof(spec) ~= "string" then
+		return { ok = false, message = "Invalid specialization" }
+	end
+	local result = EconomicPolicyService.setSpecialization(spec)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.SetAutoTrade, "SetAutoTrade", function(player, enabled)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can set auto-trade" }
+	end
+	TradeService.setAutoTrade(enabled == true)
+	afterMutate()
+	return { ok = true, message = if enabled then "Auto-trade on" else "Auto-trade off", autoTrade = enabled == true }
+end)
+
+bindRF(remotes.SetWeather, "SetWeather", function(player, weatherId)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can set weather" }
+	end
+	return EnvironmentService.setManualWeather(weatherId)
+end)
+
+bindRF(remotes.RebuildStreetFurniture, "RebuildStreetFurniture", function(player)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can rebuild furniture" }
+	end
+	StreetFurnitureService.markDirty()
+	StreetFurnitureService.ensureBuilt()
+	return { ok = true, message = "Street furniture rebuilt" }
+end)
+
+bindRF(remotes.SetGameplayMode, "SetGameplayMode", function(player, mode)
+	return GameplayModeService.setMode(player, mode)
+end)
+
+bindRF(remotes.EnterVehicle, "EnterVehicle", function(player, vehicleId)
+	return PlayableVehicleService.enterVehicle(player, vehicleId)
+end)
+
+bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
+	return PlayableVehicleService.exitVehicle(player)
+end)
+
+remotes.AircraftInput.OnServerEvent:Connect(function(player: Player, payload: any)
+	pcall(function()
+		PlayableVehicleService.aircraftInput(player, payload)
+	end)
+end)
+
+bindRF(remotes.EnterInterior, "EnterInterior", function(player, buildingId)
+	return InteriorService.enter(player, buildingId)
+end)
+
+bindRF(remotes.ExitInterior, "ExitInterior", function(player)
+	return InteriorService.exit(player)
+end)
+
+bindRF(remotes.RequestNearestVehicle, "RequestNearestVehicle", function(player)
+	return PlayableVehicleService.getNearestVehicleInfo(player)
+end)
+
+bindRF(remotes.QueryCitizen, "QueryCitizen", function(player, citizenId)
+	return CitizenPresentationService.queryCitizen(player, citizenId)
+end)
+
+bindRF(remotes.PurchaseVehicle, "PurchaseVehicle", function(player)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can purchase vehicles from the treasury" }
+	end
+	local result = PlayableVehicleService.purchasePersonalCar(player)
+	if result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.RecoverVehicle, "RecoverVehicle", function(player, vehicleId)
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if SimulationService and not SimulationService.isWorldReady() then
+		return { ok = false, message = "City still loading" }
+	end
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can recover vehicles (treasury cost)" }
+	end
+	local id = if typeof(vehicleId) == "string" then vehicleId else nil
+	local result = PlayableVehicleService.recoverVehicle(player, id)
+	if result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.RequestGarageInfo, "RequestGarageInfo", function(player)
+	return { ok = true, garage = PlayableVehicleService.getGarageInfo(player) }
+end)
+
+bindRF(remotes.UndoConstruction, "UndoConstruction", function(player)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can undo" }
+	end
+	local result = ConstructionHistoryService.undo(player)
+	if result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.RedoConstruction, "RedoConstruction", function(player)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can redo" }
+	end
+	local result = ConstructionHistoryService.redo(player)
+	if result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.GetConstructionHistory, "GetConstructionHistory", function(_player)
+	return { ok = true, status = ConstructionHistoryService.getStatus() }
+end)
+
+bindRF(remotes.PlaceMegaProject, "PlaceMegaProject", function(player, kind, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid mega-project arguments" }
+	end
+	local result = MegaProjectService.place(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if not rateOk(player) then
+		return { ok = false, message = "Too fast" }
+	end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid tree arguments" }
+	end
+	local result = LandscapingService.placeTree(player, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.DismissCityEvent, "DismissCityEvent", function(_player, eventId)
+	if typeof(eventId) ~= "string" then
+		return { ok = false, message = "Invalid event id" }
+	end
+	local CityEventService = require(Services.CityEventService)
+	if CityEventService.dismiss(eventId) then
+		return { ok = true, message = "Alert dismissed" }
+	end
+	return { ok = false, message = "Event not found" }
+end)
+
+bindRF(remotes.ClaimGoal, "ClaimGoal", function(player, goalId)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if typeof(goalId) ~= "string" then
+		return { ok = false, message = "Invalid goal" }
+	end
+	local result = GoalService.claim(player, goalId)
+	if result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.RequestEventCenter, "RequestEventCenter", function(_player)
+	local state = SimulationService.getState()
+	local CityEventService = require(Services.CityEventService)
+	return {
+		ok = true,
+		eventCenter = CityEventService.buildEventCenter(state),
+		goals = GoalService.getSnapshot(),
+		cityStage = GoalService.getCityStage(),
+	}
+end)
+
+print("[Server] City Simulator ready — map, remotes, and core systems online.")
+print(string.format("[Server] Sim tick=%ds | Start $%d", Config.SIM_TICK_INTERVAL, Config.STARTING_MONEY))
+print("[Server] If client shows only Baseplate: reconnect Rojo plugin and press Play again.")

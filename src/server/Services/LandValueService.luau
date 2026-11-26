@@ -1,0 +1,196 @@
+--!strict
+--[[
+	Per-building land value 0–100.
+	Uses local neighborhood sampling (Chebyshev radius) — O(buildings * radius²),
+	not O(buildings²).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
+local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local Types = require(ReplicatedStorage.Shared.Types)
+
+local GridService = require(script.Parent.GridService)
+
+local LandValueService = {}
+
+local avgLandValue = Config.LAND_VALUE_BASE
+
+local function clamp100(n: number): number
+	if n ~= n or n == math.huge or n == -math.huge then
+		return Config.LAND_VALUE_BASE
+	end
+	return math.clamp(math.floor(n + 0.5), 0, 100)
+end
+
+function LandValueService.init()
+	avgLandValue = Config.LAND_VALUE_BASE
+	print("[LandValueService] Ready")
+end
+
+function LandValueService.getAverage(): number
+	return avgLandValue
+end
+
+--- Compute land value for one cell using building registry lookup.
+function LandValueService.computeForCell(
+	x: number,
+	z: number,
+	zoneType: Types.ZoneType?,
+	happiness: number,
+	getBuildingAt: (number, number) -> Types.BuildingData?,
+	extras: {
+		hasTransitNear: boolean?,
+		localCongestion: number?,
+		attractionBonus: number?,
+		pollutionHint: number?,
+	}?
+): number
+	local value = Config.LAND_VALUE_BASE
+
+	if GridService.hasRoadAccess(x, z) or GridService.hasRoad(x, z) then
+		value += Config.LAND_VALUE_ROAD_BONUS
+	end
+
+	value += happiness * Config.LAND_VALUE_HAPPINESS_WEIGHT
+	if extras and extras.attractionBonus then
+		value += extras.attractionBonus
+	end
+	if extras and extras.pollutionHint and extras.pollutionHint > 0 then
+		local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
+		value -= extras.pollutionHint * EconomyConfig.LAND_POLLUTION_HINT_PENALTY
+	end
+
+	local radius = Config.LAND_VALUE_NEIGHBOR_RADIUS
+	local neighborDev = 0
+	local mixed = false
+	local abandonedNear = false
+
+	for dx = -radius, radius do
+		for dz = -radius, radius do
+			if dx == 0 and dz == 0 then
+				continue
+			end
+			local nx, nz = x + dx, z + dz
+			if not GridUtil.inBounds(nx, nz) then
+				continue
+			end
+			local b = getBuildingAt(nx, nz)
+			if b then
+				if b.status == "Abandoned" then
+					abandonedNear = true
+				elseif b.operational then
+					neighborDev += 1
+					if zoneType and b.zoneType ~= zoneType then
+						mixed = true
+					end
+				end
+			end
+		end
+	end
+
+	value += math.min(neighborDev * Config.LAND_VALUE_NEIGHBOR_DEV_BONUS, Config.LAND_VALUE_NEIGHBOR_CAP)
+	if mixed then
+		value += Config.LAND_VALUE_MIXED_USE_BONUS
+	end
+	if abandonedNear then
+		value -= Config.LAND_VALUE_ABANDONED_PENALTY
+	end
+
+	if extras and extras.hasTransitNear then
+		value += SimulationConfig.LAND_VALUE_TRANSIT_BONUS
+	end
+	if extras and extras.localCongestion then
+		value -= math.clamp(extras.localCongestion / 100, 0, 1) * SimulationConfig.LAND_VALUE_CONGESTION_PENALTY
+	end
+
+	return clamp100(value)
+end
+
+--- Update landValue on every building; returns city average.
+function LandValueService.updateAll(
+	buildings: { [string]: Types.BuildingData },
+	happiness: number,
+	getBuildingAt: (number, number) -> Types.BuildingData?,
+	overallCongestion: number?
+): number
+	local TransitService = require(script.Parent.TransitService)
+	local RoadNetworkService = require(script.Parent.RoadNetworkService)
+	local TourismService = require(script.Parent.TourismService)
+	local EconomicPolicyService = require(script.Parent.EconomicPolicyService)
+	local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
+	local okL, LandscapingService = pcall(function()
+		return require(script.Parent.LandscapingService)
+	end)
+	local congCity = overallCongestion or 0
+	local pollutionHint = EconomicPolicyService.getModifiers().pollutionHint
+
+	local sum = 0
+	local count = 0
+	for _, data in buildings do
+		local nearTransit = TransitService.hasStopNear(
+			data.x,
+			data.z,
+			SimulationConfig.LAND_VALUE_TRANSIT_RADIUS
+		)
+		local seg = RoadNetworkService.getSegmentStats(data.x, data.z)
+		-- Prefer adjacent road congestion; fall back to city-wide
+		local localCong = congCity
+		if not seg then
+			for _, n in GridUtil.neighbors4(data.x, data.z) do
+				local ns = RoadNetworkService.getSegmentStats(n.x, n.z)
+				if ns then
+					localCong = ns.congestion
+					break
+				end
+			end
+		else
+			localCong = seg.congestion
+		end
+
+		local attractionBonus = TourismService.getAttractivenessNear(
+			data.x,
+			data.z,
+			EconomyConfig.LAND_ATTRACTION_RADIUS
+		)
+		if okL and LandscapingService and LandscapingService.getGreenBonusNear then
+			attractionBonus += LandscapingService.getGreenBonusNear(data.x, data.z, 3)
+		end
+
+		-- Local industrial density raises effective pollution near this lot
+		local localPollution = pollutionHint
+		if data.zoneType == "Industrial" then
+			localPollution += 0.15
+		end
+		for _, n in GridUtil.neighbors4(data.x, data.z) do
+			local nb = getBuildingAt(n.x, n.z)
+			if nb and nb.zoneType == "Industrial" then
+				localPollution += 0.08
+			end
+		end
+
+		data.landValue = LandValueService.computeForCell(
+			data.x,
+			data.z,
+			data.zoneType,
+			happiness,
+			getBuildingAt,
+			{
+				hasTransitNear = nearTransit,
+				localCongestion = localCong,
+				attractionBonus = attractionBonus,
+				pollutionHint = localPollution,
+			}
+		)
+		-- Store for client pollution overlay (actual computed value)
+		data.pollutionScore = math.clamp(localPollution, -0.2, 1.5)
+		sum += data.landValue
+		count += 1
+	end
+	avgLandValue = if count > 0 then clamp100(sum / count) else Config.LAND_VALUE_BASE
+	return avgLandValue
+end
+
+return LandValueService

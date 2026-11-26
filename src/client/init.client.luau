@@ -1,0 +1,151 @@
+--!strict
+--[[
+	City Simulator — Client bootstrap.
+	Hardened: timed waits, safe requires, UI still mounts if optional systems fail.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local Workspace = game:GetService("Workspace")
+
+print("[Client] City Simulator boot starting...")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared", 30)
+if not Shared then
+	warn("[Client] ReplicatedStorage.Shared missing — is Rojo connected and Live Sync on?")
+	return
+end
+
+local function safeRequire(mod: Instance, label: string): any?
+	local ok, result = pcall(require, mod)
+	if not ok then
+		warn("[Client] Failed to require", label, ":", result)
+		return nil
+	end
+	return result
+end
+
+local Remotes = safeRequire(Shared:WaitForChild("Remotes", 10), "Remotes")
+local Config = safeRequire(Shared:WaitForChild("Config", 10), "Config")
+if not Remotes or not Config then
+	warn("[Client] Critical shared modules missing — aborting client boot")
+	return
+end
+
+local Controllers = script:WaitForChild("Controllers", 10)
+if not Controllers then
+	warn("[Client] Controllers folder missing under Client LocalScript")
+	return
+end
+
+local CameraController = safeRequire(Controllers:WaitForChild("CameraController", 10), "CameraController")
+local PlacementController = safeRequire(Controllers:WaitForChild("PlacementController", 10), "PlacementController")
+local UIController = safeRequire(Controllers:WaitForChild("UIController", 10), "UIController")
+local EnvironmentController = safeRequire(Controllers:WaitForChild("EnvironmentController", 10), "EnvironmentController")
+local GameplayModeController = safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
+
+script:WaitForChild("UI", 10)
+
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+end)
+
+local cityFolder = Workspace:WaitForChild(Config.FOLDER_CITY, 45)
+if not cityFolder then
+	warn("[Client] Workspace." .. Config.FOLDER_CITY .. " not found after 45s — server MapService may not have run. Check Output for [Server] errors.")
+else
+	print("[Client] City folder present")
+end
+
+local remotesOk, remotesOrErr = pcall(function()
+	return Remotes.getClient()
+end)
+if not remotesOk or not remotesOrErr then
+	warn("[Client] CityRemotes unavailable:", remotesOrErr)
+	warn("[Client] Ensure the server finished boot (look for '[Server] Map + CityRemotes ready').")
+	return
+end
+local remotes = remotesOrErr
+print("[Client] Remotes connected")
+
+if CameraController and CameraController.init then
+	local ok, err = pcall(CameraController.init)
+	if not ok then
+		warn("[Client] CameraController.init failed:", err)
+	end
+end
+
+if EnvironmentController and EnvironmentController.init then
+	local ok, err = pcall(EnvironmentController.init, remotes)
+	if not ok then
+		warn("[Client] EnvironmentController.init failed:", err)
+	end
+end
+
+if PlacementController and PlacementController.init then
+	local ok, err = pcall(PlacementController.init, remotes)
+	if not ok then
+		warn("[Client] PlacementController.init failed:", err)
+	end
+end
+
+if GameplayModeController and GameplayModeController.init then
+	local ok, err = pcall(GameplayModeController.init, remotes)
+	if not ok then
+		warn("[Client] GameplayModeController.init failed:", err)
+	end
+end
+
+if UIController and UIController.init then
+	local ok, err = pcall(UIController.init, remotes)
+	if not ok then
+		warn("[Client] UIController.init failed:", err)
+		return
+	end
+	print("[Client] City HUD initialized")
+else
+	warn("[Client] UIController missing — no HUD will appear")
+	return
+end
+
+local player = Players.LocalPlayer
+local function onCharacter(character: Model)
+	task.defer(function()
+		if GameplayModeController and GameplayModeController.shouldHideCharacter and GameplayModeController.shouldHideCharacter() then
+			for _, desc in character:GetDescendants() do
+				if desc:IsA("BasePart") then
+					desc.LocalTransparencyModifier = 1
+					desc.CanCollide = false
+				elseif desc:IsA("Decal") then
+					desc.Transparency = 1
+				end
+			end
+			local hrp = character:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				hrp.Anchored = true
+				hrp.CFrame = CFrame.new(0, -50, 0)
+			end
+		elseif GameplayModeController and GameplayModeController.applyMode then
+			GameplayModeController.applyMode(GameplayModeController.getMode(), nil)
+		end
+	end)
+end
+
+if player.Character then
+	onCharacter(player.Character)
+end
+player.CharacterAdded:Connect(onCharacter)
+
+if GameplayModeController and GameplayModeController.onModeChanged then
+	GameplayModeController.onModeChanged(function(mode)
+		local gui = player:FindFirstChild("PlayerGui")
+		if gui then
+			gui:SetAttribute("GameplayMode", mode)
+		end
+	end)
+end
+
+print("[Client] Ready — Manager / Citizen / Drive / Fly")
+print("[Client] M = toggle Manager/Citizen | Mode bar | F = enter/exit | V = 1st/3rd person")

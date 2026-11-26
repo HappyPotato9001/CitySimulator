@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset='utf-8'><title>Style study</title><meta name='viewport' content='width=device-width,initial-scale=1'><link rel='preconnect' href='https://fonts.googleapis.com'><link href='https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700;800&display=block' rel='stylesheet'><link rel='stylesheet' href='kit.css'><link id='preset' rel='stylesheet' href='styles/glass.css'><link rel='stylesheet' href='style.css'></head><body><div id='wrap'><div id='stage' style='height:1080px'><div class='stylepage'><header><h1>STYLE STUDY</h1><span>Measured from the supplied Cities: Skylines interface reference</span></header><div class='style-reference'><img src='ref.png'><img class='palette' src='ref_palette.png'></div><div class='token-notes'><h2>READ FROM THE REFERENCE</h2><p>Panel sample: <b>#2b4154</b> (43% of selected UI crop)</p><p>Secondary surfaces: <b>#1f2d37</b>, <b>#425868</b></p><p>Measured edge run: about 6 source pixels; scale down for the 1920 design canvas.</p><p>Look: flat dark-blue glass, cool gray text, thin edge, restrained cyan/green status color.</p></div><div class='sample-controls'><div class='samplebox'>CITY OVERVIEW <b>0</b><small>STARTING POPULATION</small></div><button class='sample-button'>DEFAULT</button><button class='sample-button selected'>SELECTED</button><button class='sample-button disabled'>UNAVAILABLE</button><div class='swatch cyan'>ACCENT · #45c2ed</div><div class='swatch green'>STATUS · #56c37a</div></div></div></div></div>
+<script>
+const q=new URLSearchParams(location.search);
+if(q.get('style'))document.getElementById('preset').href='styles/'+q.get('style')+'.css';
+function fit(){const w=document.getElementById('wrap');if(q.has('raw')){w.style.transform='none';return;}const h=document.getElementById('stage').offsetHeight;const s=Math.min(innerWidth/1920,innerHeight/h);w.style.transform='scale('+s+')';w.style.left=((innerWidth-1920*s)/2)+'px';w.style.top=((innerHeight-h*s)/2)+'px';}
+addEventListener('resize',fit);addEventListener('load',fit);fit();
+window.checkOverflow=()=>{
+  const stage=document.getElementById('stage'), overflow=[];
+  for(const el of stage.querySelectorAll('*')){
+    const s=getComputedStyle(el); if(s.display==='none'||s.visibility==='hidden'||s.position==='absolute'&&el.classList.contains('world'))continue;
+    const r=el.getBoundingClientRect(), p=stage.getBoundingClientRect();
+    if(r.width&&r.height&&(r.left<p.left-1||r.top<p.top-1||r.right>p.right+1||r.bottom>p.bottom+1))overflow.push({tag:el.tagName,cls:String(el.className).slice(0,60),text:(el.innerText||'').slice(0,45),rect:[Math.round(r.left-p.left),Math.round(r.top-p.top),Math.round(r.width),Math.round(r.height)]});
+  }
+  return {overflow,broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth).map(i=>i.src)};
+};
+if(q.has('check'))setTimeout(()=>console.log(JSON.stringify(checkOverflow())),300);
+</script></body></html>
