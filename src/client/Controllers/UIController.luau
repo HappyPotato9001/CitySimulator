@@ -2857,8 +2857,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	inspectPanel = panel(
 		gui,
 		"Inspect",
-		UDim2.new(0, inspectW, 0, 360),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 140)
+		UDim2.new(0, inspectW, 0, 280),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + Theme.Target.minTouch + Theme.Space.xs)
 	)
 	inspectPanel.Visible = false
 	Theme.applyPanelStyle(inspectPanel, true)

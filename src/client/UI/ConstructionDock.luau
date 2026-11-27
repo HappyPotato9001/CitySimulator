@@ -462,7 +462,12 @@ function ConstructionDock.mount(
 		root,
 		"ContextPanel",
 		UDim2.new(1, 0, 0, Theme.Layout.contextPanelHeight),
-		UDim2.new(0, 0, 0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
+		UDim2.new(
+			0,
+			0,
+			0,
+			-(Theme.Layout.contextPanelHeight + Theme.Layout.toolbarHeight + Theme.Space.md + Theme.Space.sm)
+		),
 		true
 	)
 	context.Visible = false
