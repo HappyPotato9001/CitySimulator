@@ -13,6 +13,12 @@ check("slot key stays separate from legacy key", SlotStorageCore.cityKey(42, 1) 
 check("index has exactly three empty slots", #SlotStorageCore.emptyIndex(42).slots == 3)
 check("empty slot allows new city", SlotStorageCore.canNewCity(SlotStorageCore.emptyIndex(42).slots[1]))
 check("occupied slot disallows new city", not SlotStorageCore.canNewCity({ slot = 1, occupied = true }))
+check(
+	"copying migration slot blocks new city",
+	not SlotStorageCore.canNewCity({ slot = 1, occupied = false, migrationState = "copying" })
+)
+local migrationTombstone = { slot = 1, occupied = false, migrationState = "complete" }
+check("empty slot may retain completed migration tombstone", SlotStorageCore.validateSummary(migrationTombstone))
 
 local index = SlotStorageCore.emptyIndex(42)
 local validIndex, indexError = SlotStorageCore.validateIndex(index, 42)

@@ -1,5 +1,6 @@
 -- Pure legacy-copy tests; run with `lune run tests/SlotMigrationCore.test.luau`.
 local SlotMigrationCore = require("../src/shared/SlotMigrationCore")
+local SlotDataIntegrity = require("../src/shared/SlotDataIntegrity")
 
 local function clone(value)
 	if typeof(value) ~= "table" then
@@ -51,9 +52,47 @@ local function makeAdapter(schemaVersion: number, options: any?)
 	local slot = nil
 	local indexMarked = false
 	local reads = 0
+	local stage = nil
+	local state = nil
+	local legacyReads = 0
 	local adapter = {
 		readLegacy = function()
+			legacyReads += 1
 			return true, legacy, nil
+		end,
+		readIndexState = function()
+			local summary = state or {}
+			if indexMarked then
+				summary = {
+					migrationState = "complete",
+					stagingKey = summary.stagingKey,
+					copyChecksum = summary.copyChecksum,
+					copySizeBytes = summary.copySizeBytes,
+				}
+			end
+			return { slots = { summary } }
+		end,
+		readStage = function()
+			if options.corruptStage then
+				local bad = clone(stage)
+				bad.cityName = "Corrupt Stage"
+				return true, bad, nil
+			end
+			return true, stage, nil
+		end,
+		writeStageIfEmpty = function(_, value)
+			if stage == nil then
+				stage = clone(value)
+			end
+			return true, stage, nil
+		end,
+		writeCopyingIndex = function(value)
+			if options.failCopying then
+				options.failCopying = false
+				return false
+			end
+			state = clone(value)
+			return true
 		end,
 		readSlot = function()
 			reads += 1
@@ -65,16 +104,42 @@ local function makeAdapter(schemaVersion: number, options: any?)
 		writeSlotIfEmpty = function(value)
 			if slot == nil then
 				slot = clone(value)
+				if options.changeSlotAfterWrite then
+					slot.cityName = "Changed during migration"
+				end
 				return true, slot, nil
 			end
 			return true, slot, nil
 		end,
-		markMigrated = function()
+		addMarker = function(value)
+			if options.failMarkerBeforeWrite then
+				options.failMarkerBeforeWrite = false
+				return false
+			end
+			if typeof(slot) ~= "table" then
+				return false
+			end
+			slot.migration = clone(value.migration)
+			if options.failMarkerAfterWrite then
+				options.failMarkerAfterWrite = false
+				return false
+			end
+			return true
+		end,
+		markComplete = function()
 			if options.failIndex then
 				options.failIndex = false
 				return false
 			end
 			indexMarked = true
+			if options.failAfterIndex then
+				options.failAfterIndex = false
+				return false
+			end
+			return true
+		end,
+		cleanupStage = function()
+			stage = nil
 			return true
 		end,
 		validate = function(value)
@@ -89,10 +154,18 @@ local function makeAdapter(schemaVersion: number, options: any?)
 			return valid, nil
 		end,
 		clone = clone,
-		encode = encode,
+		fingerprint = function(value)
+			return SlotDataIntegrity.fingerprint(value)
+		end,
+		serializedSize = function(value)
+			return #SlotDataIntegrity.encode(value)
+		end,
+		stageKey = function(_, _, copyId, checksum)
+			return "stage_" .. SlotDataIntegrity.checksum(copyId) .. "_" .. checksum
+		end,
 	}
 	return adapter, function()
-		return slot, indexMarked
+		return slot, indexMarked, stage, state, legacyReads
 	end
 end
 
@@ -123,7 +196,7 @@ do
 	local slot, marked = inspect()
 	check(
 		"migration double-run recognizes the same copy",
-		first == "migrated" and second == "migrated" and marked and slot.migration.copyId ~= nil
+		first == "migrated" and second == "complete" and marked and slot.migration.copyId ~= nil
 	)
 	local legacyAfterOk, legacyAfterValue = adapter.readLegacy()
 	check(
@@ -144,14 +217,41 @@ do
 end
 
 do
-	local adapter, inspect = makeAdapter(2, { failReadNumber = 2 })
+	local adapter, inspect = makeAdapter(2, { failReadNumber = 3 })
 	local first = SlotMigrationCore.run(99, "u_99", adapter)
 	local afterFirst = inspect()
 	local second = SlotMigrationCore.run(99, "u_99", adapter)
 	local slot, marked = inspect()
 	check(
-		"mid-migration failure keeps copied slot retryable",
+		"mid-migration failure resumes from stage without replacing verified slot",
 		first == "retry" and afterFirst ~= nil and second == "migrated" and marked and slot ~= nil
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failMarkerBeforeWrite = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local markerless = clone(inspect())
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local marked = inspect()
+	check(
+		"crash after markerless verification resumes into marker step",
+		first == "retry"
+			and markerless ~= nil
+			and markerless.migration == nil
+			and second == "migrated"
+			and marked.migration ~= nil
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { changeSlotAfterWrite = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot, marked = inspect()
+	check(
+		"markerless slot checksum conflict stops without overwrite",
+		first == "retry" and second == "conflict" and slot.cityName == "Changed during migration" and not marked
 	)
 end
 
@@ -164,6 +264,70 @@ do
 		"index failure retries without replacing verified slot",
 		first == "retry" and second == "migrated" and marked and slot ~= nil
 	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failCopying = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot1, _, stage1 = inspect()
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot2, marked2 = inspect()
+	check(
+		"crash after verified stage write safely retries",
+		first == "retry" and slot1 == nil and stage1 ~= nil and second == "migrated" and slot2 ~= nil and marked2
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failMarkerAfterWrite = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local _, _, _, _, legacyReadsBeforeRetry = inspect()
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot, marked, _, _, legacyReadsAfterRetry = inspect()
+	check(
+		"crash after marker write resumes only from staging",
+		first == "retry"
+			and second == "migrated"
+			and slot ~= nil
+			and marked
+			and legacyReadsBeforeRetry == 1
+			and legacyReadsAfterRetry == 1
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failAfterIndex = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local _, marked, stage = inspect()
+	check(
+		"crash after completed index retries cleanup without legacy read",
+		first == "retry" and second == "complete" and marked and stage == nil
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failIndex = true, corruptStage = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local slotBefore, markedBefore = inspect()
+	local retry = SlotMigrationCore.run(99, "u_99", adapter)
+	local slotAfter, markedAfter = inspect()
+	check(
+		"corrupt stage fails closed during copying retry",
+		first == "retry"
+			and slotBefore ~= nil
+			and not markedBefore
+			and retry == "retry"
+			and slotAfter == slotBefore
+			and not markedAfter
+	)
+end
+
+do
+	local marker = { sourceKey = "u_99", sourceSchemaVersion = 2, copyId = "stable-copy" }
+	local snapshot = SlotMigrationCore.attachMarkerForSave({ cityName = "Autosave City" }, marker)
+	marker.copyId = "mutated"
+	check("migration marker survives autosave snapshot without aliasing", snapshot.migration.copyId == "stable-copy")
 end
 
 print(string.format("%d pure migration checks passed", checks))
