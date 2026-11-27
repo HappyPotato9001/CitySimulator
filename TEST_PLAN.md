@@ -13,6 +13,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | MP-3 | Server shutdown save | Not run | |
 | DS-1 | Test-experience save/rejoin round trip | Not run | |
 | DS-2 | DataStore outage/failure safety | Not run | |
+| DS-3 | Studio without API access shows temporary city slots instead of unavailable list | Not run | |
 | SLOT-1 | Three-slot create/load/isolation | Not run | |
 | SLOT-2 | Occupied slot offers Load/Delete; New City rejects occupied slot | Not run | |
 | SLOT-3 | Typed-name soft delete, backup retained 30+ days, restore runbook | Not run | |
@@ -118,6 +119,15 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 5. Repeat for slot-index and slot-blob writes after those stores exist. Verify no partial migration marker is left after either write fails.
 
 **Expected:** A failed read blocks destructive replacement; a failed city/slot write preserves the prior good value and leaves migration unmarked. Error text tells the player to retry without claiming success.
+
+## DS-3 — Studio preview without API access
+
+1. In Studio only, disable API Services and start a fresh local server.
+2. Confirm the title menu lists three empty slots and shows the temporary-storage notice instead of “City list unavailable.”
+3. Create a city and confirm it runs and saves during that server session.
+4. Stop and start a new server; confirm the temporary city is gone. Do not run this test against production data.
+
+**Expected:** Studio remains playable using session-local slot summaries, leases, and city data. The UI clearly says these saves are temporary. Live servers continue to fail closed if cloud storage is unavailable.
 
 ## SLOT-1 — Slot behavior
 

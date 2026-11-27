@@ -365,9 +365,11 @@ function TitleMenuController.refresh()
 	slotSummaries = result.slots or {}
 	selectedPage = "Slots"
 	setMessage(
-		result.migrationConflict and result.message
-			or "Choose an empty slot for a new city or load one of your saved cities.",
-		if result.migrationConflict then Theme.Colors.warning else Theme.Colors.textDim
+		if result.temporaryStorage
+			then "Studio preview: cities are temporary and will reset when this session ends."
+			elseif result.migrationConflict then result.message
+			else "Choose an empty slot for a new city or load one of your saved cities.",
+		if result.temporaryStorage or result.migrationConflict then Theme.Colors.warning else Theme.Colors.textDim
 	)
 	renderSlots()
 end

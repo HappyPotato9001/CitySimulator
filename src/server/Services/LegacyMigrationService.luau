@@ -93,13 +93,18 @@ local function releaseLegacyLock(userId: number, token: string)
 end
 
 function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
-	if not cityStore or not lockStore then
-		return "retry", "City storage is unavailable. Please retry later."
-	end
 	local userId = player.UserId
 	local existingIndex, indexError = SlotStorageService.getIndex(player)
 	if not existingIndex then
 		return "retry", indexError or "City slots could not be checked"
+	end
+	if SlotStorageService.isUsingMemoryFallback() then
+		-- Studio without API access has no cloud legacy data to migrate. Keep the
+		-- preview isolated and do not attempt cloud locks or migration writes.
+		return "empty", nil
+	end
+	if not cityStore or not lockStore then
+		return "retry", "City storage is unavailable. Please retry later."
 	end
 	if existingIndex.slots[1].migrationState == "complete" then
 		local completed = existingIndex.slots[1]

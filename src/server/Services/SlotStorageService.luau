@@ -3,6 +3,7 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
@@ -12,6 +13,53 @@ local TextFilteringService = require(script.Parent.TextFilteringService)
 local SlotStorageService = {}
 local indexStore: GlobalDataStore? = nil
 local lockStore: GlobalDataStore? = nil
+local studioMemoryFallback = false
+local memoryIndexes: { [number]: SlotStorageCore.SlotIndex } = {}
+local memoryLeases: { [string]: any } = {}
+
+local function studioFallbackAllowed(): boolean
+	return RunService:IsStudio() and SaveConfig.ALLOW_MEMORY_FALLBACK
+end
+
+local function enableStudioMemoryFallback(): boolean
+	if not studioFallbackAllowed() then
+		return false
+	end
+	if not studioMemoryFallback then
+		studioMemoryFallback = true
+		warn("[SlotStorageService] DataStore access failed in Studio; city slots are temporary for this Studio session")
+	end
+	return true
+end
+
+local function readMemoryIndex(userId: number): SlotStorageCore.SlotIndex
+	return memoryIndexes[userId] or SlotStorageCore.emptyIndex(userId)
+end
+
+local function writeMemorySummary(userId: number, summary: SlotStorageCore.SlotSummary): boolean
+	local index = readMemoryIndex(userId)
+	local copy = table.clone(index)
+	copy.slots = table.clone(index.slots)
+	copy.slots[summary.slot] = table.clone(summary)
+	memoryIndexes[userId] = copy
+	return true
+end
+
+local function acquireMemoryLease(userId: number, slot: number, token: string): boolean
+	local key = SlotStorageCore.lockKey(userId, slot)
+	local now = os.time()
+	local lease, acquired = SlotStorageCore.acquireLease(memoryLeases[key], {
+		token = token,
+		jobId = game.JobId,
+		expiresAt = now + SaveConfig.LOCK_TTL_SECONDS,
+	}, now)
+	memoryLeases[key] = lease
+	return acquired and lease.token == token
+end
+
+function SlotStorageService.isUsingMemoryFallback(): boolean
+	return studioMemoryFallback
+end
 
 local indexStoreOk, indexStoreResult = pcall(function()
 	return DataStoreService:GetDataStore(SaveConfig.SLOT_INDEX_STORE_NAME)
@@ -33,13 +81,22 @@ end
 
 function SlotStorageService.getIndex(player: Player): (SlotStorageCore.SlotIndex?, string?)
 	local userId = player.UserId
+	if studioMemoryFallback then
+		return readMemoryIndex(userId), nil
+	end
 	if not indexStore then
+		if enableStudioMemoryFallback() then
+			return readMemoryIndex(userId), nil
+		end
 		return nil, "City slot storage is unavailable. Please retry later."
 	end
 	local ok, value = pcall(function()
 		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
 	end)
 	if not ok then
+		if enableStudioMemoryFallback() then
+			return readMemoryIndex(userId), nil
+		end
 		return nil, "Could not load city slots. Please retry."
 	end
 	if value == nil then
@@ -67,7 +124,9 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 		return false
 	end
 	if not indexStore then
-		return false
+		if not enableStudioMemoryFallback() then
+			return false
+		end
 	end
 	local userId = player.UserId
 	local safeSummary = table.clone(summary)
@@ -78,6 +137,9 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 			return false
 		end
 		safeSummary.name = filtered
+	end
+	if studioMemoryFallback then
+		return writeMemorySummary(userId, safeSummary)
 	end
 	for attempt = 1, 3 do
 		local validIndex = true
@@ -129,13 +191,22 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 end
 
 function SlotStorageService.getIndexState(userId: number): SlotStorageCore.SlotIndex?
+	if studioMemoryFallback then
+		return readMemoryIndex(userId)
+	end
 	if not indexStore then
+		if enableStudioMemoryFallback() then
+			return readMemoryIndex(userId)
+		end
 		return nil
 	end
 	local ok, value = pcall(function()
 		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
 	end)
 	if not ok then
+		if enableStudioMemoryFallback() then
+			return readMemoryIndex(userId)
+		end
 		return nil
 	end
 	if value == nil then
@@ -147,7 +218,16 @@ end
 function SlotStorageService.acquire(userId: number, slot: number, suppliedToken: string?): (string?, string?)
 	local token = suppliedToken or HttpService:GenerateGUID(false)
 	local now = os.time()
+	if studioMemoryFallback then
+		if acquireMemoryLease(userId, slot, token) then
+			return token, nil
+		end
+		return nil, "This city is open in another Studio session."
+	end
 	if not lockStore then
+		if enableStudioMemoryFallback() and acquireMemoryLease(userId, slot, token) then
+			return token, nil
+		end
 		return nil, "City session locks are unavailable. Please retry later."
 	end
 	local candidate = { token = token, jobId = game.JobId, expiresAt = now + SaveConfig.LOCK_TTL_SECONDS }
@@ -170,6 +250,11 @@ function SlotStorageService.acquire(userId: number, slot: number, suppliedToken:
 end
 
 function SlotStorageService.release(userId: number, slot: number, token: string): boolean
+	if studioMemoryFallback then
+		local key = SlotStorageCore.lockKey(userId, slot)
+		memoryLeases[key] = SlotStorageCore.releaseLease(memoryLeases[key], token)
+		return true
+	end
 	if not lockStore then
 		return false
 	end
@@ -182,6 +267,13 @@ function SlotStorageService.release(userId: number, slot: number, token: string)
 end
 
 function SlotStorageService.refresh(userId: number, slot: number, token: string): boolean
+	if studioMemoryFallback then
+		local key = SlotStorageCore.lockKey(userId, slot)
+		local refreshed, ok =
+			SlotStorageCore.refreshLease(memoryLeases[key], token, os.time(), SaveConfig.LOCK_TTL_SECONDS)
+		memoryLeases[key] = refreshed
+		return ok
+	end
 	if not lockStore then
 		return false
 	end

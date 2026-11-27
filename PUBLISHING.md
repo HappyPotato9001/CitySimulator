@@ -72,6 +72,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 - Each server has one active shared city session; the host selects one of three personal city slots from the title menu. Guests join the host's active city.
 - DataStore persistence requires a published experience. Studio without API access uses an in-memory fallback that does not persist after the server stops.
+- When Studio DataStore access fails, the title menu falls back to temporary in-memory slot summaries and displays a notice. Use a separate published test experience with API Services enabled to test persistent saves.
 - The source build can be verified with Rojo, but final multiplayer, device, and DataStore behavior must be tested in Roblox Studio.
 - If the host's final save fails while leaving, the server preserves the last successful save, freezes the current session, and leaves the slot lease to expire normally so another server cannot immediately load stale data. Changes since that last save may be lost; verify the host-leave test in Studio.
 

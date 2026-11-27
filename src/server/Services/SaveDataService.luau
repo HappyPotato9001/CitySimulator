@@ -65,6 +65,8 @@ local remotes: any = nil
 local cityStore: DataStore? = nil
 local lockStore: DataStore? = nil
 local memoryFallback: { [string]: any } = {} -- Studio without API Services
+local memoryLocks: { [string]: any } = {}
+local usingStudioMemoryLock = false
 
 local ownerPlayer: Player? = nil
 local sessionToken: string = ""
@@ -143,6 +145,12 @@ local function withRetries(label: string, fn: () -> any): (boolean, any)
 end
 
 local function getAsync(key: string): (boolean, any)
+	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and usingStudioMemoryLock then
+		return true, memoryFallback[key]
+	end
+	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and memoryFallback[key] ~= nil then
+		return true, memoryFallback[key]
+	end
 	if cityStore then
 		local ok, result = withRetries("GetAsync", function()
 			return cityStore:GetAsync(key)
@@ -153,6 +161,7 @@ local function getAsync(key: string): (boolean, any)
 		-- Studio: DataStore often errors when place isn't published / API flaky
 		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
 			warn("[SaveDataService] DataStore GetAsync failed in Studio — using memory fallback")
+			usingStudioMemoryLock = true
 			return true, memoryFallback[key]
 		end
 		return false, result
@@ -164,12 +173,25 @@ local function getAsync(key: string): (boolean, any)
 end
 
 local function setAsync(key: string, value: any): boolean
+	if usingStudioMemoryLock and IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
+		memoryFallback[key] = value
+		return true
+	end
 	if cityStore then
 		local ok = withRetries("SetAsync", function()
 			cityStore:SetAsync(key, value)
 			return true
 		end)
-		return ok
+		if ok then
+			return true
+		end
+		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
+			usingStudioMemoryLock = true
+			memoryFallback[key] = value
+			warn("[SaveDataService] DataStore write failed in Studio — save is temporary for this session")
+			return true
+		end
+		return false
 	end
 	if SaveConfig.ALLOW_MEMORY_FALLBACK then
 		memoryFallback[key] = value
@@ -583,13 +605,39 @@ local function filterStoredNames(blob: Types.SaveBlobV1, player: Player)
 	end
 end
 
+local function acquireStudioMemoryLock(key: string, userId: number): boolean
+	local firstFallbackLock = not usingStudioMemoryLock
+	usingStudioMemoryLock = true
+	local now = os.time()
+	local lease, acquired = SlotStorageCore.acquireLease(memoryLocks[key], {
+		token = sessionToken,
+		userId = userId,
+		jobId = game.JobId,
+		expiresAt = now + SaveConfig.LOCK_TTL_SECONDS,
+	}, now)
+	memoryLocks[key] = lease
+	lockHeld = acquired and lease.token == sessionToken
+	if firstFallbackLock then
+		warn(
+			"[SaveDataService] Session lock uses Studio-only memory fallback; saves will not persist after Studio closes"
+		)
+	end
+	return lockHeld
+end
+
 local function tryAcquireLock(userId: number, slot: number): boolean
 	sessionToken = newToken()
+	local key = lockKey(userId, slot)
+	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and usingStudioMemoryLock then
+		return acquireStudioMemoryLock(key, userId)
+	end
 	if not lockStore then
+		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
+			return acquireStudioMemoryLock(key, userId)
+		end
 		lockHeld = false
 		return false
 	end
-	local key = lockKey(userId, slot)
 	local ok, result = withRetries("LockUpdate", function()
 		return lockStore:UpdateAsync(key, function(current)
 			local now = os.time()
@@ -608,7 +656,9 @@ local function tryAcquireLock(userId: number, slot: number): boolean
 		lockHeld = true
 		return true
 	end
-	-- Fail closed in Studio too: a failed or contended lock is never bypassed.
+	-- Do not bypass a lock conflict, or a failed lock request, with a local lease.
+	-- The title-menu index check already selects the Studio fallback when cloud
+	-- storage is unavailable; getting here means the cloud lock must be honored.
 	lockHeld = false
 	return false
 end
@@ -616,6 +666,16 @@ end
 local function refreshLock(): boolean
 	if not lockHeld or not ownerPlayer or not activeSlot then
 		return false
+	end
+	if usingStudioMemoryLock and IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
+		local key = lockKey(ownerPlayer.UserId, activeSlot)
+		local refreshed, ok =
+			SlotStorageCore.refreshLease(memoryLocks[key], sessionToken, os.time(), SaveConfig.LOCK_TTL_SECONDS)
+		memoryLocks[key] = refreshed
+		if not ok then
+			lockHeld = false
+		end
+		return ok
 	end
 	if not lockStore then
 		return cityStore == nil and SaveConfig.ALLOW_MEMORY_FALLBACK
@@ -642,7 +702,10 @@ local function releaseLock()
 	end
 	local userId = ownerPlayer.UserId
 	local slot = activeSlot
-	if lockStore and slot then
+	if usingStudioMemoryLock and slot then
+		local key = lockKey(userId, slot)
+		memoryLocks[key] = SlotStorageCore.releaseLease(memoryLocks[key], sessionToken)
+	elseif lockStore and slot then
 		pcall(function()
 			lockStore:UpdateAsync(lockKey(userId, slot), function(current)
 				if typeof(current) == "table" and current.token == sessionToken then
@@ -887,7 +950,11 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 	end
 	local summaryOccupied = summary.occupied
 	local slotProbe: any = nil
-	if cityStore and (action == "New" or action == "Load" and not summaryOccupied) then
+	if
+		cityStore
+		and not SlotStorageService.isUsingMemoryFallback()
+		and (action == "New" or action == "Load" and not summaryOccupied)
+	then
 		local probeOk, probeValue = pcall(function()
 			return cityStore:GetAsync(cityKey(player.UserId, requestedSlot))
 		end)
@@ -1272,7 +1339,13 @@ function SaveDataService.getSlotIndexFor(player: Player): any
 			return { ok = false, message = "Your city list could not finish refreshing. Please retry." }
 		end
 	end
-	return { ok = true, isHost = true, title = "City Foundry", slots = index.slots }
+	return {
+		ok = true,
+		isHost = true,
+		title = "City Foundry",
+		slots = index.slots,
+		temporaryStorage = SlotStorageService.isUsingMemoryFallback(),
+	}
 end
 
 function SaveDataService.selectCitySlot(player: Player, slot: number, action: string): (boolean, string)
