@@ -709,6 +709,7 @@ export type SaveStatusSnapshot = {
 
 export type SaveBlobV1 = {
 	schemaVersion: number,
+	migration: { sourceKey: string, sourceSchemaVersion: number, copyId: string }?,
 	cityName: string,
 	ownerUserId: number,
 	createdAt: number,
