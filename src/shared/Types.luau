@@ -218,6 +218,7 @@ export type BuildingData = {
 	landValue: number,
 	operational: boolean,
 	styleSeed: number?,
+	largeBuilding: { templateId: string, rotation: number }?,
 	utilities: BuildingUtilityStatus?,
 	pollutionScore: number?, -- Phase 13: local pollution sample for overlays
 }
@@ -772,6 +773,7 @@ export type SaveBlobV1 = {
 			landValue: number,
 			operational: boolean,
 			styleSeed: number?,
+			largeBuilding: { templateId: string, rotation: number }?, -- v5; x/z above are the anchor cell
 		}
 	},
 	transit: {

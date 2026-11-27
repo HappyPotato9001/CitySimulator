@@ -56,4 +56,75 @@ if migrated then
 	check("current save JSON round trip validates", roundTrip ~= nil)
 end
 
+for version = 1, 4 do
+	local oldSave = SaveValidator.createEmpty(12345, "Legacy v" .. tostring(version)) :: any
+	oldSave.schemaVersion = version
+	local loaded, loadIssues = SaveValidator.validate(oldSave, 12345)
+	check("v" .. tostring(version) .. " save loads", loaded ~= nil and #loadIssues == 0)
+	check("v" .. tostring(version) .. " save remains legacy schema", loaded ~= nil and loaded.schemaVersion == 4)
+end
+
+local towerSave = SaveValidator.createEmpty(12345, "Tower City") :: any
+towerSave.schemaVersion = 5
+towerSave.zones = {}
+for dx = 0, 1 do
+	for dz = 0, 1 do
+		table.insert(towerSave.zones, {
+			x = 20 + dx,
+			z = 20 + dz,
+			zoneType = "Commercial",
+			buildingId = "b1",
+		})
+	end
+end
+towerSave.buildings = {
+	{
+		id = "b1",
+		x = 20,
+		z = 20,
+		zoneType = "Commercial",
+		level = 5,
+		capacity = 34,
+		occupied = 0,
+		status = "Ok",
+		upgradeProgress = 0,
+		abandonmentProgress = 0,
+		landValue = 50,
+		operational = true,
+		styleSeed = 9271,
+		largeBuilding = { templateId = "office_tower_2x2", rotation = 90 },
+	},
+}
+local towerValidated, towerIssues = SaveValidator.validate(towerSave, 12345)
+check("v5 tower validates", towerValidated ~= nil and #towerIssues == 0)
+check(
+	"v5 validator preserves anchor template and rotation",
+	towerValidated ~= nil
+		and towerValidated.buildings[1].x == 20
+		and towerValidated.buildings[1].z == 20
+		and towerValidated.buildings[1].largeBuilding ~= nil
+		and towerValidated.buildings[1].largeBuilding.templateId == "office_tower_2x2"
+		and towerValidated.buildings[1].largeBuilding.rotation == 90
+)
+check("empty city stays v4", SaveValidator.schemaVersionForBuildings({}) == 4)
+check("city with tower bumps lazily to v5", SaveValidator.schemaVersionForBuildings(towerSave.buildings) == 5)
+check(
+	"feature OFF refuses tower load without deleting its record",
+	not SaveValidator.canLoadLargeBuildings(towerSave.buildings, false)
+		and SaveValidator.containsLargeBuildings(towerSave.buildings)
+)
+local oldLoader, oldLoaderError = SaveValidator.migrate(towerSave, 4)
+check("v4 loader rejects v5 tower save", oldLoader == nil and oldLoaderError ~= nil)
+
+local corruptTower = HttpService:JSONDecode(HttpService:JSONEncode(towerSave))
+corruptTower.buildings[1].largeBuilding.templateId = "unknown_tower"
+local corruptValidated = SaveValidator.validate(corruptTower, 12345)
+check("corrupt v5 tower is rejected before a save can be written", corruptValidated == nil)
+
+if towerValidated then
+	local towerRoundTrip = HttpService:JSONDecode(HttpService:JSONEncode(towerValidated))
+	local roundTripValid, roundTripIssues = SaveValidator.validate(towerRoundTrip, 12345)
+	check("v5 tower JSON round trip", roundTripValid ~= nil and #roundTripIssues == 0)
+end
+
 print(string.format("[CitySimulator self-test] %d checks passed", passed))

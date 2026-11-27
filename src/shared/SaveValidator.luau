@@ -7,6 +7,7 @@ local Config = require(script.Parent.Config)
 local SaveConfig = require(script.Parent.SaveConfig)
 local ReleaseConfig = require(script.Parent.ReleaseConfig)
 local UtilityConfig = require(script.Parent.UtilityConfig)
+local LargeBuildingRules = require(script.Parent.LargeBuildingRules)
 local Types = require(script.Parent.Types)
 
 local SaveValidator = {}
@@ -78,7 +79,7 @@ end
 function SaveValidator.createEmpty(ownerUserId: number, cityName: string?): Types.SaveBlobV1
 	local now = os.time()
 	return {
-		schemaVersion = SaveConfig.SCHEMA_VERSION,
+		schemaVersion = SaveConfig.LEGACY_SCHEMA_VERSION,
 		cityName = cityName or "New City",
 		ownerUserId = ownerUserId,
 		createdAt = now,
@@ -151,7 +152,7 @@ local function defaultServiceBudgets()
 end
 
 --- Migrate older schemas toward current (v1 → v2 adds Phase 7 fields).
-function SaveValidator.migrate(raw: any): (Types.SaveBlobV1?, string?)
+function SaveValidator.migrate(raw: any, maxSupportedVersion: number?): (Types.SaveBlobV1?, string?)
 	if typeof(raw) ~= "table" then
 		return nil, "Save is not a table"
 	end
@@ -159,11 +160,17 @@ function SaveValidator.migrate(raw: any): (Types.SaveBlobV1?, string?)
 	if typeof(version) ~= "number" then
 		return nil, "Missing schemaVersion"
 	end
-	if version > SaveConfig.SCHEMA_VERSION then
-		return nil, string.format("Save schema %d is newer than supported %d", version, SaveConfig.SCHEMA_VERSION)
+	local supportedVersion = maxSupportedVersion or SaveConfig.SCHEMA_VERSION
+	if version > supportedVersion then
+		return nil, string.format("Save schema %d is newer than supported %d", version, supportedVersion)
 	end
 	if version < 1 then
 		return nil, "Unsupported schema version"
+	end
+	if version < 5 then
+		-- v1-v4 remain their original format. The optional tower metadata is
+		-- accepted only in an explicitly versioned v5 blob.
+		raw.schemaVersion = 4
 	end
 	if version < 2 then
 		if typeof(raw.services) ~= "table" then
@@ -215,8 +222,26 @@ function SaveValidator.migrate(raw: any): (Types.SaveBlobV1?, string?)
 	return raw :: Types.SaveBlobV1, nil
 end
 
+function SaveValidator.containsLargeBuildings(buildings: { any }): boolean
+	for _, building in buildings do
+		if typeof(building) == "table" and building.largeBuilding ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+function SaveValidator.schemaVersionForBuildings(buildings: { any }): number
+	return if SaveValidator.containsLargeBuildings(buildings) then 5 else SaveConfig.LEGACY_SCHEMA_VERSION
+end
+
+function SaveValidator.canLoadLargeBuildings(buildings: { any }, featureEnabled: boolean): boolean
+	return featureEnabled or not SaveValidator.containsLargeBuildings(buildings)
+end
+
 function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBlobV1?, { string })
 	local issues: { string } = {}
+	local originalVersion = if typeof(raw) == "table" then raw.schemaVersion else nil
 	local migrated, migErr = SaveValidator.migrate(raw)
 	if not migrated then
 		return nil, { migErr or "Migration failed" }
@@ -228,7 +253,8 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		return nil, issues
 	end
 
-	blob.schemaVersion = SaveConfig.SCHEMA_VERSION
+	local sourceVersion = migrated.schemaVersion
+	blob.schemaVersion = sourceVersion
 	local safeCityName = if typeof(blob.cityName) == "string" then truncateUtf8(blob.cityName, 40) else nil
 	blob.cityName = if safeCityName and safeCityName ~= "" then safeCityName else "City"
 	blob.ownerUserId = clampInt(blob.ownerUserId, 1, 2 ^ 53, expectedOwner or 1)
@@ -470,9 +496,17 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	local buildings = {}
 	local bIds: { [string]: boolean } = {}
 	local bCells: { [string]: boolean } = {}
+	local zoneTypesByCell: { [string]: string } = {}
+	for _, zone in blob.zones do
+		zoneTypesByCell[zone.x .. "," .. zone.z] = zone.zoneType
+	end
+	local hasLargeBuilding = false
 	if typeof(blob.buildings) == "table" then
 		for _, b in blob.buildings do
 			if #buildings >= SaveConfig.MAX_BUILDINGS then
+				if sourceVersion == 5 then
+					return nil, { "Version 5 building list is too large to verify safely" }
+				end
 				table.insert(issues, "Buildings truncated")
 				break
 			end
@@ -481,12 +515,37 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local z = clampInt(b.z, 0, Config.MAP_CELLS - 1, -1)
 				local id = if typeof(b.id) == "string" then b.id else ("b" .. tostring(#buildings + 1))
 				local cellKey = x .. "," .. z
+				local largeBuilding = b.largeBuilding
+				if originalVersion == 4 and largeBuilding ~= nil then
+					return nil, { "Large buildings require save schema v5" }
+				end
+				if largeBuilding ~= nil then
+					if
+						sourceVersion ~= 5
+						or typeof(largeBuilding) ~= "table"
+						or largeBuilding.templateId ~= LargeBuildingRules.TEMPLATE_ID
+						or not LargeBuildingRules.isRotation(largeBuilding.rotation)
+					then
+						return nil, { "Large building data is invalid" }
+					end
+					if
+						x < 0
+						or z < 0
+						or b.zoneType ~= "Commercial"
+						or bIds[id]
+						or bCells[cellKey]
+						or roadSeen[cellKey]
+					then
+						return nil, { "Office tower anchor is invalid or occupied" }
+					end
+					hasLargeBuilding = true
+				end
 				if x >= 0 and z >= 0 and not bIds[id] and not bCells[cellKey] and not roadSeen[cellKey] then
 					bIds[id] = true
 					bCells[cellKey] = true
 					local level = clampInt(b.level, 1, Config.BUILDING_MAX_LEVEL, 1)
 					local cap = clampInt(b.capacity, 1, 500, Config.BUILDING_LEVELS[level].capacity)
-					table.insert(buildings, {
+					local safeBuilding = {
 						id = id,
 						x = x,
 						z = z,
@@ -500,12 +559,40 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 						landValue = clampInt(b.landValue, 0, 100, Config.LAND_VALUE_BASE),
 						operational = b.operational ~= false,
 						styleSeed = if typeof(b.styleSeed) == "number" then math.floor(b.styleSeed) else nil,
-					})
+					}
+					if largeBuilding ~= nil then
+						if b.zoneType ~= "Commercial" then
+							return nil, { "Office tower must be on Commercial zoning" }
+						end
+						for _, cell in LargeBuildingRules.cells(x, z) do
+							local footprintKey = cell.x .. "," .. cell.z
+							if
+								cell.x >= Config.MAP_CELLS
+								or cell.z >= Config.MAP_CELLS
+								or roadSeen[footprintKey]
+								or (footprintKey ~= cellKey and bCells[footprintKey])
+								or zoneTypesByCell[footprintKey] ~= "Commercial"
+							then
+								return nil, { "Office tower footprint is incomplete or overlaps another item" }
+							end
+							bCells[footprintKey] = true
+						end
+						safeBuilding.largeBuilding = {
+							templateId = LargeBuildingRules.TEMPLATE_ID,
+							rotation = largeBuilding.rotation,
+						}
+					end
+					table.insert(buildings, safeBuilding)
 				end
 			end
 		end
 	end
 	blob.buildings = buildings
+	if sourceVersion == 5 and not hasLargeBuilding then
+		return nil, { "Save schema v5 requires at least one large building" }
+	elseif sourceVersion < 5 and hasLargeBuilding then
+		return nil, { "Large buildings require save schema v5" }
+	end
 
 	-- Transit
 	if typeof(blob.transit) ~= "table" then

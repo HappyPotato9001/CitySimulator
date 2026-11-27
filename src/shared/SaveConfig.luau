@@ -6,7 +6,8 @@
 
 local SaveConfig = {}
 
-SaveConfig.SCHEMA_VERSION = 4 -- Phase 9: economy policy, trade, tourism, resources
+SaveConfig.SCHEMA_VERSION = 5 -- Phase 18: optional large-building footprints
+SaveConfig.LEGACY_SCHEMA_VERSION = 4 -- Saves without large buildings remain v4.
 SaveConfig.DATASTORE_NAME = "CitySimulator_City_v1"
 SaveConfig.LOCK_STORE_NAME = "CitySimulator_Lock_v1"
 SaveConfig.SLOT_INDEX_STORE_NAME = "CitySimulator_SlotIndex_v1"
