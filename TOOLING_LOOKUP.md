@@ -26,8 +26,11 @@ After installation, use the exact requested sequence: StyLua `--check` (report o
 - StyLua 2.6.0 `--check src tests`: passed after formatting; no diff output.
 - Selene 0.32.0 `src tests`: latest run 0 errors, 147 warnings, 0 parse errors. Three original errors were fixed in commit `f8617cb`; slot integration added two warnings and remaining warnings are unused values/style suggestions.
 - Luau analyzer 0.748 was invoked on shared, server, then client. It emitted cascading unknown Roblox globals/types (`game`, `Instance`, `Enum`, etc.), unknown `script`, and unsupported instance-based `require` diagnostics because standalone CLI has no Roblox API definitions or Rojo sourcemap input. These runs are inconclusive, not a pass.
-- Lune 0.11.1 `run tests/SlotStorageCore.test.luau`: 17 pure slot checks passed. The original Studio harness remains Studio-only because it requires Roblox services and `Vector3`/`HttpService`.
-- Lune 0.11.1 `run tests/SlotMigrationCore.test.luau`: 14 pure migration checks passed, including v1–v4, corrupt input, occupied-slot conflict, legacy preservation, double-run, mid-copy read failure, and index-update retry.
-- Rojo builds succeeded after the parse fix, Selene fixes, and slot-storage foundation.
-- Latest full-source StyLua check passed; latest Rojo build passed with slot menu/session changes.
+- Lune 0.11.1 `run tests/SlotStorageCore.test.luau`: 19 pure slot and lease checks passed.
+- Lune 0.11.1 `run tests/SlotMigrationCore.test.luau`: 21 pure migration checks passed; they cover v1–v4, corrupt/occupied data, stage/index/marker interruption, checksum conflict, double-run, cleanup retry, legacy preservation, and marker persistence in save snapshots.
+- Lune 0.11.1 `run tests/SlotDeletionCore.test.luau`: 10 pure delete/recovery checks passed, including race, lease loss, interruption, retry, backup safety, and restore refusal for a live slot.
+- Rojo build passed. StyLua `--check` passed on the modified storage, migration, deletion, service, and test modules; the full `src tests` check still reports pre-existing formatting differences in unrelated files, including `init.server.luau`.
+- Targeted Selene on modified slot modules reports 0 errors, 2 pre-existing warnings in `SaveDataService.luau`; full `src tests` reports 0 errors and 139 warnings and exits nonzero under the repo warning policy.
+- Luau analyzer 0.748 passes on the pure shared cores. Server-service analysis exits nonzero with unsupported Roblox globals/types and instance-based `require` mappings, so those diagnostics are not a Studio type check.
+- Roblox Studio and live/test-experience DataStore tests remain **Not run**.
 

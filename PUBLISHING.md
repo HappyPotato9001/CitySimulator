@@ -30,6 +30,15 @@ Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblo
 5. If the current release is unstable, restore the last known-good place version through Creator Dashboard version history. Reopen access only after a new test-experience save/rejoin and multiplayer pass succeeds.
 6. If a remote exploit or unsafe content is suspected, close the experience first, then patch and verify the server-side path. Do not rely on client UI hiding or a client-only toggle.
 
+### Slot delete and migration recovery
+
+- **Delete interrupted before tombstone:** the slot still contains the city. Retry deletion; it creates and verifies a fresh unique backup. Never overwrite a backup key or remove the legacy `u_<UserId>` value.
+- **Delete interrupted after tombstone:** retry the delete/index step. The server verifies the tombstone's backup before making the slot index empty. If the tombstone or backup fails verification, leave both untouched and stop.
+- **Manual restore:** restore only if the destination slot still contains the exact tombstone. Use a conditional `UpdateAsync` that returns the verified backup only for that tombstone and returns nil for every other value. Verify the restored payload before updating the slot summary. Never overwrite a city created after deletion.
+- **Migration `copying` state:** slot 1 is blocked. Retry only from the recorded deterministic staging key and recorded checksum/size. Missing/corrupt stage or a markerless slot mismatch is a conflict: preserve legacy, stage, index, and slot values; do not auto-repair or reread legacy.
+- **Orphan stage key:** a crash before the index entered `copying` may leave a stage with no index reference. Do not automatically delete it. Record the user id, key, checksum/size, and test experience; remove manually only after proving no index references it.
+- The old marker-first migration implementation exists in earlier committed history. No Studio run has occurred in this workspace, so no real marked-but-unverified value is known. If such test data exists, compare source and destination manually in a disposable test experience and preserve both originals; do not auto-repair.
+
 ## Content maturity questionnaire notes
 
 Answer the Creator Dashboard questionnaire from the actual published build. Review violence/disasters and emergency scenarios, user-generated text (city/district names are filtered through Roblox TextService), social/co-op interactions, simulated gambling/purchases if ever added, and any user data or external links. Re-answer after a content or monetization change; do not infer answers from the game's city-builder genre alone.
@@ -64,13 +73,13 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 - Each server has one active shared city session; the host selects one of three personal city slots from the title menu. Guests join the host's active city.
 - DataStore persistence requires a published experience. Studio without API access uses an in-memory fallback that does not persist after the server stops.
 - The source build can be verified with Rojo, but final multiplayer, device, and DataStore behavior must be tested in Roblox Studio.
-- If the host's final save fails while leaving, the server preserves the last successful save and freezes the current session. Changes since that last save may be lost; check Save Status and server Output during the host-leave test.
+- If the host's final save fails while leaving, the server preserves the last successful save, freezes the current session, and leaves the slot lease to expire normally so another server cannot immediately load stale data. Changes since that last save may be lost; verify the host-leave test in Studio.
 
 ## Verification and next blockers
 
 - Use [TEST_PLAN.md](TEST_PLAN.md) for step-by-step Studio checks and its Not run results ledger.
 - The slot storage, menu, and legacy-copy implementation is in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md). It has not yet been tested in a published Roblox test experience.
 - Large-city measurement and compaction gates are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md). No synthetic-size measurements exist yet; compaction is not implemented.
-- Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). No tools have been installed.
+- Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). The approved tool binaries are installed locally under the ignored `tools/bin/` folder; they are not bundled into the Roblox place.
 
 

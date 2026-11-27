@@ -18,9 +18,16 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | SLOT-3 | Typed-name soft delete, backup retained 30+ days, restore runbook | Not run | |
 | SLOT-4 | Per-player/per-slot concurrent lock contention; no early lock steal | Not run | |
 | SLOT-5 | Failed load offers Retry/Back and performs no write | Not run | |
+| SLOT-6 | Delete race makes a new verified backup of changed data | Not run | |
+| SLOT-7 | Delete interruption after backup and after tombstone | Not run | |
+| SLOT-8 | Restore refuses a live slot and accepts only matching tombstone | Not run | |
+| SLOT-9 | Host leave after failed save retains lease until expiry | Not run | |
 | MIG-1 | Legacy save copied to slot 1, idempotently | Not run | |
 | MIG-2 | v1/v2/v3/v4/corrupt legacy copies preserve legacy key | Not run | |
 | MIG-3 | Migration double-run and injected mid-failure retry | Not run | |
+| MIG-4 | Copying state blocks slot 1; corrupt stage and mismatched markerless copy fail closed | Not run | |
+| MIG-5 | Migration crash recovery at each write/read/marker/index boundary | Not run | |
+| MIG-6 | Migration marker survives autosave; stage cleanup retries after completion | Not run | |
 | SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
@@ -121,6 +128,20 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 
 **Expected:** Exactly three independently keyed slots, accurate lightweight summaries, and owner+slot locks. Invalid or unreadable summaries never start an empty overwrite.
 
+## Slot Studio tests — run in this order
+
+Use a separate published test experience and disposable accounts. Keep each result **Not run** until you have Studio evidence.
+
+1. **New city in an empty slot:** Create a city, save, rejoin, and load it.
+2. **Slot isolation:** Put distinct cities in slots 1–3; confirm each loads its own data.
+3. **Load:** Rejoin from another server and verify the selected city and summary.
+4. **Soft delete and restore:** Type the exact city name, verify it is backed up, then restore only into a slot still holding its matching tombstone.
+5. **Lock contention:** Hold one slot in server A, try it in server B, and confirm the lock is not stolen early; also try a different slot.
+6. **Failed-load-no-write:** Inject a load failure, retry/back out, then verify the stored slot is unchanged.
+7. **Legacy copy into slot 1:** Seed v1–v4 legacy fixtures and verify the source key stays unchanged.
+8. **Double run and crash recovery:** Repeat migration, then inject crashes after stage write, copying-index write, markerless slot write, markerless read-back, marker write, completion-index write, and stage cleanup. Retry each; copying state must block slot 1.
+9. **Host leave:** Test successful final save and failed final save with two clients; guests must see the correct session-end outcome and the failed-save lease must not be stolen before expiry.
+
 ## MIG-1 — Legacy save copy to slot 1
 
 1. In the separate test experience, use a disposable owner with a known pre-slot legacy save. Record the legacy DataStore key and a stable hash/summary of its raw value.
@@ -137,7 +158,8 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 2. In a separate published test experience, seed disposable legacy fixtures for schemas v1, v2, v3, v4, and one corrupt payload using a reviewed test-only tool. Record original legacy values/hashes.
 3. Join each account. Verify valid v1–v4 copies reach slot 1, corrupt data stays unchanged with a recovery message, and each legacy key remains exactly unchanged.
 4. Seed both an occupied slot 1 and a legacy value; confirm neither is replaced and the menu reports a conflict.
-5. Inject failure before copy, after write/before verification, during verification read, and during index update. Retry each case and verify the same marker/copy is accepted without replacement.
+5. Inject failure after stage write, after copying-index write, after markerless slot write, after markerless read-back, after marker write, after completion-index write, and during stage cleanup. Retry each and verify the markerless value only proceeds when its checksum matches the copying summary.
+6. Corrupt or remove the staging value while the index says copying; confirm migration stops with a plain-language message and never rereads legacy or overwrites the slot. Verify orphan stage values are never auto-removed.
 
 **Expected:** Migration is retry-safe, corrupt/ambiguous values are preserved, index completion follows data verification, and there is no write path to a legacy key.
 
