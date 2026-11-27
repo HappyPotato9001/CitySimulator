@@ -450,9 +450,6 @@ function TitleMenuController.init(remotes: any)
 	task.spawn(function()
 		while myGeneration == currentGuiGeneration and gui and gui.Parent do
 			task.wait(6)
-			if myGeneration == currentGuiGeneration and gui and gui.Enabled then
-				TitleMenuController.refresh()
-			end
 			if myGeneration == currentGuiGeneration and gui and not gui.Enabled and menuVisible then
 				local statusCallOk, latestStatus = invoke("RequestSaveStatus")
 				if

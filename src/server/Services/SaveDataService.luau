@@ -628,7 +628,11 @@ end
 local function tryAcquireLock(userId: number, slot: number): boolean
 	sessionToken = newToken()
 	local key = lockKey(userId, slot)
-	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and usingStudioMemoryLock then
+	if
+		IS_STUDIO
+		and SaveConfig.ALLOW_MEMORY_FALLBACK
+		and (usingStudioMemoryLock or SlotStorageService.isUsingMemoryFallback())
+	then
 		return acquireStudioMemoryLock(key, userId)
 	end
 	if not lockStore then
