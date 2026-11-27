@@ -10,11 +10,32 @@ local SlotStorageCore = require(ReplicatedStorage.Shared.SlotStorageCore)
 local TextFilteringService = require(script.Parent.TextFilteringService)
 
 local SlotStorageService = {}
-local indexStore = DataStoreService:GetDataStore(SaveConfig.SLOT_INDEX_STORE_NAME)
-local lockStore = DataStoreService:GetDataStore(SaveConfig.LOCK_STORE_NAME)
+local indexStore: GlobalDataStore? = nil
+local lockStore: GlobalDataStore? = nil
+
+local indexStoreOk, indexStoreResult = pcall(function()
+	return DataStoreService:GetDataStore(SaveConfig.SLOT_INDEX_STORE_NAME)
+end)
+if indexStoreOk then
+	indexStore = indexStoreResult
+else
+	warn("[SlotStorageService] Slot index DataStore unavailable:", indexStoreResult)
+end
+
+local lockStoreOk, lockStoreResult = pcall(function()
+	return DataStoreService:GetDataStore(SaveConfig.LOCK_STORE_NAME)
+end)
+if lockStoreOk then
+	lockStore = lockStoreResult
+else
+	warn("[SlotStorageService] Lock DataStore unavailable:", lockStoreResult)
+end
 
 function SlotStorageService.getIndex(player: Player): (SlotStorageCore.SlotIndex?, string?)
 	local userId = player.UserId
+	if not indexStore then
+		return nil, "City slot storage is unavailable. Please retry later."
+	end
 	local ok, value = pcall(function()
 		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
 	end)
@@ -45,6 +66,9 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 	if not SlotStorageCore.validateSummary(summary) then
 		return false
 	end
+	if not indexStore then
+		return false
+	end
 	local userId = player.UserId
 	local safeSummary = table.clone(summary)
 	if safeSummary.occupied then
@@ -58,7 +82,7 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 	for attempt = 1, 3 do
 		local validIndex = true
 		local ok = pcall(function()
-			indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
+			local updated = indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
 				local index = if value == nil
 					then SlotStorageCore.emptyIndex(userId)
 					else SlotStorageCore.validateIndex(value, userId)
@@ -71,13 +95,29 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 				copy.slots[safeSummary.slot] = safeSummary
 				return copy
 			end)
+			local verifiedIndex = SlotStorageCore.validateIndex(updated, userId)
+			validIndex = validIndex and verifiedIndex ~= nil
 		end)
 		if ok and validIndex then
 			local verifyOk, updated = pcall(function()
 				return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
 			end)
 			local verified = if verifyOk then SlotStorageCore.validateIndex(updated, userId) else nil
-			if verified and verified.slots[safeSummary.slot].occupied == safeSummary.occupied then
+			if
+				verified
+				and verified.slots[safeSummary.slot].occupied == safeSummary.occupied
+				and verified.slots[safeSummary.slot].name == safeSummary.name
+				and verified.slots[safeSummary.slot].population == safeSummary.population
+				and verified.slots[safeSummary.slot].lastSavedAt == safeSummary.lastSavedAt
+				and verified.slots[safeSummary.slot].schemaVersion == safeSummary.schemaVersion
+				and verified.slots[safeSummary.slot].gameVersion == safeSummary.gameVersion
+				and verified.slots[safeSummary.slot].migrationState == safeSummary.migrationState
+				and verified.slots[safeSummary.slot].copyId == safeSummary.copyId
+				and verified.slots[safeSummary.slot].copyChecksum == safeSummary.copyChecksum
+				and verified.slots[safeSummary.slot].copySizeBytes == safeSummary.copySizeBytes
+				and verified.slots[safeSummary.slot].sourceSchemaVersion == safeSummary.sourceSchemaVersion
+				and verified.slots[safeSummary.slot].stagingKey == safeSummary.stagingKey
+			then
 				return true
 			end
 		end
@@ -88,13 +128,33 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 	return false
 end
 
+function SlotStorageService.getIndexState(userId: number): SlotStorageCore.SlotIndex?
+	if not indexStore then
+		return nil
+	end
+	local ok, value = pcall(function()
+		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
+	end)
+	if not ok then
+		return nil
+	end
+	if value == nil then
+		return SlotStorageCore.emptyIndex(userId)
+	end
+	return SlotStorageCore.validateIndex(value, userId)
+end
+
 function SlotStorageService.acquire(userId: number, slot: number, suppliedToken: string?): (string?, string?)
 	local token = suppliedToken or HttpService:GenerateGUID(false)
 	local now = os.time()
+	if not lockStore then
+		return nil, "City session locks are unavailable. Please retry later."
+	end
 	local candidate = { token = token, jobId = game.JobId, expiresAt = now + SaveConfig.LOCK_TTL_SECONDS }
 	local acquired = false
+	local finalLease: any = nil
 	local ok = pcall(function()
-		lockStore:UpdateAsync(SlotStorageCore.lockKey(userId, slot), function(existing)
+		finalLease = lockStore:UpdateAsync(SlotStorageCore.lockKey(userId, slot), function(existing)
 			local lease, didAcquire = SlotStorageCore.acquireLease(existing, candidate, now)
 			acquired = didAcquire
 			return lease
@@ -103,13 +163,16 @@ function SlotStorageService.acquire(userId: number, slot: number, suppliedToken:
 	if not ok then
 		return nil, "Could not reserve this city slot. Please retry."
 	end
-	if not acquired then
+	if not acquired or typeof(finalLease) ~= "table" or finalLease.token ~= token then
 		return nil, "This city is open in another server. Close that session or try again later."
 	end
 	return token, nil
 end
 
 function SlotStorageService.release(userId: number, slot: number, token: string): boolean
+	if not lockStore then
+		return false
+	end
 	local ok = pcall(function()
 		lockStore:UpdateAsync(SlotStorageCore.lockKey(userId, slot), function(existing)
 			return SlotStorageCore.releaseLease(existing, token)
@@ -119,6 +182,9 @@ function SlotStorageService.release(userId: number, slot: number, token: string)
 end
 
 function SlotStorageService.refresh(userId: number, slot: number, token: string): boolean
+	if not lockStore then
+		return false
+	end
 	local now = os.time()
 	local refreshed = false
 	local ok = pcall(function()

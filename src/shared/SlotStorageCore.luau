@@ -16,6 +16,11 @@ export type SlotSummary = {
 	schemaVersion: number?,
 	gameVersion: string?,
 	migrationState: string?,
+	copyId: string?,
+	copyChecksum: string?,
+	copySizeBytes: number?,
+	sourceSchemaVersion: number?,
+	stagingKey: string?,
 }
 
 export type SlotIndex = {
@@ -49,6 +54,22 @@ function SlotStorageCore.deletedKey(userId: number, slot: number, deletedAt: num
 	return string.format("u_%d_s%d_deleted_%d", userId, slot, deletedAt)
 end
 
+local function smallChecksum(value: string): string
+	local a, b = 1, 0
+	for index = 1, #value do
+		a = (a + string.byte(value, index)) % 65521
+		b = (b + a) % 65521
+	end
+	return string.format("%04x%04x", b, a)
+end
+
+function SlotStorageCore.migrationStageKey(userId: number, slot: number, copyId: string, sourceChecksum: string): string
+	assert(userId > 0 and userId % 1 == 0, "Invalid user id")
+	assert(slot >= 1 and slot <= SlotStorageCore.SLOT_COUNT and slot % 1 == 0, "Invalid slot")
+	assert(#sourceChecksum == 8, "Invalid migration checksum")
+	return string.format("u_%d_s%d_stage_%s_%s", userId, slot, smallChecksum(copyId), sourceChecksum)
+end
+
 function SlotStorageCore.emptyIndex(userId: number): SlotIndex
 	local slots: { SlotSummary } = {}
 	for slot = 1, SlotStorageCore.SLOT_COUNT do
@@ -72,9 +93,26 @@ function SlotStorageCore.validateIndex(value: any, userId: number): (SlotIndex?,
 		if
 			summary.migrationState ~= nil
 			and summary.migrationState ~= "complete"
+			and summary.migrationState ~= "copying"
 			and summary.migrationState ~= "conflict"
 		then
 			return nil, "Slot list is unavailable"
+		end
+		if summary.migrationState == "copying" then
+			if
+				summary.occupied
+				or typeof(summary.copyId) ~= "string"
+				or typeof(summary.copyChecksum) ~= "string"
+				or #summary.copyChecksum ~= 8
+				or typeof(summary.copySizeBytes) ~= "number"
+				or summary.copySizeBytes <= 0
+				or summary.copySizeBytes >= 4_194_304
+				or typeof(summary.sourceSchemaVersion) ~= "number"
+				or typeof(summary.stagingKey) ~= "string"
+				or #summary.stagingKey == 0
+			then
+				return nil, "Slot list is unavailable"
+			end
 		end
 		if summary.occupied then
 			if
@@ -106,9 +144,26 @@ function SlotStorageCore.validateSummary(summary: SlotSummary): boolean
 	if
 		summary.migrationState ~= nil
 		and summary.migrationState ~= "complete"
+		and summary.migrationState ~= "copying"
 		and summary.migrationState ~= "conflict"
 	then
 		return false
+	end
+	if summary.migrationState == "copying" then
+		if
+			summary.occupied
+			or typeof(summary.copyId) ~= "string"
+			or typeof(summary.copyChecksum) ~= "string"
+			or #summary.copyChecksum ~= 8
+			or typeof(summary.copySizeBytes) ~= "number"
+			or summary.copySizeBytes <= 0
+			or summary.copySizeBytes >= 4_194_304
+			or typeof(summary.sourceSchemaVersion) ~= "number"
+			or typeof(summary.stagingKey) ~= "string"
+			or #summary.stagingKey == 0
+		then
+			return false
+		end
 	end
 	return not summary.occupied
 		or (
@@ -135,7 +190,12 @@ function SlotStorageCore.releaseLease(existing: any, token: string): any
 end
 
 function SlotStorageCore.refreshLease(existing: any, token: string, now: number, ttl: number): (Lease?, boolean)
-	if typeof(existing) == "table" and existing.token == token then
+	if
+		typeof(existing) == "table"
+		and existing.token == token
+		and typeof(existing.expiresAt) == "number"
+		and existing.expiresAt > now
+	then
 		local refreshed = table.clone(existing)
 		refreshed.expiresAt = now + ttl
 		return refreshed, true
@@ -148,7 +208,7 @@ function SlotStorageCore.canWrite(loadSucceeded: boolean, activeSlot: number?, t
 end
 
 function SlotStorageCore.canNewCity(summary: SlotSummary): boolean
-	return not summary.occupied
+	return not summary.occupied and summary.migrationState ~= "copying"
 end
 
 function SlotStorageCore.deleteBackupExpiry(deletedAt: number): number

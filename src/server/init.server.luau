@@ -399,6 +399,7 @@ local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
 	RequestState = true,
 	RequestSaveStatus = true,
 	RequestSlotIndex = true,
+	SelectCitySlot = true,
 	RequestMilestones = true,
 	QuerySelection = true,
 	QueryCitizen = true,
@@ -793,10 +794,6 @@ bindRF(remotes.RequestSlotIndex, "RequestSlotIndex", function(player)
 		return { ok = false, message = "City slot service is unavailable" }
 	end
 	return SaveDataService.getSlotIndexFor(player)
-end)
-
-bindRF(remotes.RequestSaveStatus, "RequestSaveStatus", function(player)
-	return SaveDataService.getStatusFor(player)
 end)
 
 bindRF(remotes.SelectCitySlot, "SelectCitySlot", function(player, slot, action)
