@@ -814,8 +814,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 		btn.MouseButton1Click:Connect(opts.onClick)
 	end
 
-	btn:SetAttribute("UpdateAfford", true);
-	(btn :: any)._applyAfford = applyAfford
+	btn:SetAttribute("UpdateAfford", true)
 	return btn
 end
 

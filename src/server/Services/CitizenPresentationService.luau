@@ -450,4 +450,34 @@ function CitizenPresentationService.findNearestCitizen(worldPos: Vector3, maxDis
 	return bestId
 end
 
+function CitizenPresentationService.queryCitizen(player: Player, citizenId: any): Types.ActionResult
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return { ok = false, message = "Your character is not ready" }
+	end
+	local targetId = citizenId
+	if targetId == nil then
+		targetId = CitizenPresentationService.findNearestCitizen(root.Position, 24)
+	end
+	if typeof(targetId) ~= "string" then
+		return { ok = false, message = "No citizen nearby" }
+	end
+	local citizen = CitizenPresentationService.getCitizenInfo(targetId)
+	if not citizen then
+		return { ok = false, message = "That citizen is no longer nearby" }
+	end
+	local foundPart: BasePart? = nil
+	for _, ped in pool do
+		if ped.inUse and ped.id == targetId then
+			foundPart = ped.part
+			break
+		end
+	end
+	if not foundPart or (foundPart.Position - root.Position).Magnitude > 24 then
+		return { ok = false, message = "Move closer to inspect this citizen" }
+	end
+	return { ok = true, citizen = citizen } :: any
+end
+
 return CitizenPresentationService

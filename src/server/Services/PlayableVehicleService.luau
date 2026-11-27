@@ -513,13 +513,20 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 	if not model or not model.Parent then
 		return { ok = false, message = "Vehicle not found" }
 	end
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") or not model.PrimaryPart then
+		return { ok = false, message = "Move closer to the vehicle first" }
+	end
+	if (root.Position - model.PrimaryPart.Position).Magnitude > GameplayModeConfig.INTERACTION_DISTANCE + 6 then
+		return { ok = false, message = "Move closer to the vehicle first" }
+	end
 	if vehicleDriver[vehicleId] and vehicleDriver[vehicleId] ~= player.UserId then
 		return { ok = false, message = "Vehicle occupied" }
 	end
 	if occupants[player.UserId] then
 		return { ok = false, message = "Already in a vehicle" }
 	end
-	local character = player.Character
 	if not character then
 		return { ok = false, message = "No character" }
 	end
@@ -627,6 +634,39 @@ function PlayableVehicleService.findNearestVehicle(worldPos: Vector3, maxDist: n
 		end
 	end
 	return bestId
+end
+
+function PlayableVehicleService.getNearestVehicleInfo(player: Player, target: any): Types.ActionResult
+	if target ~= nil and target ~= "Any" and target ~= "Drive" and target ~= "Fly" then
+		return { ok = false, message = "Choose a vehicle mode first" }
+	end
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not root or not root:IsA("BasePart") then
+		return { ok = false, message = "Your character is not ready" }
+	end
+	local bestId: string? = nil
+	local bestKind: string? = nil
+	local bestDistance = GameplayModeConfig.INTERACTION_DISTANCE + 6
+	for id, model in vehicles do
+		local kind = model:GetAttribute("VehicleKind")
+		local kindMatches = target == nil
+			or target == "Any"
+			or target == "Drive" and kind == "Car"
+			or target == "Fly" and (kind == "Heli" or kind == "Plane")
+		if kindMatches and model.PrimaryPart and not vehicleDriver[id] then
+			local distance = (model.PrimaryPart.Position - root.Position).Magnitude
+			if distance <= bestDistance then
+				bestDistance = distance
+				bestId = id
+				bestKind = kind
+			end
+		end
+	end
+	if not bestId then
+		return { ok = false, message = "No available vehicle nearby" }
+	end
+	return { ok = true, vehicleId = bestId, kind = bestKind } :: any
 end
 
 function PlayableVehicleService.releasePlayer(player: Player)

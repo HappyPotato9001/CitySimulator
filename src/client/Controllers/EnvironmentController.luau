@@ -187,7 +187,6 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 	ensureAtmosphere()
 	ensureRain()
 	Lighting.GlobalShadows = true
-	Lighting.Technology = Enum.Technology.Voxel
 
 	if remotes.EnvironmentUpdated then
 		remotes.EnvironmentUpdated.OnClientEvent:Connect(function(snap: Types.EnvironmentSnapshot)

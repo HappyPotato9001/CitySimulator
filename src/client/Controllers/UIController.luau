@@ -1905,7 +1905,6 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 			elseif status.lastSaveAt then "Saved"
 			else "—"
 		saveLabel.Text = string.format("%s · %s", host, saveTxt)
-		saveLabel.ToolTip = status.message or "City save status"
 		saveLabel.TextColor3 = if status.lastSaveOk == false
 			then Theme.Colors.danger
 			elseif status.dirty then Theme.Colors.accent
@@ -2230,6 +2229,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	mgmtBtn("Help", "?", toggleHelp)
 
 	saveLabel = label(topContent, "SaveStatus", "Save —", UDim2.fromOffset(160, 20))
+	Components.tooltip(saveLabel, "City save status")
 	saveLabel.LayoutOrder = 11
 	saveLabel.LayoutOrder = 11
 	saveLabel.TextSize = Theme.TextSize.xs

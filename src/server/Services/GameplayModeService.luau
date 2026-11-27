@@ -38,6 +38,15 @@ local function pickCitizenSpawn(): CFrame
 	return CFrame.new(world)
 end
 
+local function pickVehicleSpawn(mode: string): CFrame
+	local cell = if mode == "Drive" then GameplayModeConfig.GARAGE_CELL else GameplayModeConfig.HELI_PAD_CELL
+	local y = Config.MAP_HEIGHT + GameplayModeConfig.CITIZEN_SPAWN_HEIGHT
+	if TerrainService.getWorldY then
+		y = TerrainService.getWorldY(cell.x, cell.z) + GameplayModeConfig.CITIZEN_SPAWN_HEIGHT
+	end
+	return CFrame.new(GridUtil.gridToWorld(cell.x, cell.z, y))
+end
+
 function GameplayModeService.getMode(player: Player): string
 	return modes[player.UserId] or "Manager"
 end
@@ -71,7 +80,7 @@ function GameplayModeService.setMode(player: Player, mode: string): Types.Action
 	local spawnCf: CFrame? = nil
 
 	if mode == "Citizen" or mode == "Drive" or mode == "Fly" then
-		spawnCf = pickCitizenSpawn()
+		spawnCf = if mode == "Citizen" then pickCitizenSpawn() else pickVehicleSpawn(mode)
 		local character = player.Character
 		if not character then
 			player:LoadCharacter()
