@@ -16,6 +16,7 @@ local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local FacadeStyle = require(ReplicatedStorage.Shared.FacadeStyle)
 
 local BuildingVisualFactory = {}
+local Architecture = require(script.Parent.Architecture)
 
 local roofFinishes = {
 	Color3.fromRGB(91, 55, 44),
@@ -575,7 +576,11 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
 	)
-	if data.zoneType == "Residential" or data.zoneType == "Commercial" then
+	if
+		data.zoneType == "Residential"
+		or data.zoneType == "Commercial"
+		or (ReleaseConfig.ENABLE_BUILDING_REMAKE and data.zoneType == "Industrial" and not abandoned)
+	then
 		local doorway = Instance.new("Attachment")
 		doorway.Name = "InteriorDoor"
 		doorway.CFrame = CFrame.lookAlong(faceDir * 0.2, faceDir)
@@ -585,6 +590,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		prompt.ActionText = "Enter"
 		prompt.ObjectText = if data.zoneType == "Residential"
 			then (if data.level >= 3 then "Apartments" else "Home")
+			elseif data.zoneType == "Industrial" then "Factory office"
 			else (if data.level >= 4 then "Office" else "Shop")
 		prompt.KeyboardKeyCode = Enum.KeyCode.F
 		prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
@@ -844,6 +850,10 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		body.Color = color:Lerp(Color3.fromRGB(40, 40, 50), 0.35)
 	end
 
+	if not abandoned then
+		local category = if data.zoneType == "Commercial" and data.level >= 4 then "Office" else data.zoneType
+		Architecture.decorate(model, body, category, category, data.x, data.z, 1, data.level, seed, lodQuality, faceDir)
+	end
 	model.PrimaryPart = body
 	model:SetAttribute("BuildingId", data.id)
 	model:SetAttribute("GridX", data.x)

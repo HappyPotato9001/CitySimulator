@@ -302,7 +302,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	local door = doorwayFor(buildingId)
 	if
 		not building
-		or (building.zoneType ~= "Residential" and building.zoneType ~= "Commercial")
+		or (building.zoneType ~= "Residential" and building.zoneType ~= "Commercial" and not (ReleaseConfig.ENABLE_BUILDING_REMAKE and building.zoneType == "Industrial" and building.status ~= "Abandoned"))
 		or (building.largeBuilding and not ReleaseConfig.ENABLE_TOWER_INTERIORS)
 		or not door
 	then
@@ -351,11 +351,15 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	end
 	local kind = if building.zoneType == "Residential"
 		then (if building.level >= 3 then "Apartments" else "Home")
+		elseif building.zoneType == "Industrial" then "Office"
 		else (if building.level >= 4 then "Office" else "Shop")
 	local title = kind
 	local modelName = (BuildingService.getBuildingModel(buildingId) :: Model):GetAttribute("DisplayName")
 	if typeof(modelName) == "string" then
 		title = modelName
+	end
+	if building.zoneType == "Industrial" then
+		title = "Factory office"
 	end
 	local returnCFrame = returnAt(door, root, character)
 	local seed = building.styleSeed or building.x * 131 + building.z
