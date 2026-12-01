@@ -33,9 +33,10 @@ Implemented in source; the procedures in `TEST_PLAN.md` still need Roblox Studio
 
 ## Approved menu and deletion behavior
 
-- New City is only valid for an empty slot; occupied slots offer Load and Delete.
-- Delete requires typing the slot city name, verifies a unique backup, then atomically replaces the slot blob with a recovery tombstone using a pure conditional `UpdateAsync`. It never hard-deletes a backup; retention is at least 30 days. A retry completes the index update if interrupted after the tombstone.
-- Slot locks are per player and slot. A held lease returns a plain message and is never stolen before expiry.
+- New City is only valid for an empty slot; occupied slots offer Load and Delete. Creating a New City over a verified delete tombstone uses `SlotDeletionCore.replaceTombstoneTransform` inside `UpdateAsync` (never `GetAsync` followed by `RemoveAsync`) so a concurrent restore cancels the write safely.
+- Delete requires typing the slot city name, verifies a unique backup under `SlotDeletionCore.backupKey` (`<= 50` chars even for 16-digit UserIds), then atomically replaces the slot blob with a recovery tombstone using a pure conditional `UpdateAsync` (fresh reads with `UseCache = false`). It never hard-deletes a backup; retention is at least 30 days. A retry completes the index update if interrupted after the tombstone, and repeating a completed delete changes nothing.
+- While slot 1 has `migrationState == "copying"`, both `SaveDataService` (Load/New/autosave) and `TitleMenuController` block opening slot 1 and show `"Finishing your city upgrade"`.
+- Slot locks are per player and slot. A held lease returns a plain message and is never stolen before expiry; rejected lease `UpdateAsync` calls return `nil` so contending servers never write over an active lease.
 - Failed load presents Retry and Back and cannot save to that slot.
 - The title screen shows only index summaries and does not load full city blobs.
 

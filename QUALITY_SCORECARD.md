@@ -13,7 +13,7 @@ Ratings describe the source and evidence available in this workspace, not a Robl
 | Documentation | 4/5 | Current release guidance, agent/contributor rules, architecture, skill inventory, remote audit, assets, and release notes are documented; phase history remains partially historical. |
 | Release readiness | 2/5 | Three-slot menu, index/lease, migration, and slot-only save routing are implemented and Rojo builds; all Roblox Studio/DataStore/device/performance evidence remains unrun. |
 
-Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Lune has 19 passing slot/lease checks, 21 passing staged-migration checks, and 10 passing delete/recovery checks. Targeted Selene reports 0 errors and 2 existing SaveDataService warnings. The Studio-gated size harness and Roblox DataStore integration remain unverified. Version `0.2.0` marks source implementation only, not Roblox Studio release approval.
+Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently starts as **Not run**. Lune passes 7 pure-logic suites (197 checks total: 28 slot/lease checks, 27 staged-migration checks, 17 delete/recovery checks, 22 interior checks, 9 large-building checks, 90 facade checks, 4 first-city checks). Offline repo-local Selene (`roblox.yml`) reports 0 errors and 134 warnings; `luau-analyze 0.748` passes with 0 errors on the 8 pure non-Roblox shared modules. The Studio-gated size harness and Roblox DataStore integration remain unverified. Version `0.2.0` marks source implementation only, not Roblox Studio release approval.
 
 ## Known issues
 

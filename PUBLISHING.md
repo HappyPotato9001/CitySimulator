@@ -39,7 +39,7 @@ Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblo
 - **Manual restore:** restore only if the destination slot still contains the exact tombstone. Use a conditional `UpdateAsync` that returns the verified backup only for that tombstone and returns nil for every other value. Verify the restored payload before updating the slot summary. Never overwrite a city created after deletion.
 - **Migration `copying` state:** slot 1 is blocked. Retry only from the recorded deterministic staging key and recorded checksum/size. Missing/corrupt stage or a markerless slot mismatch is a conflict: preserve legacy, stage, index, and slot values; do not auto-repair or reread legacy.
 - **Orphan stage key:** a crash before the index entered `copying` may leave a stage with no index reference. Do not automatically delete it. Record the user id, key, checksum/size, and test experience; remove manually only after proving no index references it.
-- The old marker-first migration implementation exists in earlier committed history. No Studio run has occurred in this workspace, so no real marked-but-unverified value is known. If such test data exists, compare source and destination manually in a disposable test experience and preserve both originals; do not auto-repair.
+- **Manual cleanup for pre-`300e743` marked-but-unverified data (no auto-repair):** The older marker-first migration implementation (`86c0333`–`bf49803`) wrote the `migration` marker before read-back verification. No Studio or live run has occurred from this workspace, so no marked-but-unverified production DataStore value is known; if test data from that earlier build exists in a private experience: (1) take all servers for that `UserId` offline, (2) read `u_<UserId>` (legacy), `u_<UserId>_s1`, and `CitySimulator_SlotIndex_v1 / u_<UserId>` with `UseCache = false`, (3) copy raw values into an offline recovery log, (4) strip `.migration` from a local copy of `u_<UserId>_s1` and compare its canonical checksum (`SlotDataIntegrity.fingerprint`) against a validated local copy of `u_<UserId>`, (5) only after human confirmation that both match (or choosing the verified version explicitly), restore via conditional `UpdateAsync` and preserve both original snapshots. Never auto-repair in game code and never delete `u_<UserId>`.
 
 ## Content maturity questionnaire notes
 
@@ -47,7 +47,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 ## Current release blockers
 
-The local release pass built the place, compiled all 90 Luau source files, and passed six Lune test suites. Roblox Studio device, live multiplayer, DataStore, and published listing verification remain open. The build has not been published.
+The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 134 warnings, `luau-analyze` clean on 8 pure shared modules), and passed 7 Lune pure-logic suites (197 checks). Roblox Studio device, live multiplayer, DataStore, and published listing verification remain **Not run**. The build has not been published.
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
   1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.

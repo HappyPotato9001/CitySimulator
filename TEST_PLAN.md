@@ -23,12 +23,14 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | SLOT-7 | Delete interruption after backup and after tombstone | Not run | |
 | SLOT-8 | Restore refuses a live slot and accepts only matching tombstone | Not run | |
 | SLOT-9 | Host leave after failed save retains lease until expiry | Not run | |
+| SLOT-10 | New City over verified delete tombstone replaces atomically; cancels on concurrent restore | Not run | |
 | MIG-1 | Legacy save copied to slot 1, idempotently | Not run | |
 | MIG-2 | v1/v2/v3/v4/corrupt legacy copies preserve legacy key | Not run | |
 | MIG-3 | Migration double-run and injected mid-failure retry | Not run | |
 | MIG-4 | Copying state blocks slot 1; corrupt stage and mismatched markerless copy fail closed | Not run | |
 | MIG-5 | Migration crash recovery at each write/read/marker/index boundary | Not run | |
 | MIG-6 | Migration marker survives autosave; completed staging stays retained and untouched on rejoin | Not run | |
+| MIG-7 | Legacy modified mid-migration while copying: staging copy wins; menu shows "Finishing your city upgrade" | Not run | |
 | SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
