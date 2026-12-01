@@ -16,6 +16,7 @@ end
 
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Config = require(Shared:WaitForChild("Config"))
+local Log = require(Shared:WaitForChild("Log"))
 local Types = require(Shared:WaitForChild("Types"))
 local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 
@@ -87,6 +88,7 @@ local GoalService = safeRequire("GoalService") :: any
 local CityEventService = safeRequire("CityEventService") :: any
 local IncidentService = safeRequire("IncidentService") :: any
 local DisasterService = safeRequire("DisasterService") :: any
+local ReleaseAnalytics = safeRequire("ReleaseAnalytics") :: any
 
 local initResults: { [string]: boolean } = {}
 local function safeInit(label: string, fn: (() -> ())?)
@@ -99,6 +101,9 @@ local function safeInit(label: string, fn: (() -> ())?)
 	if not ok then
 		warn("[Server] Init failed:", label, err)
 		initResults[label] = false
+		if ReleaseAnalytics and ReleaseAnalytics.recordServerError then
+			ReleaseAnalytics.recordServerError("Init:" .. label)
+		end
 		return
 	end
 	initResults[label] = true
@@ -221,6 +226,11 @@ end)
 safeInit("SaveData", function()
 	SaveDataService.init(remotes, ProgressionService)
 end)
+if ReleaseAnalytics and ReleaseAnalytics.init then
+	safeInit("ReleaseAnalytics", function()
+		ReleaseAnalytics.init()
+	end)
+end
 if RunService:IsStudio() then
 	local StudioPerfHarness = safeRequire("StudioPerfHarness") :: any
 	if StudioPerfHarness and StudioPerfHarness.init then
@@ -524,6 +534,9 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
 			warn("[Server]", name, "error:", result)
+			if ReleaseAnalytics and ReleaseAnalytics.recordServerError then
+				ReleaseAnalytics.recordServerError("Remote:" .. name)
+			end
 			return { ok = false, message = "Server error: " .. name }
 		end
 		return result
@@ -551,6 +564,9 @@ bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, en
 	local result = RoadService.placeRoad(player, startX, startZ, endX, endZ, rType, pts)
 	if result and result.ok then
 		afterMutate()
+		if ReleaseAnalytics and ReleaseAnalytics.record then
+			ReleaseAnalytics.record(player, "FirstRoad", true)
+		end
 	end
 	return result
 end)
@@ -632,6 +648,9 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType)
 	if result and result.ok then
 		afterMutate()
+		if ReleaseAnalytics and ReleaseAnalytics.record then
+			ReleaseAnalytics.record(player, "FirstZone", true)
+		end
 	end
 	return result
 end)
@@ -979,6 +998,9 @@ bindRF(remotes.SetTutorialProgress, "SetTutorialProgress", function(player, step
 		end
 	end
 	SaveDataService.setTutorialProgress(step, complete, skipped)
+	if complete and not skipped and ReleaseAnalytics and ReleaseAnalytics.record then
+		ReleaseAnalytics.record(player, "TutorialComplete", true)
+	end
 	return { ok = true, message = "Tutorial updated", status = SaveDataService.getStatusFor(player) }
 end)
 
@@ -1415,6 +1437,6 @@ bindRF(remotes.RequestEventCenter, "RequestEventCenter", function(_player)
 	}
 end)
 
-print("[Server] City Simulator ready — map, remotes, and core systems online.")
-print(string.format("[Server] Sim tick=%ds | Start $%d", Config.SIM_TICK_INTERVAL, Config.STARTING_MONEY))
-print("[Server] If client shows only Baseplate: reconnect Rojo plugin and press Play again.")
+Log.debug("[Server] City Simulator ready — map, remotes, and core systems online.")
+Log.debug(string.format("[Server] Sim tick=%ds | Start $%d", Config.SIM_TICK_INTERVAL, Config.STARTING_MONEY))
+Log.debug("[Server] If client shows only Baseplate: reconnect Rojo plugin and press Play again.")

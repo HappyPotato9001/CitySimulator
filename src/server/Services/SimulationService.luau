@@ -473,11 +473,29 @@ function SimulationService.runTick()
 		if remotes then
 			remotes.CityStateUpdated:FireAllClients(snapshot)
 		end
+		if snapshot.aggregates and snapshot.aggregates.buildingCount >= 1 then
+			local okRel, ReleaseAnalytics = pcall(function()
+				return require(script.Parent.ReleaseAnalytics)
+			end)
+			if okRel and ReleaseAnalytics and ReleaseAnalytics.record then
+				local owner = game:GetService("Players"):GetPlayers()[1]
+				ReleaseAnalytics.record(owner, "FirstBuilding", true)
+				if snapshot.aggregates.population >= 100 then
+					ReleaseAnalytics.record(owner, "Pop100", true)
+				end
+			end
+		end
 	end)
 
 	tickInProgress = false
 	if not ok then
 		warn("[SimulationService] Tick error:", err)
+		local okRel, ReleaseAnalytics = pcall(function()
+			return require(script.Parent.ReleaseAnalytics)
+		end)
+		if okRel and ReleaseAnalytics and ReleaseAnalytics.recordServerError then
+			ReleaseAnalytics.recordServerError("SimulationTick")
+		end
 	end
 end
 
