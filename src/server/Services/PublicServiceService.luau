@@ -55,6 +55,8 @@ local function budgetFor(category: Types.ServiceBudgetKey): number
 	return math.clamp(b or 1, ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
 end
 
+local Architecture = require(script.Parent.Architecture)
+
 local function createModel(data: Types.CivicBuildingData): Model
 	local def = ServiceConfig.CIVIC[data.kind]
 	assert(def, "Unknown civic kind")
@@ -102,6 +104,7 @@ local function createModel(data: Types.CivicBuildingData): Model
 	model:SetAttribute("CivicId", data.id)
 	model:SetAttribute("CivicKind", data.kind)
 	model:SetAttribute("DisplayName", def.displayName)
+	Architecture.decorate(model, body, data.kind, def.displayName, data.x, data.z, 1, 1)
 	model.Parent = folder()
 	return model
 end
