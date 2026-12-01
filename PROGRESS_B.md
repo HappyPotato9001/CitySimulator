@@ -59,10 +59,10 @@
 - [x] 6.6 `VERSION` shown in Settings and Credits (read-only; do not touch save metadata).
 
 ### Stage 7: Documentation and final report
-- [ ] 7.1 Update `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `SKILLS_LOG.md`, `ASSETS_NEEDED.md`, `PUBLISHING.md`, `RELEASE_NOTES.md`, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
-- [ ] 7.2 Store-page copy with original title, icon & thumbnail art briefs, trailer storyboard (no fake asset IDs).
-- [ ] 7.3 Release test matrix (test, platform, expected, Passed/Failed/Not run).
-- [ ] 7.4 FINAL REPORT (Prompt B).
+- [x] 7.1 Update `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `SKILLS_LOG.md`, `ASSETS_NEEDED.md`, `PUBLISHING.md`, `RELEASE_NOTES.md`, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
+- [x] 7.2 Store-page copy with original title, icon & thumbnail art briefs, trailer storyboard (no fake asset IDs).
+- [x] 7.3 Release test matrix (test, platform, expected, Passed/Failed/Not run).
+- [x] 7.4 FINAL REPORT (Prompt B).
 
 ---
 
@@ -153,3 +153,18 @@
   - Confirmed all `ReleaseConfig.luau` flags (`ENABLE_ANALYTICS`, `ENABLE_MONETIZATION`, `ENABLE_EXTERNAL_ASSET_LOADING`, `ENABLE_LARGE_BUILDINGS`, `ENABLE_FACADE_STYLES`, `ENABLE_TOWER_INTERIORS`, `ENABLE_HUD_LAYOUT`) default to `false`.
   - Confirmed `ReleaseConfig.VERSION` (`"0.2.0"`) renders read-only in Settings (`UIController.luau`) and Credits (`TitleMenuController.luau`).
   - Verification (`6fcede9`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, all 8 Lune suites exit 0. Studio telemetry/credits checks → `Not run`.
+
+### Stage 7: Documentation & Final Verification (`687d20d`, `e9c123b`)
+- **7.1 Repository Docs (`687d20d`)**: Updated `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `SKILLS_LOG.md`, `ASSETS_NEEDED.md`, `PUBLISHING.md` (including explicit Gamepad support section & updated privacy/analytics disclosure), `RELEASE_NOTES.md`, `TEST_PLAN.md` (`e79564c`), and `QUALITY_SCORECARD.md`.
+- **7.2–7.3 Listing, Art Briefs, Storyboard & Matrix (`e9c123b`)**: Updated `release/LISTING.md` (`City Foundry` tagline & description, square 512×512 icon brief, 1920×1080 thumbnail brief, 30s trailer storyboard with 0 fake asset IDs, and full Release Test Matrix).
+- **7.4 Final Verification Sweep (on `e9c123b`)**:
+  - `git diff --check` → exit 0
+  - `rojo build default.project.json -o CitySimulator.rbxlx` → exit 0 (`Built project to CitySimulator.rbxlx`)
+  - `.tools/stylua.exe --check src tests` → exit 0
+  - `.tools/selene.exe src` → 0 errors, 126 warnings, 0 parse errors
+  - `.tools/luau-analyze.exe` on pure non-Roblox shared modules (`ReleaseConfig`, `FacadeStyle`, `FirstCityRules`, `InteriorRules`, `LargeBuildingRules`, `SlotDataIntegrity`, `SlotDeletionCore`, `SlotMigrationCore`, `SlotStorageCore`) + `FacadeStyle.test.luau` + `FirstCityRules.test.luau` → exit 0
+  - All 8 Lune suites (`tests/*.test.luau`) → exit 0 (`FacadeStyle`, `FirstCityRules`, `InteriorRules`: 25, `LargeBuildingRules`: 14, `SaveValidator`: 23, `SlotDeletionCore`: 17, `SlotMigrationCore`: 27, `SlotStorageCore`: 28)
+  - All Studio / real-device / gamepad / DataStore / MicroProfiler / observer checks → `Not run`
+  - **Blocked items (FORBIDDEN by Prompt B)**: Stage 3.7 server-side mobile `visualQuality` save default (`SaveValidator.luau`/`SaveDataService.luau`; already defaults `2` Medium), Stage 4.6 any new money grant for broke-with-no-income without assets (`EconomyService.luau`), and Stage 6.2 replacing verbose/transaction prints inside `EconomyService.luau` and `SaveDataService.luau`.
+
+PROMPT B COMPLETE (final code/docs commit: `e9c123b`, branch `polish/prompt-b-non-save`, base `22ff4fc`).
