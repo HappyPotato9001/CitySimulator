@@ -70,7 +70,7 @@ end
 function Components.tooltip(target: GuiObject, text: string)
 	local tip = Instance.new("TextLabel")
 	tip.Name = "Tooltip"
-	tip.Size = UDim2.fromOffset(220, 0)
+	tip.Size = UDim2.fromOffset(Theme.Tooltip.width, 0)
 	tip.AutomaticSize = Enum.AutomaticSize.Y
 	tip.BackgroundColor3 = Theme.Colors.surfaceRaised
 	tip.TextColor3 = Theme.Colors.textPrimary
@@ -100,10 +100,10 @@ function Components.tooltip(target: GuiObject, text: string)
 		if input.UserInputType == Enum.UserInputType.Touch and target.Active then
 			touchSerial += 1
 			local serial = touchSerial
-			task.delay(0.3, function()
+			task.delay(Theme.Tooltip.holdSeconds, function()
 				if touchSerial == serial and tip.Parent and target.Active then
 					tip.Visible = true
-					task.delay(2.5, function()
+					task.delay(Theme.Tooltip.displaySeconds, function()
 						if touchSerial == serial and tip.Parent then
 							tip.Visible = false
 						end
@@ -127,6 +127,9 @@ local function applyButtonState(button: GuiButton)
 	button.BackgroundColor3 = if disabled
 		then Theme.Colors.bgDisabled
 		elseif selected or button:GetAttribute("Pressed") == true then Theme.Colors.bgActive
+		elseif button:GetAttribute("Hovered") == true then (if primary
+			then Theme.Colors.accent
+			else Theme.Colors.bgHover)
 		else if primary then Theme.Colors.accentSoft else Theme.Colors.bgAlt
 	if disabled then
 		if not button:GetAttribute("SavedTextColor") then
@@ -154,10 +157,12 @@ local function bindButtonStates(button: GuiButton)
 			local hoverColor = if button:GetAttribute("Variant") == "primary"
 				then Theme.Colors.accent
 				else Theme.Colors.bgHover
-			TweenService:Create(button, Theme.getTween("fast"), { BackgroundColor3 = hoverColor }):Play()
+			button:SetAttribute("Hovered", true)
+			button.BackgroundColor3 = hoverColor
 		end
 	end)
 	button.MouseLeave:Connect(function()
+		button:SetAttribute("Hovered", false)
 		button:SetAttribute("Pressed", false)
 		applyButtonState(button)
 	end)
