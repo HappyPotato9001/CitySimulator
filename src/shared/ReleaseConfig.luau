@@ -7,6 +7,7 @@ local ReleaseConfig = {
 	ENABLE_MONETIZATION = false,
 	ENABLE_EXTERNAL_ASSET_LOADING = false,
 	ENABLE_LARGE_BUILDINGS = false,
+	ENABLE_FACADE_STYLES = false,
 }
 
 return table.freeze(ReleaseConfig)

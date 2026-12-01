@@ -12,8 +12,27 @@ local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
 local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
+local FacadeStyle = require(ReplicatedStorage.Shared.FacadeStyle)
 
 local BuildingVisualFactory = {}
+
+local roofFinishes = {
+	Color3.fromRGB(91, 55, 44),
+	Color3.fromRGB(66, 78, 84),
+	Color3.fromRGB(54, 72, 64),
+	Color3.fromRGB(97, 83, 65),
+	Color3.fromRGB(68, 65, 72),
+	Color3.fromRGB(78, 88, 101),
+}
+local canopyFinishes = {
+	Color3.fromRGB(132, 61, 48),
+	Color3.fromRGB(44, 84, 104),
+	Color3.fromRGB(54, 95, 76),
+	Color3.fromRGB(151, 111, 59),
+	Color3.fromRGB(103, 70, 85),
+	Color3.fromRGB(65, 78, 97),
+}
 
 local function darkenLocal(c: Color3, amount: number): Color3
 	return Color3.new(
@@ -245,6 +264,7 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 						{ transparency = 0.3, castShadow = false }
 					)
 					window:SetAttribute("WindowGlow", true)
+					window:AddTag("CityWindowGlow")
 				end
 			end
 		end
@@ -318,6 +338,9 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	local seed = data.styleSeed or (data.x * 73856093 + data.z * 19349663 + data.level * 83492791)
 	data.styleSeed = seed
 	local variant = BuildingDefs.variantIndex(seed)
+	local finish = if ReleaseConfig.ENABLE_FACADE_STYLES
+		then FacadeStyle.select(seed, data.zoneType, data.level)
+		else nil
 	local family = BuildingDefs.FAMILIES[data.zoneType]
 	local abandoned = data.status == "Abandoned"
 	local color = BuildingDefs.bodyColor(data.zoneType, seed, data.level, abandoned)
@@ -490,6 +513,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 						{ transparency = 0.32, castShadow = false }
 					)
 					win:SetAttribute("WindowGlow", true)
+					win:AddTag("CityWindowGlow")
 				end
 			end
 		end
@@ -608,7 +632,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 			"Awning",
 			Vector3.new(footprint * 0.7, 0.12, 0.7),
 			CFrame.lookAlong(awningPos, faceDir),
-			Color3.fromRGB(180, 60, 60),
+			if finish then canopyFinishes[finish] else Color3.fromRGB(180, 60, 60),
 			Enum.Material.Fabric,
 			{ castShadow = false }
 		)
@@ -627,6 +651,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 			{ transparency = 0.15, castShadow = false }
 		)
 		sign:SetAttribute("NightSign", true)
+		sign:AddTag("CityNightSign")
 	end
 
 	-- Industrial loading bay + smokestack
@@ -656,6 +681,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	-- Roof — houses get real WedgePart gables; towers get parapet / crown
 	local roofColor = if abandoned
 		then Config.ABANDONED_COLOR
+		elseif finish then roofFinishes[finish]
 		else (if family then family.roofColor else darkenLocal(color, 0.3))
 	local roofY = yBase + foundationH + height + 0.12
 	local roofStyle = variant % 3
