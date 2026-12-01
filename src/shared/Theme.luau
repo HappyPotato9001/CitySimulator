@@ -53,9 +53,28 @@ Theme.Colors.textPrimary = Theme.Colors.text
 Theme.Colors.textSecondary = Theme.Colors.textDim
 Theme.Colors.textDisabled = Color3.fromRGB(142, 149, 160)
 Theme.Colors.focus = Color3.fromRGB(128, 195, 245)
+Theme.Colors.scrim = Color3.fromRGB(12, 14, 18)
+
+-- Colorblind-safe map overlay palette (Okabe-Ito / Viridis-inspired: avoids red/green-only pairs)
 Theme.Colors.overlayResidential = Color3.fromRGB(72, 190, 132)
 Theme.Colors.overlayCommercial = Color3.fromRGB(93, 158, 232)
 Theme.Colors.overlayIndustrial = Color3.fromRGB(235, 186, 91)
+Theme.Colors.overlayLow = Color3.fromRGB(68, 119, 170) -- blue (low / congested / deficit)
+Theme.Colors.overlayMid = Color3.fromRGB(238, 204, 102) -- sand/amber (mid / transition)
+Theme.Colors.overlayHigh = Color3.fromRGB(0, 158, 115) -- teal (high / good / clear)
+Theme.Colors.overlayAlert = Color3.fromRGB(213, 94, 0) -- vermilion-orange (hazard / outage / unserved)
+
+-- Tool swatches & preview accents
+Theme.Colors.toolTrafficLight = Color3.fromRGB(68, 170, 153)
+Theme.Colors.toolStopSign = Color3.fromRGB(213, 94, 0)
+Theme.Colors.toolRegionalGate = Color3.fromRGB(80, 90, 110)
+Theme.Colors.toolOfficeTower = Color3.fromRGB(80, 155, 205)
+Theme.Colors.toolTree = Color3.fromRGB(50, 130, 60)
+Theme.Colors.toolTerrainRaise = Color3.fromRGB(90, 140, 70)
+Theme.Colors.toolTerrainLower = Color3.fromRGB(110, 90, 60)
+Theme.Colors.toolTerrainFlatten = Color3.fromRGB(120, 120, 80)
+Theme.Colors.toolTerrainSmooth = Color3.fromRGB(100, 120, 100)
+Theme.Colors.zoneTint = Color3.fromRGB(75, 170, 220)
 
 -- Panel transparency (BackgroundTransparency values)
 Theme.Transparency = {
