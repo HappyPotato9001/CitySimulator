@@ -15,6 +15,7 @@ local GridService = require(script.Parent.GridService)
 local EconomyService = require(script.Parent.EconomyService)
 
 local TourismService = {}
+local Architecture = require(script.Parent.Architecture)
 
 type Attraction = {
 	id: string,
@@ -83,6 +84,16 @@ local function createVisual(data: Attraction): Model
 	model:SetAttribute("GridZ", data.z)
 	model:SetAttribute("AttractionKind", data.kind)
 	model:SetAttribute("AttractionId", data.id)
+	Architecture.decorate(
+		model,
+		body,
+		if data.kind == "CityPark" then "Park" else data.kind,
+		if def then def.displayName else data.kind,
+		data.x,
+		data.z,
+		1,
+		1
+	)
 	model.Parent = folder()
 	return model
 end
