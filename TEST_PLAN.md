@@ -2,6 +2,22 @@
 
 Run the persistence and migration cases only in a separate published test experience and disposable test accounts. Do not enable Studio API Services against the production experience or reuse live player keys.
 
+## Ordered RC Studio test sequence (run in this exact order — all Not run)
+
+Do not recommend or open public launch until every step below is executed by hand in Roblox Studio / private test experience and marked **Passed**.
+
+| Order | Step | Linked checks | Status |
+|---:|---|---|---|
+| 1 | **Slot and migration tests** (3-slot create/load/isolation, soft delete + 30-day backup/restore, lock contention, failed-load-no-write, legacy v1–v4 + corrupt copy to slot 1, double-run & crash recovery, retained staging metadata) | `SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `DS-3`, `TEXT-1`, `REM-1` | Not run |
+| 2 | **Tower save/load with flag on and off** (`ENABLE_LARGE_BUILDINGS = true`: 2×2 Commercial placement/rotation/frontage/refund + v5 save/load round trip + lazy v4 for ordinary cities; `ENABLE_LARGE_BUILDINGS = false`: v5 tower city refuses load cleanly with zero overwrite) | `TWR-1`, `TWR-2`, `TWR-3` | Not run |
+| 3 | **Entering buildings (desktop, mobile emulator, two clients)** (single-cell R/C entry, prompt + `F` + touch `Enter building` + persistent `Exit`, demolition evacuation, Normal 3/8 and Low 1/4 caps, spawn reuse, save-while-inside; optional `ENABLE_TOWER_INTERIORS = true` lift check) | `Single-cell interiors (Phase 18)` | Not run |
+| 4 | **Host leave** (two clients, one inside a building: host leaves with both successful and failed final saves; verify evacuation, `CitySessionEnded` modal + accurate save-result text, guest read-only lock, failed-save lease retention, and Return to Menu teleport in private published experience) | `MP-1`, `MP-2`, `MP-3`, `SLOT-9` | Not run |
+| 5 | **DataStore outage** (Studio without API access temporary-slot fallback notice; simulated cloud read/write outage confirming failed load/write never overwrites last good city or leaves partial migration markers) | `DS-2`, `DS-3`, `SLOT-5` | Not run |
+| 6 | **HUD flag on and off** (`ENABLE_HUD_LAYOUT = false` baseline HUD + `ENABLE_HUD_LAYOUT = true` Inspect Overview/Details tabs and desktop vertical views rail; confirm zero duplicate `CityHUD`, safe-area compliance, and clean toggle) | `HUD-1` | Not run |
+| 7 | **Real phone** (landscape notches/safe areas, `>= 44×44` touch targets, touch hold tooltips, two-finger camera pan during placement, new mobile city starts at `visualQuality = 1` Low while existing saved quality is untouched, 10-min medium-city soak) | `MOB-1`, `MOB-2`, `MOB-3` | Not run |
+| 8 | **MicroProfiler captures at three city sizes** (Small, Medium, Large via `StudioPerfHarness` + `StudioSaveSizeHarness` `SIZE-1`, recording server tick median/p95, client frame median/p95, client memory, BaseParts, vehicle/ped counts, and Studio `HttpService:JSONEncode` bytes) | `SIZE-1`, `PERF-1`, `PERF-2`, `PERF-3` | Not run |
+| 9 | **Watching one new player** (uncoached first-10-minutes session from empty Slot 1 using `FIRST_CITY_OBSERVER.md`, timing first road → zone → home → utilities → 100 pop, recording stuck points and recovery paths) | `First ten minutes` | Not run |
+
 ## Results ledger
 
 All checks begin **Not run**. Record build/commit, date, place ID, device, tester, and evidence link in Notes when executing each procedure.
@@ -34,14 +50,16 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | TWR-1 | Tower pilot (`ENABLE_LARGE_BUILDINGS = true`): 2×2 Commercial placement, rotation, frontage, footprint reservation, demolish refund, undo/redo disabled | Not run | |
 | TWR-2 | Tower pilot v5 save/load round trip & lazy v4 for ordinary cities | Not run | |
 | TWR-3 | Tower pilot flag OFF (`ENABLE_LARGE_BUILDINGS = false`) refuses load of v5 tower city without overwriting data | Not run | |
-| SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
+| HUD-1 | HUD layout flag (`ENABLE_HUD_LAYOUT`) OFF baseline vs ON Overview/Details tabs and desktop views rail | Not run | |
+| SIZE-1 | Studio-gated synthetic small/medium/large size breakdown (`HttpService:JSONEncode`) | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
+| MOB-3 | New mobile city defaults to Visual Quality Low (1); existing saved quality preserved unchanged | Not run | |
 | PERF-1 | Small-city MicroProfiler capture | Not run | |
 | PERF-2 | Medium-city MicroProfiler capture | Not run | |
 | PERF-3 | Large-city MicroProfiler capture and save-size measurement | Not run | |
 | TEXT-1 | New and legacy city/district/transit names | Not run | |
-| REM-1 | Invalid remote payload and guest-permission checks | Not run | |
+| REM-1 | Invalid remote payload, pre-ready blocking, `RequestManualSave` 10s cooldown, and guest-permission checks | Not run | |
 
 ## MP-1 — Two-client permissions
 
@@ -194,6 +212,23 @@ Use a separate published test experience and disposable accounts. Keep each resu
 3. Run for ten minutes in a medium city and record FPS impression, thermal/battery behavior, memory if exposed, and any touch/UI regressions.
 
 **Expected:** No clipped controls, accidental world actions from UI taps, unresponsive camera gestures, or session-ending errors. Record device model/OS and video or screenshots.
+
+## HUD-1 — HUD layout flag on and off
+
+1. With default `ReleaseConfig.ENABLE_HUD_LAYOUT = false`, open Play Solo on desktop and phone emulator. Confirm a single `CityHUD` ScreenGui exists, the standard Inspect panel and Views bar work without overlap, and all controls stay inside safe areas.
+2. Temporarily set `ReleaseConfig.ENABLE_HUD_LAYOUT = true` in a disposable Studio test build and reload Play Solo on desktop and phone emulator.
+3. Inspect a developed building and switch between **Overview** and **Details** tabs; verify both render cleanly without overlapping the Bulldoze/Close buttons.
+4. On desktop (`>= 1024` px wide), verify the vertical right-side Views rail opens/closes overlays without colliding with notifications or the mode bar. Revert `ENABLE_HUD_LAYOUT = false` afterward.
+
+**Expected:** Both flag states render cleanly with a single `CityHUD`, zero overlapping panels, and no unhandled client errors.
+
+## MOB-3 — Mobile default visual quality
+
+1. Using a touch-only phone emulator or real phone (no physical keyboard) and an empty disposable slot, create a **New City**. Open **Settings** and confirm Visual Quality reads **Low** (`1`), then save, stop, and rejoin to verify it stays **Low**.
+2. Change Visual Quality to **Medium** (`2`) or **High** (`3`), save, stop, and rejoin on the same phone; confirm the saved setting is preserved verbatim and never overwritten back to Low.
+3. Load a pre-existing desktop or v3/v4 save on the phone; confirm existing saves keep their stored setting (or runtime Medium `2` when unset) without being downgraded.
+
+**Expected:** Only brand-new cities created on touch-only mobile start on Low (`1`); all existing cities and explicit user choices remain unchanged.
 
 ## PERF-1/2/3 — MicroProfiler and size captures
 
