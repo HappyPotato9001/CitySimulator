@@ -41,4 +41,9 @@ check(
 	rules.firstFreeSlot({ [1] = true, [3] = true }, 4) == 2
 )
 check("Full spawn rows have no free spot", rules.firstFreeSlot({ true, true, true, true }, 4) == nil)
+check("walking onto the exit mat returns to the street", rules.onExitMat(0, 3, -10.4))
+check(
+	"entry spawn and next room cannot trigger the mat",
+	not rules.onExitMat(0, 3.6, -7) and not rules.onExitMat(64, 3, -10.4)
+)
 print(string.format("%d interior checks passed", count))
