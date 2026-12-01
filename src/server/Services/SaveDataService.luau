@@ -72,6 +72,7 @@ local ownerPlayer: Player? = nil
 local sessionToken: string = ""
 local lockHeld = false
 local dirty = false
+local editRevision = 0
 local saving = false
 local loading = false
 local ready = false
@@ -148,9 +149,6 @@ local function getAsync(key: string): (boolean, any)
 	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and usingStudioMemoryLock then
 		return true, memoryFallback[key]
 	end
-	if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK and memoryFallback[key] ~= nil then
-		return true, memoryFallback[key]
-	end
 	if cityStore then
 		local ok, result = withRetries("GetAsync", function()
 			return cityStore:GetAsync(key)
@@ -158,16 +156,7 @@ local function getAsync(key: string): (boolean, any)
 		if ok then
 			return true, result
 		end
-		-- Studio: DataStore often errors when place isn't published / API flaky
-		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
-			warn("[SaveDataService] DataStore GetAsync failed in Studio — using memory fallback")
-			usingStudioMemoryLock = true
-			return true, memoryFallback[key]
-		end
 		return false, result
-	end
-	if SaveConfig.ALLOW_MEMORY_FALLBACK then
-		return true, memoryFallback[key]
 	end
 	return false, "No DataStore"
 end
@@ -179,23 +168,16 @@ local function setAsync(key: string, value: any): boolean
 	end
 	if cityStore then
 		local ok = withRetries("SetAsync", function()
+			if DataStoreService:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.SetIncrementAsync) < 1 then
+				error("City write budget exhausted")
+			end
 			cityStore:SetAsync(key, value)
 			return true
 		end)
 		if ok then
 			return true
 		end
-		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
-			usingStudioMemoryLock = true
-			memoryFallback[key] = value
-			warn("[SaveDataService] DataStore write failed in Studio — save is temporary for this session")
-			return true
-		end
 		return false
-	end
-	if SaveConfig.ALLOW_MEMORY_FALLBACK then
-		memoryFallback[key] = value
-		return true
 	end
 	return false
 end
@@ -232,14 +214,12 @@ local function broadcastStatus(toPlayer: Player?)
 	end
 end
 
-function SaveDataService.markDirty(reason: string?)
+function SaveDataService.markDirty(_reason: string?)
 	if not ready or not loadSucceeded then
 		return
 	end
 	dirty = true
-	if reason and SaveConfig then
-		-- rate-limit noise
-	end
+	editRevision += 1
 end
 
 function SaveDataService.isReady(): boolean
@@ -761,6 +741,8 @@ function SaveDataService.saveNow(reason: string?): boolean
 	lastMessage = "Saving…"
 	broadcastStatus(nil)
 
+	local writer = ownerPlayer
+	local revision = editRevision
 	local blob = captureBlob()
 	local sizeWarning: string? = nil
 	local encodeOk, encoded = pcall(function()
@@ -819,11 +801,14 @@ function SaveDataService.saveNow(reason: string?): boolean
 		broadcastStatus(nil)
 		return false
 	end
-	local key = cityKey(ownerPlayer.UserId, activeSlot)
+	if writer ~= ownerPlayer then
+		saving = false
+		return false
+	end
+	local key = cityKey(writer.UserId, activeSlot)
 	local ok = setAsync(key, blob)
-	saving = false
 	if ok then
-		dirty = false
+		dirty = editRevision ~= revision
 		lastSaveOk = true
 		lastSaveAt = os.time()
 		playtimeSeconds = blob.playtimeSeconds
@@ -835,12 +820,13 @@ function SaveDataService.saveNow(reason: string?): boolean
 		if slotSummaryDirty then
 			warn("[SaveDataService] City save succeeded, but slot index summary update failed")
 		end
-		print(string.format("[SaveDataService] Saved city for %s (%s)", ownerPlayer.Name, reason or "auto"))
+		print(string.format("[SaveDataService] Saved city for %s (%s)", writer.Name, reason or "auto"))
 	else
 		lastSaveOk = false
 		lastMessage = "Save failed — last good save kept"
 		warn("[SaveDataService] Save failed; DataStore not overwritten with empty data")
 	end
+	saving = false
 	broadcastStatus(nil)
 	return ok
 end
@@ -1294,6 +1280,11 @@ function SaveDataService.endSession(player: Player)
 	lastMessage = if finalSaveOk
 		then "Host left — city saved and this session has ended."
 		else "Host left — session ended; the last successful save was preserved."
+	for _, guest in Players:GetPlayers() do
+		if guest ~= player then
+			guest:SetAttribute("CityFinalSaveSucceeded", finalSaveOk)
+		end
+	end
 	broadcastStatus(nil)
 end
 
@@ -1593,13 +1584,16 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 
 	game:BindToClose(function()
 		local deadline = os.clock() + SaveConfig.BIND_TO_CLOSE_BUDGET
-		if ownerPlayer and loadSucceeded then
-			SaveDataService.saveNow("shutdown")
-		end
-		releaseLock()
 		while os.clock() < deadline and saving do
 			task.wait(0.1)
 		end
+		if saving or os.clock() >= deadline then
+			return
+		end
+		if ownerPlayer and loadSucceeded and not SaveDataService.saveNow("shutdown") then
+			return
+		end
+		releaseLock()
 	end)
 
 	-- Process anyone who joined before the listener was connected. The session

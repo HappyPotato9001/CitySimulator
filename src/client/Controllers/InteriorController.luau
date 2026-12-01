@@ -265,12 +265,23 @@ function InteriorController.mount(gui: ScreenGui, isCitizen: () -> boolean)
 		sessionEnd.Visible = player:GetAttribute("InteriorCitySessionEnded") == true
 		update()
 	end
+	local function showSaveResult()
+		local saved = player:GetAttribute("CityFinalSaveSucceeded")
+		if typeof(saved) == "boolean" then
+			status.Text = if saved
+				then "The host left. Their city was saved."
+				else "The host left. Their city could not be saved."
+		end
+	end
+	showSaveResult()
+	local savedConnection = player:GetAttributeChangedSignal("CityFinalSaveSucceeded"):Connect(showSaveResult)
 	local endedConnection = player:GetAttributeChangedSignal("InteriorCitySessionEnded"):Connect(updateSession)
 	local nameConnection = player:GetAttributeChangedSignal("InteriorName"):Connect(update)
 	local detailConnection = player:GetAttributeChangedSignal("InteriorDetails"):Connect(update)
 	gui.Destroying:Connect(function()
 		teleportConnection:Disconnect()
 		endedConnection:Disconnect()
+		savedConnection:Disconnect()
 		nameConnection:Disconnect()
 		detailConnection:Disconnect()
 	end)
