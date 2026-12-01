@@ -68,3 +68,7 @@ Single-cell residential and commercial interiors have bounded room generation, s
 ### First-session evidence
 
 Provisional source-only scores: first-minute clarity **3/5**, core loop **3/5**, feedback **3/5**, and progression **3/5**. Lune verifies guide conditions, the first-home rule, hint selection, common placement messages, and mobile first-run Low quality resolution (`tests/FirstCityRules.test.luau`). The first-home timing, one-handed touch controls, recovery outcomes, and uncoached play remain **Not run**. See [FIRST_CITY.md](FIRST_CITY.md).
+
+## Low-risk polish evidence
+
+The local release check rebuilt the place, validated both PNG sizes and ran nine Lune suites. Lint reported zero errors and zero parse errors. The Studio desktop, emulator, real-phone, gamepad and first-player checks remain **Not run**. Keep device and first-session scores provisional until those observations exist.
