@@ -32,6 +32,28 @@ export type Adapter = {
 	matches: (any, { byteSize: number, checksum: string }) -> boolean,
 }
 
+function SlotDeletionCore.backupKey(
+	ownerUserId: number,
+	slot: number,
+	deletedAt: number,
+	counter: number,
+	checksum: string,
+	tokenTag: string?
+): string
+	assert(ownerUserId > 0 and ownerUserId % 1 == 0, "Invalid user id")
+	assert(slot >= 1 and slot <= 3 and slot % 1 == 0, "Invalid slot")
+	assert(#checksum == 8, "Invalid checksum")
+	local timeHex = string.format("%x", math.max(0, math.floor(deletedAt)))
+	local attemptTag = string.format("%x", math.max(0, math.floor(counter)))
+	local tag = if typeof(tokenTag) == "string" and #tokenTag >= 4 then string.sub(tokenTag, 1, 4) else "0000"
+	local key = string.format("u_%d_s%d_b%s_%s_%s_%s", ownerUserId, slot, timeHex, attemptTag, checksum, tag)
+	if #key > 50 then
+		key = string.format("u_%d_s%d_b%s_%s_%s", ownerUserId, slot, timeHex, attemptTag, checksum)
+	end
+	assert(#key <= 50, "Backup key exceeds DataStore 50-char limit")
+	return key
+end
+
 function SlotDeletionCore.makeTombstone(
 	ownerUserId: number,
 	slot: number,
@@ -152,6 +174,28 @@ function SlotDeletionCore.delete(ownerUserId: number, slot: number, adapter: Ada
 		current = after
 	end
 	return false, "The city could not be deleted safely; retry later."
+end
+
+function SlotDeletionCore.replaceTombstoneTransform(
+	ownerUserId: number,
+	slot: number,
+	expected: Tombstone,
+	replacement: any
+): (any) -> any?
+	local validExpected = SlotDeletionCore.isTombstone(expected, ownerUserId, slot) and typeof(replacement) == "table"
+	return function(current: any): any?
+		if
+			validExpected
+			and SlotDeletionCore.isTombstone(current, ownerUserId, slot)
+			and current.backupKey == expected.backupKey
+			and current.checksum == expected.checksum
+			and current.byteSize == expected.byteSize
+			and current.deletedAt == expected.deletedAt
+		then
+			return replacement
+		end
+		return nil
+	end
 end
 
 function SlotDeletionCore.restoreTransform(
