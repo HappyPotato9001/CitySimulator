@@ -165,10 +165,10 @@ function CameraController.init()
 		lastPan = translation
 		if
 			not enabled
-			or not touchPanEnabled
 			or processed
 			or isTyping()
 			or (#positions ~= 1 and #positions ~= 2)
+			or (#positions == 1 and not touchPanEnabled)
 			or state ~= Enum.UserInputState.Change
 		then
 			return
