@@ -51,12 +51,12 @@
 - [x] 5.3 Tests: seed determinism, Part budgets, variant/base equivalence, old-look-unchanged.
 
 ### Stage 6: Release hygiene (non-save)
-- [ ] 6.1 Remove or gate debug code with `RunService:IsStudio()`.
-- [ ] 6.2 Add a `Log` module with levels; remove per-tick prints.
-- [ ] 6.3 Remove dead code and `LegacyToolHosts` only if nothing depends on it.
-- [ ] 6.4 `AnalyticsService` events (no personal data, no save events): tutorial completion, first road/zone/building, first 100 pop, session length, errors, version tag.
-- [ ] 6.5 `ReleaseConfig` kill-switches for every risky feature, safest default.
-- [ ] 6.6 `VERSION` shown in Settings and Credits (read-only; do not touch save metadata).
+- [x] 6.1 Remove or gate debug code with `RunService:IsStudio()`.
+- [x] 6.2 Add a `Log` module with levels; remove per-tick prints. *(Partial — `EconomyService.luau` and `SaveDataService.luau` are BLOCKED by Prompt B's FORBIDDEN list; all permitted noisy/debug services updated.)*
+- [x] 6.3 Remove dead code and `LegacyToolHosts` only if nothing depends on it.
+- [x] 6.4 `AnalyticsService` events (no personal data, no save events): tutorial completion, first road/zone/building, first 100 pop, session length, errors, version tag.
+- [x] 6.5 `ReleaseConfig` kill-switches for every risky feature, safest default.
+- [x] 6.6 `VERSION` shown in Settings and Credits (read-only; do not touch save metadata).
 
 ### Stage 7: Documentation and final report
 - [ ] 7.1 Update `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `SKILLS_LOG.md`, `ASSETS_NEEDED.md`, `PUBLISHING.md`, `RELEASE_NOTES.md`, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
@@ -139,3 +139,17 @@
 - **5.3 Pure-Logic Tests (`4e32031`)**:
   - Expanded `tests/FacadeStyle.test.luau`: `90` fixed seed mappings, `ENABLE_FACADE_STYLES == false` baseline `nil` check, monotonic Low/Med/High LOD Part budgets, and functional equivalence.
   - Verification (`4e32031`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, `luau-analyze` (on `FacadeStyle.luau` + `tests/FacadeStyle.test.luau`) 0 errors, all 8 Lune suites exit 0. Visual Studio review → `Not run`.
+
+### Stage 6: Release Hygiene (`384fb7c`..`6fcede9`)
+- **6.1–6.2 Logging & Studio Gating (`384fb7c`, `80a2a81`, `367d720`, `c6b8b85`, `6fcede9`)**:
+  - Created `src/shared/Log.luau` (`debug`/`info` gated on `RunService:IsStudio()`, `warn`/`error` active).
+  - Replaced debug/periodic/verbose prints in `TrafficSimulationService.luau`, `StreetFurnitureService.luau`, `SimulationService.luau`, and `src/server/init.server.luau` with `Log.debug`; confirmed `StudioPerfHarness.luau` is strictly `RunService:IsStudio()` gated.
+  - **BLOCKED**: `EconomyService.luau` and `SaveDataService.luau` print calls left untouched because editing either file is FORBIDDEN by Prompt B rules.
+- **6.3 Dead Code (`cc838be`)**:
+  - Verified zero external or active UI references to `LegacyToolHosts` (`legacyTools`, `toolButtons`, and 7 hidden legacy toolbars) and removed 334 lines cleanly from `UIController.luau`.
+- **6.4 Analytics (`6fcede9`)**:
+  - Added `src/server/Services/ReleaseAnalytics.luau` behind `ReleaseConfig.ENABLE_ANALYTICS = false`. Records no personal or save data; stamps `ReleaseConfig.VERSION`; hooks `SessionSeconds`, `FirstRoad`, `FirstZone`, `FirstBuilding`, `Pop100`, `TutorialComplete`, and `ServerError` in permitted non-save server code (`init.server.luau`, `SimulationService.luau`).
+- **6.5–6.6 Kill-Switches & Version (`3c7c426`, `b8d2b47`)**:
+  - Confirmed all `ReleaseConfig.luau` flags (`ENABLE_ANALYTICS`, `ENABLE_MONETIZATION`, `ENABLE_EXTERNAL_ASSET_LOADING`, `ENABLE_LARGE_BUILDINGS`, `ENABLE_FACADE_STYLES`, `ENABLE_TOWER_INTERIORS`, `ENABLE_HUD_LAYOUT`) default to `false`.
+  - Confirmed `ReleaseConfig.VERSION` (`"0.2.0"`) renders read-only in Settings (`UIController.luau`) and Credits (`TitleMenuController.luau`).
+  - Verification (`6fcede9`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, all 8 Lune suites exit 0. Studio telemetry/credits checks → `Not run`.
