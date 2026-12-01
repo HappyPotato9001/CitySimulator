@@ -49,7 +49,7 @@ local function acquireLegacyLock(userId: number, token: string): boolean
 	local ok, result = pcall(function()
 		return lockStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(existing)
 			if typeof(existing) == "table" and typeof(existing.expiresAt) == "number" and existing.expiresAt > now then
-				return existing
+				return nil
 			end
 			return candidate
 		end)
@@ -63,6 +63,9 @@ local function releaseLegacyLock(userId: number, token: string)
 	end
 	pcall(function()
 		lockStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(existing)
+			if typeof(existing) ~= "table" or existing.token ~= token then
+				return nil
+			end
 			return SlotStorageCore.releaseLease(existing, token)
 		end)
 	end)
@@ -126,7 +129,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	local adapter: SlotMigrationCore.Adapter = {
 		readLegacy = function()
 			local ok, value = pcall(function()
-				return cityStore:GetAsync(legacyKey)
+				return cityStore:GetAsync(legacyKey, fresh)
 			end)
 			return ok, value, if ok then nil else tostring(value)
 		end,
@@ -170,29 +173,44 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 		end,
 		addMarker = function(value, _stageKey, expectedFingerprint)
 			local key = SlotStorageCore.cityKey(userId, 1)
+			local alreadyMarked = false
 			local updateOk, updateResult = pcall(function()
 				return cityStore:UpdateAsync(key, function(current)
 					if typeof(current) ~= "table" then
-						return current
+						return nil
 					end
-					if typeof(current.migration) == "table" and current.migration.copyId ~= value.migration.copyId then
-						return current
+					if typeof(current.migration) == "table" then
+						if current.migration.copyId ~= value.migration.copyId then
+							return nil
+						end
+						local markerlessCheck = HttpService:JSONDecode(HttpService:JSONEncode(current))
+						markerlessCheck.migration = nil
+						if not SlotDataIntegrity.matches(markerlessCheck, expectedFingerprint) then
+							return nil
+						end
+						alreadyMarked = true
+						return nil
 					end
 					local markerless = HttpService:JSONDecode(HttpService:JSONEncode(current))
 					markerless.migration = nil
 					if not SlotDataIntegrity.matches(markerless, expectedFingerprint) then
-						return current
+						return nil
 					end
 					local marked = HttpService:JSONDecode(HttpService:JSONEncode(current))
 					marked.migration = value.migration
 					return marked
 				end)
 			end)
+			if not updateOk then
+				return false
+			end
 			if
-				not updateOk
-				or typeof(updateResult) ~= "table"
-				or typeof(updateResult.migration) ~= "table"
-				or updateResult.migration.copyId ~= value.migration.copyId
+				not alreadyMarked
+				and (
+					typeof(updateResult) ~= "table"
+					or typeof(updateResult.migration) ~= "table"
+					or updateResult.migration.copyId ~= value.migration.copyId
+				)
 			then
 				return false
 			end

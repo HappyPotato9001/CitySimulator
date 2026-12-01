@@ -952,7 +952,7 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 	end
 	local summary = actionIndex.slots[requestedSlot]
 	if summary.migrationState == "copying" then
-		return false, "Your city copy is still being recovered. Please retry later."
+		return false, "Finishing your city upgrade. Please retry shortly."
 	end
 	if summary.migrationState == "conflict" then
 		return false, "This city needs review before it can be opened. Its saved data was left unchanged."
@@ -1379,14 +1379,7 @@ function SaveDataService.getSlotIndexFor(player: Player): any
 		return { ok = false, message = indexError or "Could not load your city slots. Please retry." }
 	end
 	if migrationState == "complete" and index.slots[1].occupied and index.slots[1].migrationState ~= "complete" then
-		local refreshed = LegacyMigrationService.migratePlayer(player)
-		if refreshed == "retry" then
-			return { ok = false, message = "Your city list could not finish refreshing. Please retry." }
-		end
-		index = SlotStorageService.getIndex(player)
-		if not index then
-			return { ok = false, message = "Your city list could not finish refreshing. Please retry." }
-		end
+		return { ok = false, message = "Finishing your city upgrade. Please retry shortly." }
 	end
 	return {
 		ok = true,

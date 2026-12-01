@@ -223,7 +223,33 @@ local function renderSlots()
 		local deleteButton: TextButton? = nil
 		local nameLabel: TextLabel
 		local detail: TextLabel
-		if summary and summary.occupied then
+		if summary and summary.migrationState == "copying" then
+			nameLabel =
+				label(row, "City Slot " .. slot, UDim2.new(1, -24, 0, 28), UDim2.fromOffset(12, 8), Theme.TextSize.md)
+			detail = label(
+				row,
+				"Finishing your city upgrade",
+				UDim2.new(1, -24, 0, 26),
+				UDim2.fromOffset(12, 36),
+				Theme.TextSize.caption
+			)
+			primary = button(row, "Refresh", UDim2.fromOffset(12, 64), UDim2.new(1, -24, 0, 44), function()
+				TitleMenuController.refresh()
+			end)
+		elseif summary and summary.migrationState == "conflict" then
+			nameLabel =
+				label(row, "City Slot " .. slot, UDim2.new(1, -24, 0, 28), UDim2.fromOffset(12, 8), Theme.TextSize.md)
+			detail = label(
+				row,
+				"Needs review — saved data unchanged",
+				UDim2.new(1, -24, 0, 26),
+				UDim2.fromOffset(12, 36),
+				Theme.TextSize.caption
+			)
+			primary = button(row, "Refresh", UDim2.fromOffset(12, 64), UDim2.new(1, -24, 0, 44), function()
+				TitleMenuController.refresh()
+			end)
+		elseif summary and summary.occupied then
 			local cityName = tostring(summary.name or ("City Slot " .. slot))
 			local population = math.max(0, math.floor(tonumber(summary.population) or 0))
 			nameLabel = label(row, cityName, UDim2.new(1, -24, 0, 28), UDim2.fromOffset(12, 6), Theme.TextSize.md)
