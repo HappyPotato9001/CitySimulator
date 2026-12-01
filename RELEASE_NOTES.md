@@ -28,3 +28,9 @@
 ### v1.1 ideas
 
 Scenarios, leaderboards, virtual-cursor Gamepad grid placement, and additional progression systems are deferred until the core first-city experience has been playtested.
+
+### Low-risk reading and control polish
+
+- Construction tray Help gives touch players a direct way to read tool details.
+- Wrapped toast text can grow with its content. The treasury balance no longer flashes.
+- Deferred v1.1 idea: optional larger HUD text and high-contrast overlay labels.
