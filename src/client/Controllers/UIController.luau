@@ -62,6 +62,7 @@ local advisorTool: Types.ToolId? = nil
 local growthAdvisorLabel: TextLabel? = nil
 
 local inspectPanel: Frame
+local inspectTab = "Overview"
 local inspectBody: TextLabel
 local inspectTitle: TextLabel
 local inspectBulldozeBtn: TextButton
@@ -388,7 +389,31 @@ local function showInspect(info: Types.SelectionInfo)
 		table.insert(lines, "")
 		table.insert(lines, info.message)
 	end
-	inspectBody.Text = table.concat(lines, "\n")
+	if ReleaseConfig.ENABLE_HUD_LAYOUT and inspectTab == "Overview" then
+		local overview = { string.format("Cell (%d, %d)", info.x, info.z) }
+		if info.building then
+			local b = info.building
+			table.insert(overview, string.format("%s · Level %d", b.zoneType, b.level))
+			table.insert(
+				overview,
+				string.format(
+					"%s  %d / %d",
+					if b.zoneType == "Residential" then "Residents" else "Filled jobs",
+					b.occupied,
+					b.capacity
+				)
+			)
+			table.insert(overview, b.status)
+		elseif info.message then
+			table.insert(overview, info.message)
+		end
+		if info.districtName then
+			table.insert(overview, info.districtName)
+		end
+		inspectBody.Text = table.concat(overview, "\n")
+	else
+		inspectBody.Text = table.concat(lines, "\n")
+	end
 
 	local canBulldoze = info.kind == "building"
 		or info.kind == "zone"
@@ -1073,7 +1098,7 @@ local function applyTaxRates()
 			return remotes.SetTaxRates:InvokeServer(r, c, i)
 		end)
 		if not ok or (result and result.ok == false) then
-			Notify.push((result and result.message) or "Tax update failed", "error")
+			Notify.push((result and result.message) or "Could not update tax rates.", "error")
 			Feedback.fail()
 		else
 			Feedback.success()
@@ -2421,7 +2446,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 						Notify.push(result.message or "Route created", "success")
 						Feedback.success()
 					else
-						Notify.push(result.message or "Route failed", "error")
+						Notify.push(result.message or "Could not create bus route.", "error")
 						Feedback.fail()
 					end
 				end
@@ -2436,7 +2461,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 					Notify.push(result.message or "District created", "success")
 					PlacementController.setTool("DistrictPaint")
 				else
-					Notify.push((result and result.message) or "Failed", "error")
+					Notify.push((result and result.message) or "Could not create district.", "error")
 				end
 			end)
 		end,
@@ -2710,7 +2735,27 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		if trayVisible then
 			offset += Theme.Layout.contextPanelHeight + Theme.Space.sm
 		end
-		if viewsToolbar then
+		if
+			viewsToolbar
+			and ReleaseConfig.ENABLE_HUD_LAYOUT
+			and gui.AbsoluteSize.X >= 800
+			and gui.AbsoluteSize.Y >= 440
+		then
+			viewsToolbar.AnchorPoint = Vector2.zero
+			viewsToolbar.Position = UDim2.fromOffset(Theme.Layout.sidePad, Theme.Layout.topBarHeight + 64)
+			viewsToolbar.Size =
+				UDim2.fromOffset(128, math.min(420, gui.AbsoluteSize.Y - Theme.Layout.topBarHeight - offset - 76))
+			viewScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+			viewScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			vLayout.FillDirection = Enum.FillDirection.Vertical
+			vLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+		elseif viewsToolbar then
+			viewsToolbar.AnchorPoint = Vector2.new(0.5, 1)
+			viewsToolbar.Size = UDim2.fromOffset(math.min(920, math.max(120, gui.AbsoluteSize.X - 24)), 60)
+			viewScroll.ScrollingDirection = Enum.ScrollingDirection.X
+			viewScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+			vLayout.FillDirection = Enum.FillDirection.Horizontal
+			vLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 			viewsToolbar.Position = UDim2.new(0.5, 0, 1, -offset)
 			if viewsToolbar.Visible then
 				offset += viewsToolbar.Size.Y.Offset + Theme.Space.xs
@@ -2736,6 +2781,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			positionMapViews()
 		end)
 	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(positionMapViews)
 	positionMapViews()
 
 	servicesToolbar = panel(legacyTools, "ServicesToolbar", UDim2.new(0, 900, 0, 72), UDim2.new())
@@ -2949,6 +2995,24 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	inspectTitle.TextSize = Theme.TextSize.md
 	local inspectScroll = Components.scrollArea(inspectPanel, "Details", UDim2.new(1, 0, 1, -80))
 	inspectScroll.Position = UDim2.fromOffset(0, 28)
+	if ReleaseConfig.ENABLE_HUD_LAYOUT then
+		local tabs = Components.tabs(
+			inspectPanel,
+			"InspectTabs",
+			{ "Overview", "Details" },
+			inspectTab,
+			function(selected)
+				inspectTab = selected
+				inspectScroll.CanvasPosition = Vector2.zero
+				if lastSelection then
+					showInspect(lastSelection)
+				end
+			end
+		)
+		tabs.Position = UDim2.fromOffset(0, 26)
+		inspectScroll.Position = UDim2.fromOffset(0, 76)
+		inspectScroll.Size = UDim2.new(1, 0, 1, -126)
+	end
 	inspectBody = label(inspectScroll, "Body", "", UDim2.new(1, -8, 0, 0))
 	inspectBody.AutomaticSize = Enum.AutomaticSize.Y
 	inspectBody.TextColor3 = Theme.Colors.textDim
