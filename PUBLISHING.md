@@ -47,7 +47,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 ## Current release blockers
 
-The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 134 warnings, `luau-analyze` clean on 8 pure shared modules), and passed 7 Lune pure-logic suites (197 checks). Roblox Studio device, live multiplayer, DataStore, and published listing verification remain **Not run**. The build has not been published.
+The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 134 warnings, `luau-analyze` clean on 8 pure shared modules), audited all 69 remotes (58 RemoteFunctions + 11 RemoteEvents) and server caps, hardened DataStore budget/retry/graceful shutdown (`"Server updating, your city is saved."`), and passed 8 Lune pure-logic suites (228 checks). An in-memory Lune dry-run of `tests/StudioSaveSizeHarness.server.luau` validated Small (36.8 KB / 0.88%), Medium (231.8 KB / 5.53%), and Large (626.9 KB / 14.95%) well below the 50% compaction threshold (compaction not implemented; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). Roblox Studio device, live multiplayer, DataStore, and published listing verification remain **Not run**. The build has not been published.
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
   1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.

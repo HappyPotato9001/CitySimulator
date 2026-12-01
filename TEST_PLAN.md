@@ -103,7 +103,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 2. Stop the server through Studio's test controls; repeat using a published private test server that is shut down through Creator Dashboard or by closing its last clients.
 3. Rejoin and compare the final saved marker and city state. Capture server Output/logs where available.
 
-**Expected:** `BindToClose` makes a bounded final save attempt. If Roblox ends the server before the write completes, status/logging does not report a false successful save and the prior successful save remains intact.
+**Expected:** `BindToClose` notifies connected players (`"Server updating — saving your city…"`), makes a bounded final save attempt within `BIND_TO_CLOSE_BUDGET`, notifies `"Server updating, your city is saved."` on success (or `"Server updating — your last saved city was preserved."` on failure/timeout), and releases the lease only if the final save succeeded. If Roblox ends the server before the write completes, status/logging does not report a false successful save and the prior successful save remains intact.
 
 ## DS-1 — DataStore round trip
 
