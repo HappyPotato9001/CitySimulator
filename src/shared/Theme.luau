@@ -38,8 +38,8 @@ Theme.Colors = {
 	zoneCom = Color3.fromRGB(64, 120, 210),
 	zoneInd = Color3.fromRGB(210, 168, 56),
 
-	previewValid = Color3.fromRGB(70, 200, 120),
-	previewInvalid = Color3.fromRGB(220, 70, 70),
+	previewValid = Color3.fromRGB(86, 175, 242),
+	previewInvalid = Color3.fromRGB(239, 139, 53),
 	selection = Color3.fromRGB(255, 220, 90),
 }
 
