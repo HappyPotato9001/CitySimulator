@@ -14,6 +14,9 @@ local SlotStorageService = {}
 local indexStore: GlobalDataStore? = nil
 local lockStore: GlobalDataStore? = nil
 local studioMemoryFallback = false
+local cloudIndexRead = false
+local freshRead = Instance.new("DataStoreGetOptions")
+freshRead.UseCache = false
 local memoryIndexes: { [number]: SlotStorageCore.SlotIndex } = {}
 local memoryLeases: { [string]: any } = {}
 
@@ -22,7 +25,7 @@ local function studioFallbackAllowed(): boolean
 end
 
 local function enableStudioMemoryFallback(): boolean
-	if not studioFallbackAllowed() then
+	if cloudIndexRead or not studioFallbackAllowed() then
 		return false
 	end
 	if not studioMemoryFallback then
@@ -91,7 +94,7 @@ function SlotStorageService.getIndex(player: Player): (SlotStorageCore.SlotIndex
 		return nil, "City slot storage is unavailable. Please retry later."
 	end
 	local ok, value = pcall(function()
-		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
+		return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
 	end)
 	if not ok then
 		if enableStudioMemoryFallback() then
@@ -99,6 +102,7 @@ function SlotStorageService.getIndex(player: Player): (SlotStorageCore.SlotIndex
 		end
 		return nil, "Could not load city slots. Please retry."
 	end
+	cloudIndexRead = true
 	if value == nil then
 		return SlotStorageCore.emptyIndex(userId), nil
 	end
@@ -151,7 +155,7 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 					else SlotStorageCore.validateIndex(value, userId)
 				if not index then
 					validIndex = false
-					return value
+					return nil
 				end
 				local copy = table.clone(index)
 				copy.slots = table.clone(index.slots)
@@ -164,7 +168,7 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 		end)
 		if ok and validIndex then
 			local verifyOk, updated = pcall(function()
-				return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
+				return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
 			end)
 			local verified = if verifyOk then SlotStorageCore.validateIndex(updated, userId) else nil
 			if
@@ -204,7 +208,7 @@ function SlotStorageService.getIndexState(userId: number): SlotStorageCore.SlotI
 		return nil
 	end
 	local ok, value = pcall(function()
-		return indexStore:GetAsync(SlotStorageCore.indexKey(userId))
+		return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
 	end)
 	if not ok then
 		if enableStudioMemoryFallback() then
@@ -212,6 +216,7 @@ function SlotStorageService.getIndexState(userId: number): SlotStorageCore.SlotI
 		end
 		return nil
 	end
+	cloudIndexRead = true
 	if value == nil then
 		return SlotStorageCore.emptyIndex(userId)
 	end
@@ -240,6 +245,9 @@ function SlotStorageService.acquire(userId: number, slot: number, suppliedToken:
 		finalLease = lockStore:UpdateAsync(SlotStorageCore.lockKey(userId, slot), function(existing)
 			local lease, didAcquire = SlotStorageCore.acquireLease(existing, candidate, now)
 			acquired = didAcquire
+			if not didAcquire then
+				return nil
+			end
 			return lease
 		end)
 	end)
@@ -263,6 +271,9 @@ function SlotStorageService.release(userId: number, slot: number, token: string)
 	end
 	local ok = pcall(function()
 		lockStore:UpdateAsync(SlotStorageCore.lockKey(userId, slot), function(existing)
+			if typeof(existing) ~= "table" or existing.token ~= token then
+				return nil
+			end
 			return SlotStorageCore.releaseLease(existing, token)
 		end)
 	end)
@@ -287,6 +298,9 @@ function SlotStorageService.refresh(userId: number, slot: number, token: string)
 			local nextLease, didRefresh =
 				SlotStorageCore.refreshLease(existing, token, now, SaveConfig.LOCK_TTL_SECONDS)
 			refreshed = didRefresh
+			if not didRefresh then
+				return nil
+			end
 			return nextLease
 		end)
 	end)
