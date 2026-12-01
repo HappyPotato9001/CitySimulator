@@ -212,7 +212,21 @@ Use a separate published test experience and disposable accounts. Keep each resu
 
 **Expected:** Repeatable metrics exist for all three city sizes; the size estimator agrees with the encoded DataStore payload; over-limit writes leave the last known-good key untouched and show a clear warning.
 
-**Harness:** Copy `tests/StudioSaveSizeHarness.server.luau` to ServerScriptService in Studio and run once. It prints total JSON bytes, cap percentage, entity counts, and per-section bytes for small, medium, and large synthetic payloads. It is Studio-gated and has no DataStore writer.
+**Harness (size & live performance):**
+- Copy `tests/StudioSaveSizeHarness.server.luau` to ServerScriptService in Studio and run once to print total JSON bytes, cap percentage, entity counts, and per-section bytes for small, medium, and large synthetic payloads.
+- For in-memory Studio Part/instance profiling without modifying any DataStore save, open the Server Command Bar in a Studio session and run:
+  ```lua
+  local StudioPerfHarness = require(game.ServerScriptService.Server.Services.StudioPerfHarness)
+  StudioPerfHarness.spawnSyntheticCity("small")  -- or "medium", "large"
+  ```
+  Wait 60s for warmup, capture both Client (**Ctrl+F6**) and Server MicroProfiler dumps across Visual Quality **Low (1)**, **Medium (2)**, and **High (3)** in Settings, inspect `[StudioPerf]` counter logs (printed every 30s in Studio), and clear with `StudioPerfHarness.clearSyntheticCity()` when finished. Never run against production keys.
+
+| Preset & Quality Tier | Server Heartbeat median / p95 | Client frame median / p95 | Client memory | Active vehicle visuals | Active pedestrians | Total City Parts | Result |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Small / Low (1) | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| Medium / Medium (2) | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| Large / High (3) | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
+| Large / Low (1) | Not run | Not run | Not run | Not run | Not run | Not run | Not run |
 
 ## TEXT-1 — Filtered and persisted names
 
