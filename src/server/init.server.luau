@@ -340,8 +340,14 @@ local function rateOk(player: Player, remoteName: string): boolean
 		return false
 	end
 	local bucket = playerBuckets[remoteName]
-	local capacity = if remoteName == "AircraftInput" then 24 else REMOTE_BUCKET_CAPACITY
-	local refill = if remoteName == "AircraftInput" then 20 else REMOTE_BUCKET_REFILL_PER_SECOND
+	local capacity = if remoteName == "AircraftInput"
+		then 24
+		elseif remoteName == "RequestManualSave" then 1
+		else REMOTE_BUCKET_CAPACITY
+	local refill = if remoteName == "AircraftInput"
+		then 20
+		elseif remoteName == "RequestManualSave" then 0.1
+		else REMOTE_BUCKET_REFILL_PER_SECOND
 	if remoteName == "EnterInterior" or remoteName == "ExitInterior" then
 		local rules = require(ReplicatedStorage.Shared.InteriorRules)
 		if not bucket then
@@ -490,6 +496,24 @@ local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
 	PlaceTree = true,
 }
 
+local PRE_READY_ALLOWED: { [string]: boolean } = {
+	RequestSlotIndex = true,
+	SelectCitySlot = true,
+	DeleteCitySlot = true,
+	RequestState = true,
+	RequestSaveStatus = true,
+	RequestMilestones = true,
+	QuerySelection = true,
+	QueryCitizen = true,
+	RequestNearestVehicle = true,
+	RequestGarageInfo = true,
+	GetConstructionHistory = true,
+	RequestEventCenter = true,
+	ExitVehicle = true,
+	ExitInterior = true,
+	SetGameplayMode = true,
+}
+
 local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
 	remote.OnServerInvoke = function(player: Player, ...)
 		if not rateOk(player, name) then
@@ -529,6 +553,12 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 			-- If persistence/ownership did not initialize, fail closed on mutations.
 			if not GUEST_READ_ONLY[name] and not GUEST_PLAYER_ACTIONS[name] then
 				return { ok = false, message = "City ownership is unavailable; this action is disabled" }
+			end
+		end
+		if not PRE_READY_ALLOWED[name] then
+			local gate = worldGate()
+			if gate then
+				return gate
 			end
 		end
 		local ok, result = pcall(handler, player, ...)
@@ -793,6 +823,12 @@ end)
 
 remotes.SetSimSpeed.OnServerEvent:Connect(function(player: Player, speed: any)
 	if not rateOk(player, "SetSimSpeed") or not safeRemoteArgs(speed) then
+		return
+	end
+	if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
+		return
+	end
+	if SimulationService and SimulationService.isWorldReady and not SimulationService.isWorldReady() then
 		return
 	end
 	if typeof(speed) ~= "number" or speed ~= speed or math.abs(speed) == math.huge then
