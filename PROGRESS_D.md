@@ -17,10 +17,10 @@
 - [x] 2.3 Broke-with-no-income (was Stage 4.6): write `ECONOMY_RECOVERY_PROPOSAL.md` with 2–3 options (exploit risk, EconomyService hook, server validation, frequency, economic effect) and STOP implementing any money source. *(HARD STOP — design proposal written; zero economy/money code implemented pending user approval.)*
 
 ### Stage 3: Remote and security re-audit
-- [ ] 3.1 Rebuild remote audit table for EVERY RemoteEvent/RemoteFunction (`type`, `range`, `NaN/inf`, `bounds`, `permission`, per-player `rate limit`, caller).
-- [ ] 3.2 Confirm client can never set money, prices, population, or save data.
-- [ ] 3.3 Adversarial client mental review (placement spam, huge/NaN coords, negative amounts, rapid undo/redo, rapid saves, guest calling host-only remotes, rapid enter/exit, calls before city ready); fix any gap in smallest commit or hard-stop.
-- [ ] 3.4 Confirm server caps on Parts, vehicles, pedestrians, mega-projects, and interiors.
+- [x] 3.1 Rebuild remote audit table for EVERY RemoteEvent/RemoteFunction (`type`, `range`, `NaN/inf`, `bounds`, `permission`, per-player `rate limit`, caller).
+- [x] 3.2 Confirm client can never set money, prices, population, or save data.
+- [x] 3.3 Adversarial client mental review (placement spam, huge/NaN coords, negative amounts, rapid undo/redo, rapid saves, guest calling host-only remotes, rapid enter/exit, calls before city ready); fix any gap in smallest commit or hard-stop.
+- [x] 3.4 Confirm server caps on Parts, vehicles, pedestrians, mega-projects, and interiors.
 
 ### Stage 4: Save and data checks
 - [ ] 4.1 List every DataStore key pattern and writer.
@@ -72,3 +72,17 @@
   - Verification (`af9c21b`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors (1 pre-existing warning on `lockThread`), all 8 Lune suites exit 0.
 - **2.3 Broke-with-no-income (HARD STOP — proposal only)**:
   - Authored `ECONOMY_RECOVERY_PROPOSAL.md` comparing Option A (1x Emergency Bond `$5k` + `10%` fee), Option B (Upkeep Freeze + `75%` Emergency Bulldoze — zero new remote/save field), and Option C (1x Empty-Map `$1k` Stipend). Zero money/economy implementation written.
+
+### Stage 3: Remote & Security Re-Audit (`3071fbb`, `REMOTE_AUDIT.md`)
+- **3.1–3.2 Complete Coverage & Server Authority**: Audited all 58 `RemoteFunction`s + 11 `RemoteEvent`s in `src/shared/Remotes.luau` and `src/server/init.server.luau`. Confirmed zero remotes allow clients to pass money, prices, population, or save blobs.
+- **3.3 Adversarial Review Gaps Found & Patched (`3071fbb`)**:
+  - **Pre-`worldReady` mutation gap:** 19 non-placement mutating/world handlers (`SetTaxRates`, `SetPlayerSettings`, `SetGuestBuildPermission`, `SetTutorialProgress`, `SetCityName`, `SetServiceBudgets`, `*District*`, `SetSpecialization`, `SetAutoTrade`, `SetWeather`, `RebuildStreetFurniture`, `PurchaseVehicle`, `DismissCityEvent`, `EnterVehicle`) previously lacked `worldGate()`, and `SetSimSpeed` lacked `isSessionEnded()` / `isWorldReady()`. Patched centrally in `bindRF` via `PRE_READY_ALLOWED` allowlist and explicit guards in `SetSimSpeed`.
+  - **Manual save spam gap:** `RequestManualSave` previously used the default `5 burst / 3/s` bucket; tightened in `rateOk` to `1 burst / 0.1/s` (10-second per-player cooldown).
+  - **Verified intact:** `safeRemoteArgs` rejects `NaN`, `±inf`, `|n| > 1e9`, strings `> 256`B, tables depth `> 8` / size `> 4096` / nodes `> 10000`; `EnterInterior`/`ExitInterior` use `InteriorRules.consume` (`3` burst / `2/s`); guests blocked from all host-only remotes by default-deny `bindRF`.
+  - Verification (`3071fbb`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene init.server.luau` 0 errors (2 pre-existing shadowing warnings), all 8 Lune suites exit 0. Studio fuzzing (`REM-1`) → `Not run`.
+- **3.4 Server Caps Confirmed**:
+  - Parts: `LargeBuildingRules.EXTERIOR_PART_BUDGET = 24`; `FacadeStyle.BUDGETS` (`12..34` Low / `18..118` Med–High); `StreetFurnitureService` (`40/50/0` Low, `120/180/60` Med, `160/240/80` High); `LandscapingService.MAX_TREES = 2500`.
+  - Vehicles: `TrafficConfig.MAX_ACTIVE_VEHICLES = 80`, pooled visuals `30/60/80`, `MAX_BUSES_PER_ROUTE = 4`, `MAX_BUS_ROUTES = 50`; playable `MAX_CARS_PER_CITY = 6`, `MAX_PERSONAL_CARS = 2`.
+  - Pedestrians: `PED_MAX_LOW = 15`, `MED = 40`, `HIGH = 55`.
+  - Mega-projects: `MAX_ACTIVE = 12`, total `<= 24`.
+  - Interiors: `3` active rooms / `8` occupants (`1` room / `4` occupants on Low).
