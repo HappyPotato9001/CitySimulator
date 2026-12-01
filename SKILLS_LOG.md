@@ -12,11 +12,10 @@
 
 ## Tooling available in this environment
 
-- Rojo 7.7.0 is installed and `rojo build` is available.
-- StyLua, Selene, `luau-analyze`, and `luau-lsp` were not found on `PATH`.
-- No Wally manifest or package dependency was found; Wally is not currently needed.
-- No Roblox Studio MCP/tool connection was exposed in this session. Use Studio's Rojo plugin to connect to `rojo serve` when available; this workspace currently has a Rojo server listening on `127.0.0.1:34872`.
-- `tests/StudioSelfTests.server.luau` was added as an opt-in Studio harness for grid and save validation; it was not run in this environment.
+- Rojo 7.7.0 (`rojo build`), Git, and repo-local checksum-verified binaries under `.tools/` (`stylua.exe` 2.6.0, `selene.exe` 0.32.0 + `roblox.yml`, `luau-analyze.exe` 0.748, `lune.exe` 0.11.1) are installed and verified for offline builds, linting, formatting, and pure-logic Lune tests (`tests/*.test.luau`).
+- No Wally manifest or third-party package dependency is used.
+- No Roblox Studio MCP/runtime session was executed here; Studio runtime, DataStore, MicroProfiler, touch, and gamepad verification remain **Not run**.
+- `tests/StudioSelfTests.server.luau`, `tests/StudioSaveSizeHarness.server.luau`, and `src/server/Services/StudioPerfHarness.luau` (`RunService:IsStudio()`) cover Studio-only checks without touching saves.
 
 ## Install policy
 

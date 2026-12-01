@@ -2,19 +2,19 @@
 
 ## Local checks
 
-Run from the repository root in PowerShell:
+Run from the repository root in PowerShell (approved repo-local binaries live under `.tools/`):
 
 ```powershell
 rojo build default.project.json -o CitySimulator.rbxlx
 git diff --check
-stylua --check src
-selene src
-Get-ChildItem src -Recurse -Filter *.luau | ForEach-Object { luau-analyze $_.FullName }
+.tools/stylua.exe --check src tests
+.tools/selene.exe src
+Get-ChildItem tests/*.test.luau | ForEach-Object { .tools/lune.exe run $_.FullName }
 ```
 
-Only Rojo and Git checks are currently available in the supplied environment. StyLua, Selene, and Luau analysis commands are documented for use after the user approves installing trusted versions. Exact official release versions, digests, and proposed repo-local install commands are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md); do not install or download tools without that approval. Wally is unnecessary until the project has actual package dependencies.
+The repo-local `.tools/` directory holds checksum-verified official binaries (`stylua.exe`, `selene.exe`, `luau-analyze.exe`, `lune.exe`, plus `roblox.yml`) recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). Standalone `luau-analyze` validates pure-logic shared modules and tests (Roblox runtime globals remain unresolved without type definitions). Never install unapproved binaries or run downloaded scripts.
 
-`src/shared/ReleaseConfig.luau` sets analytics, monetization, and external-asset integration flags to `false`. Those integrations are not present in the current source; each future integration must read its flag at the activation boundary before it is considered gated.
+`src/shared/ReleaseConfig.luau` sets all optional rollout flags (`ENABLE_ANALYTICS`, `ENABLE_MONETIZATION`, `ENABLE_EXTERNAL_ASSET_LOADING`, `ENABLE_LARGE_BUILDINGS`, `ENABLE_FACADE_STYLES`, `ENABLE_TOWER_INTERIORS`, `ENABLE_HUD_LAYOUT`) to `false`. New or risky integrations must check their flag at the activation boundary. Use `src/shared/Log.luau` for Studio-gated debug logs (`Log.debug`) instead of hot-loop `print` calls.
 
 ## Tool sources
 
@@ -24,9 +24,9 @@ Use only the official projects: [Rojo](https://github.com/rojo-rbx/rojo), [StyLu
 
 Connect Studio's Rojo plugin to `rojo serve`, then use Play Solo and Start Server with multiple clients. Studio playtests, DataStore tests, device emulation, and MicroProfiler checks are separate from a successful Rojo build and must be reported independently.
 
-The opt-in pure-logic harness is `tests/StudioSelfTests.server.luau`. It is outside the Rojo project mapping; copy it to `ServerScriptService` in a disposable Studio session, run it once, then remove it. It covers grid math and save migration/JSON validation. It does not cover live pathfinding/economy services.
+The opt-in pure-logic harness is `tests/StudioSelfTests.server.luau` (and `src/server/Services/StudioPerfHarness.luau` runs automatically only when `RunService:IsStudio()`, never mutating saves). Copy `tests/StudioSelfTests.server.luau` or `tests/StudioSaveSizeHarness.server.luau` to `ServerScriptService` in a disposable Studio session when testing grid/save/payload behavior. Pure Lune unit suites under `tests/*.test.luau` run locally via `.tools/lune.exe`.
 
-The step-by-step Studio matrix and results ledger are in [TEST_PLAN.md](TEST_PLAN.md). Slot migration design is documented in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md); it is not implemented yet. Large-city size measurement is planned in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
+The step-by-step Studio matrix and results ledger are in [TEST_PLAN.md](TEST_PLAN.md) and [release/LISTING.md](release/LISTING.md). Slot storage/migration is documented in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md); large-city measurement and compaction thresholds are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
 
 ## UI review checklist
 

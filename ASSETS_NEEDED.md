@@ -6,7 +6,7 @@ The current build uses procedural Parts, Roblox built-in materials/fonts, and Fr
 
 | Asset | Use | Config slot / fallback |
 |---|---|---|
-| Original game icon and thumbnails | Roblox experience listing | Create and upload through Creator Dashboard; no asset IDs are embedded in source. |
+| Original game icon and thumbnails | Roblox experience listing | Procedural drafts (`release/icon.png`, `release/thumbnail.png`) and art/trailer briefs in [release/LISTING.md](release/LISTING.md); replace/finalize via Creator Dashboard without embedding unapproved IDs. |
 | Original wordmark / logo | Title menu and listing | Build from text and Frames until a licensed original asset is supplied. |
 | UI interaction sounds | Button, placement, and save feedback | No SoundIds are configured; remain silent when empty. |
 | Ambient city audio | Optional city ambience | No SoundIds are configured; remain silent when empty. |

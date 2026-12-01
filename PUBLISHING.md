@@ -47,7 +47,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 ## Current release blockers
 
-The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 134 warnings, `luau-analyze` clean on 8 pure shared modules), audited all 69 remotes (58 RemoteFunctions + 11 RemoteEvents) and server caps, hardened DataStore budget/retry/graceful shutdown (`"Server updating, your city is saved."`), and passed 8 Lune pure-logic suites (228 checks). An in-memory Lune dry-run of `tests/StudioSaveSizeHarness.server.luau` validated Small (36.8 KB / 0.88%), Medium (231.8 KB / 5.53%), and Large (626.9 KB / 14.95%) well below the 50% compaction threshold (compaction not implemented; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). Roblox Studio device, live multiplayer, DataStore, and published listing verification remain **Not run**. The build has not been published.
+The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 126 warnings, `luau-analyze` clean on pure non-Roblox shared modules and `FacadeStyle`/`FirstCityRules` tests), audited all 69 remotes (58 RemoteFunctions + 11 RemoteEvents) and server caps, hardened DataStore budget/retry/graceful shutdown (`"Server updating, your city is saved."`), and passed 8 Lune pure-logic suites. Presentation polish additionally verified `>= 44` px touch targets, touch hold-reveal tooltips, two-finger touch camera pan during tool placement, colorblind-safe overlay ramps, reduced-motion flash suppression, `StudioPerfHarness` (`RunService:IsStudio()`), vehicle pooling & Low/Med/High LOD/capping, `Log` module Studio gating, removed dead `LegacyToolHosts`, and added default-OFF `ReleaseAnalytics` (`ENABLE_ANALYTICS = false`, zero personal/save data). An in-memory Lune dry-run of `tests/StudioSaveSizeHarness.server.luau` validated Small (36.8 KB / 0.88%), Medium (231.8 KB / 5.53%), and Large (626.9 KB / 14.95%) well below the 50% compaction threshold (compaction not implemented; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). Roblox Studio device, gamepad, live multiplayer, DataStore, MicroProfiler, and published listing verification remain **Not run**. The build has not been published.
 
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
   1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.
@@ -55,7 +55,7 @@ The local release pass built the place (`CitySimulator.rbxlx`), verified the fou
   3. Run the Studio-only size harness and record measured small/medium/large bytes. If large is over roughly half the cap, present compaction savings and migration impact before implementation; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
   4. Complete separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests in [TEST_PLAN.md](TEST_PLAN.md); all Studio results remain **Not run**.
   5. Verify mobile/tablet safe areas and touch, then record MicroProfiler/instance/memory results.
-  6. Resolve static analyzer setup (Roblox definitions/source mapping); StyLua passes and Selene has 0 errors with 147 warnings. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
+  6. Resolve static analyzer setup (Roblox definitions/source mapping); StyLua passes and Selene has 0 errors with 126 warnings. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
   7. Select and clear an original public title and listing art; see [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
 - The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented. Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
 - Source version is `0.2.0`; publish only to a private test experience until the ordered Studio checks above pass. No public release has been made from this workspace.
@@ -67,7 +67,7 @@ The local release pass built the place (`CitySimulator.rbxlx`), verified the fou
 - [ ] Set max players only after host/guest and performance tests; current world model allows one active host city per server.
 - [ ] Select supported devices only after desktop and mobile emulator tests pass; landscape is configured but touch usability is not verified.
 - [ ] Complete the content maturity questionnaire based on actual gameplay and user-generated content features.
-- [ ] Review privacy/data collection disclosures. The game uses Roblox DataStores for city saves; source references no AnalyticsService events, no monetization, no ProcessReceipt, and no external links.
+- [ ] Review privacy/data collection disclosures. The game uses Roblox DataStores for city saves; no monetization, ProcessReceipt, or external links exist, and `src/server/Services/ReleaseAnalytics.luau` is disabled by default (`ReleaseConfig.ENABLE_ANALYTICS = false`) and logs no personal data or save events.
 - [ ] Enable API Services only in a separate published test experience for DataStore tests; verify live DataStore behavior in the intended production experience after rollout planning.
 - [ ] Set private-server access and pricing only after visiting/co-op behavior is implemented and tested.
 - [ ] Review accessibility, text readability, color contrast, and community-standard compliance on supported screen sizes.
@@ -103,6 +103,12 @@ Before public release, run the [single-cell interior test matrix](TEST_PLAN.md#s
 ### First-city release gate
 
 Complete the [first ten minutes matrix](TEST_PLAN.md#first-ten-minutes) before public launch. Record a fresh desktop run, a phone emulator run, and an uncoached player run using the [observer sheet](FIRST_CITY_OBSERVER.md).
+
+### Gamepad support status (Settings & listing)
+
+Gamepad support is partial and clearly marked in Settings (`GamepadInfo`):
+- **Supported:** Menu UI focus navigation, button activation, right-stick camera zoom/rotate, Citizen walking/driving, and `ButtonX` proximity prompts for interiors/vehicles.
+- **Unsupported:** Virtual cursor grid tile placement, road dragging, and terrain brush sculpting (mouse/keyboard or touch required). Do not advertise full console/gamepad parity in Creator Dashboard until virtual-cursor grid targeting is implemented and tested in Studio.
 
 ## Retained migration staging copies
 
