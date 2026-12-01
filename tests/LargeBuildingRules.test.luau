@@ -40,5 +40,36 @@ local edgeOk = LargeBuildingRules.validatePlacement(127, 127, 0, 128, inspect, r
 check("partial footprint at map edge is rejected", not edgeOk)
 check("tower cost uses the four existing zone-cell prices", LargeBuildingRules.constructionCost(50) == 200)
 check("refund uses the existing demolition rate", LargeBuildingRules.demolitionRefund(200, 0.1) == 20)
+check(
+	"demolish refund never exceeds construction cost (no money exploit)",
+	LargeBuildingRules.demolitionRefund(200, 0.1) < LargeBuildingRules.constructionCost(50)
+)
+check(
+	"all four cardinal rotations accepted and invalid/non-finite rotations rejected",
+	LargeBuildingRules.isRotation(0)
+		and LargeBuildingRules.isRotation(90)
+		and LargeBuildingRules.isRotation(180)
+		and LargeBuildingRules.isRotation(270)
+		and not LargeBuildingRules.isRotation(45)
+		and not LargeBuildingRules.isRotation(-90)
+		and not LargeBuildingRules.isRotation(360)
+		and not LargeBuildingRules.isRotation(0 / 0)
+		and not LargeBuildingRules.isRotation(math.huge)
+)
+cells["40,41"].hasUtility = true
+check(
+	"utility overlap on footprint is rejected",
+	not LargeBuildingRules.validatePlacement(40, 40, 0, 128, inspect, road)
+)
+cells["40,41"].hasUtility = nil
+cells["40,41"].hasBusStop = true
+check(
+	"bus stop overlap on footprint is rejected",
+	not LargeBuildingRules.validatePlacement(40, 40, 0, 128, inspect, road)
+)
+cells["40,41"].hasBusStop = nil
+cells["40,41"].hasRoad = true
+check("road overlap on footprint is rejected", not LargeBuildingRules.validatePlacement(40, 40, 0, 128, inspect, road))
+cells["40,41"].hasRoad = nil
 
 print(string.format("%d large-building rule checks passed", checks))
