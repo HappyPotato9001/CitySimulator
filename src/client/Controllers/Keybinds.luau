@@ -37,6 +37,7 @@ Bindings.definitions = {
 	{ id = "brushDown", title = "Decrease terrain brush", scope = "Manager", key = "Minus" },
 	{ id = "mode", title = "Switch Manager / Citizen", scope = "All", key = "M" },
 	{ id = "interact", title = "Interact / enter / exit", scope = "Travel", key = "F" },
+	{ id = "lift", title = "Use tower lift", scope = "Travel", key = "L" },
 	{ id = "garage", title = "Garage", scope = "Travel", key = "G" },
 	{ id = "citizen", title = "Inspect citizen", scope = "Travel", key = "C" },
 	{ id = "perspective", title = "Switch camera perspective", scope = "Travel", key = "V" },
@@ -132,7 +133,7 @@ end
 function Bindings.set(id: string, key: Enum.KeyCode?, control: boolean): (boolean, string?)
 	local def = byId[id]
 	if key and key ~= Enum.KeyCode.Unknown then
-		if id == "interact" and control then
+		if (id == "interact" or id == "lift") and control then
 			return false, "Choose a single key for interaction prompts."
 		end
 		local movementKey = key == Enum.KeyCode.W

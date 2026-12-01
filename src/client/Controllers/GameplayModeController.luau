@@ -614,12 +614,13 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		if
 			prompt.Name == "EnterInteriorPrompt"
 			or prompt.Name == "ExitPrompt"
+			or prompt.Name == "LiftPrompt"
 			or prompt.Name == "GaragePrompt"
 			or prompt.ActionText == GameplayModeConfig.DRIVE_PROMPT
 			or prompt.ActionText == GameplayModeConfig.FLY_PROMPT
 		then
 			activePrompts[prompt] = true
-			prompt.KeyboardKeyCode = Keybinds.key("interact")
+			prompt.KeyboardKeyCode = Keybinds.key(if prompt.Name == "LiftPrompt" then "lift" else "interact")
 		end
 	end
 	ProximityPromptService.PromptShown:Connect(bindPrompt)

@@ -198,7 +198,7 @@ function InteriorController.mount(gui: ScreenGui, isCitizen: () -> boolean)
 			and isCitizen()
 			and closestDoor() ~= nil
 		if nowInside then
-			title.Text = tostring(name) .. " · Floor 1"
+			title.Text = tostring(name) .. " · Floor " .. tostring(player:GetAttribute("InteriorFloor") or 1)
 			stats.Text = tostring(player:GetAttribute("InteriorDetails") or "")
 			hint.Text = if UserInputService.TouchEnabled
 				then "Walk and look around · Tap Exit"
@@ -277,12 +277,21 @@ function InteriorController.mount(gui: ScreenGui, isCitizen: () -> boolean)
 	local savedConnection = player:GetAttributeChangedSignal("CityFinalSaveSucceeded"):Connect(showSaveResult)
 	local endedConnection = player:GetAttributeChangedSignal("InteriorCitySessionEnded"):Connect(updateSession)
 	local nameConnection = player:GetAttributeChangedSignal("InteriorName"):Connect(update)
+	local floorConnection = player:GetAttributeChangedSignal("InteriorFloor"):Connect(update)
+	local noticeConnection = player:GetAttributeChangedSignal("InteriorNotice"):Connect(function()
+		local text = player:GetAttribute("InteriorNotice")
+		if typeof(text) == "string" then
+			Notify.push(text, "warning")
+		end
+	end)
 	local detailConnection = player:GetAttributeChangedSignal("InteriorDetails"):Connect(update)
 	gui.Destroying:Connect(function()
 		teleportConnection:Disconnect()
 		endedConnection:Disconnect()
 		savedConnection:Disconnect()
 		nameConnection:Disconnect()
+		floorConnection:Disconnect()
+		noticeConnection:Disconnect()
 		detailConnection:Disconnect()
 	end)
 	task.spawn(function()

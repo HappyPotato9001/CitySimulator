@@ -279,15 +279,32 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		Enum.Material.Metal,
 		{ castShadow = false }
 	)
-	part(
+	local towerDoor = part(
 		model,
-		"EntryDoor",
+		"Entrance",
 		Vector3.new(1.2, 2, 0.1),
 		CFrame.lookAlong(doorPosition, faceDir),
 		Color3.fromRGB(35, 55, 72),
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
 	)
+	if ReleaseConfig.ENABLE_TOWER_INTERIORS then
+		local attachment = Instance.new("Attachment")
+		attachment.Name = "InteriorDoor"
+		attachment.Position = Vector3.new(0, 0, -0.22)
+		attachment.Parent = towerDoor
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "EnterInteriorPrompt"
+		prompt.ActionText = "Enter lobby"
+		prompt.ObjectText = "Office tower"
+		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+		prompt.MaxActivationDistance = GameplayModeConfig.INTERACTION_DISTANCE
+		prompt.RequiresLineOfSight = true
+		prompt.ClickablePrompt = true
+		prompt:SetAttribute("BuildingId", data.id)
+		prompt.Parent = attachment
+	end
 	part(
 		model,
 		"OfficeSign",

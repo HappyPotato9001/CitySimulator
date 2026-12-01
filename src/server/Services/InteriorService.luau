@@ -6,6 +6,7 @@ local RunService = game:GetService("RunService")
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local InteriorRules = require(ReplicatedStorage.Shared.InteriorRules)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local BuildingService = require(script.Parent.BuildingService)
@@ -16,11 +17,21 @@ local TerrainService = require(script.Parent.TerrainService)
 local CitizenPresentationService = require(script.Parent.CitizenPresentationService)
 
 local InteriorService = {}
-type Room = { model: Model, origin: Vector3, slot: number, light: PointLight, occupants: number }
+type Room = {
+	model: Model,
+	origin: Vector3,
+	slot: number,
+	light: PointLight,
+	occupants: number,
+	upper: Model?,
+	upstairs: number,
+}
 type Session = {
 	id: string,
 	room: Room,
 	spawnSlot: number,
+	floor: number,
+	lastLift: number,
 	character: Model,
 	returnCFrame: CFrame,
 	died: RBXScriptConnection?,
@@ -90,7 +101,7 @@ local function updateStats()
 	end
 	local count, occupants, parts = 0, 0, 0
 	for _, room in rooms do
-		count += 1
+		count += if room.upper then 2 else 1
 		occupants += room.occupants
 		for _, instance in room.model:GetDescendants() do
 			if instance:IsA("BasePart") then
@@ -125,8 +136,17 @@ local function finish(player: Player, respawn: boolean)
 	end
 	player:SetAttribute("InteriorName", nil)
 	player:SetAttribute("InteriorDetails", nil)
+	player:SetAttribute("InteriorFloor", nil)
+	player:SetAttribute("InteriorNotice", nil)
 	local room = session.room
-	room.occupants -= 1
+	if session.floor == 2 then
+		room.upstairs = math.max(0, room.upstairs - 1)
+	end
+	if room.upstairs <= 0 and room.upper then
+		room.upper:Destroy()
+		room.upper = nil
+	end
+	room.occupants = math.max(0, room.occupants - 1)
 	if room.occupants == 0 then
 		rooms[session.id] = nil
 		room.model:Destroy()
@@ -135,7 +155,11 @@ local function finish(player: Player, respawn: boolean)
 end
 
 function InteriorService.evacuateAll()
+	local active: { Player } = {}
 	for player in sessions do
+		table.insert(active, player)
+	end
+	for _, player in active do
 		finish(player, false)
 	end
 end
@@ -152,10 +176,14 @@ local function refreshQuality()
 end
 
 local function evacuateBuilding(id: string)
+	local active: { Player } = {}
 	for player, session in sessions do
 		if session.id == id then
-			finish(player, false)
+			table.insert(active, player)
 		end
+	end
+	for _, player in active do
+		finish(player, false)
 	end
 end
 
@@ -164,10 +192,97 @@ local function describe(building: Types.BuildingData): string
 		return string.format("Residents %d / %d", building.occupied, building.capacity)
 	end
 	local jobs = string.format("Jobs filled %d / %d", building.occupied, building.capacity)
-	if building.level < 4 then
-		return (if building.operational then "Open · " else "Closed · ") .. jobs
-	end
-	return jobs
+	return (if building.operational then "Open · " else "Closed · ") .. jobs
+end
+
+local function installLift(room: Room, model: Model, origin: Vector3, floor: number, seed: number)
+	local button = Instance.new("Part")
+	button.Name = "Lift panel"
+	button.Anchored = true
+	button.CanCollide = false
+	button.Size = Vector3.new(0.25, 2, 2)
+	button.Position = origin + Vector3.new(11.8, 3.5, 0)
+	button.Color = Color3.fromRGB(86, 120, 133)
+	button.Parent = model
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "LiftPrompt"
+	prompt.KeyboardKeyCode = Enum.KeyCode.L
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
+	prompt.ObjectText = "Lift"
+	prompt.ActionText = if floor == 1 then "Office floor" else "Lobby"
+	prompt.MaxActivationDistance = 6
+	prompt.HoldDuration = 0.3
+	prompt.Parent = button
+	prompt.Triggered:Connect(function(player)
+		local session = sessions[player]
+		local root = rootFor(player.Character)
+		if
+			not session
+			or session.room ~= room
+			or session.floor ~= floor
+			or not root
+			or player.Character ~= session.character
+			or not ((root.Position - button.Position).Magnitude <= 6)
+		then
+			return
+		end
+		if os.clock() - session.lastLift < 1 then
+			return
+		end
+		session.lastLift = os.clock()
+		player:SetAttribute("InteriorNotice", nil)
+		local nextFloor = if floor == 1 then 2 else 1
+		local target = room.origin + Vector3.new(0, (nextFloor - 1) * 32, 0)
+		if nextFloor == 2 and not room.upper then
+			local count = 0
+			for _, active in rooms do
+				count += if active.upper then 2 else 1
+			end
+			local limit = InteriorRules.limits(lowQuality)
+			if count >= limit then
+				player:SetAttribute("InteriorNotice", "The office floor is too busy. You can still exit to the street.")
+				return
+			end
+			local upper = Instance.new("Model")
+			upper.Name = "Office floor"
+			local ok = pcall(function()
+				InteriorRoom.build(upper, target, "Office", "Office floor", seed, lowQuality)
+				installLift(room, upper, target, 2, seed)
+				upper.Parent = room.model
+			end)
+			if not ok then
+				upper:Destroy()
+				player:SetAttribute("InteriorNotice", "The lift is unavailable. You can still exit to the street.")
+				return
+			end
+			room.upper = upper
+		end
+		session.floor = nextFloor
+		room.upstairs = math.max(0, room.upstairs + if nextFloor == 2 then 1 else -1)
+		if
+			not pcall(
+				move,
+				root,
+				CFrame.new(
+					target
+						+ Vector3.new(
+							((session.spawnSlot - 1) % 4 - 1.5) * 2.6,
+							3.6,
+							if session.spawnSlot > 4 then -4 else -7
+						)
+				)
+			)
+		then
+			finish(player, false)
+			return
+		end
+		player:SetAttribute("InteriorFloor", nextFloor)
+		if room.upstairs <= 0 and room.upper then
+			room.upper:Destroy()
+			room.upper = nil
+		end
+		updateStats()
+	end)
 end
 
 function InteriorService.enter(player: Player, buildingId: any): Types.ActionResult
@@ -185,7 +300,12 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	end
 	local building = BuildingService.getBuildingById(buildingId)
 	local door = doorwayFor(buildingId)
-	if not building or building.largeBuilding or not door then
+	if
+		not building
+		or (building.zoneType ~= "Residential" and building.zoneType ~= "Commercial")
+		or (building.largeBuilding and not ReleaseConfig.ENABLE_TOWER_INTERIORS)
+		or not door
+	then
 		return { ok = false, message = "This entrance is no longer available" }
 	end
 	local character = player.Character
@@ -211,7 +331,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	local count = 0
 	for _, active in rooms do
 		taken[active.slot] = true
-		count += 1
+		count += if active.upper then 2 else 1
 	end
 	if not InteriorRules.canAdmit(lowQuality, count, if room then room.occupants else 0, room ~= nil) then
 		return { ok = false, message = "This interior is too busy. Try again shortly." }
@@ -238,6 +358,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		title = modelName
 	end
 	local returnCFrame = returnAt(door, root, character)
+	local seed = building.styleSeed or building.x * 131 + building.z
 	if not room then
 		local slot = InteriorRules.firstFreeSlot(taken, roomLimit)
 		if not slot then
@@ -247,14 +368,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		local model = Instance.new("Model")
 		model.Name = "Interior_" .. buildingId
 		local ok, light = pcall(function()
-			local _, roomLight = InteriorRoom.build(
-				model,
-				origin,
-				kind,
-				title,
-				building.styleSeed or building.x * 131 + building.z,
-				lowQuality
-			)
+			local _, roomLight = InteriorRoom.build(model, origin, kind, title, seed, lowQuality)
 			roomLight.Brightness = if EnvironmentService.isNight() then 1.6 else 0.95
 			if not lowQuality and building.occupied > 0 then
 				CitizenPresentationService.addInteriorFigure(model, origin + Vector3.new(9, 1.6, -1))
@@ -267,12 +381,30 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 			warn("[InteriorService] Room generation failed", light)
 			return { ok = false, message = "This room could not be opened. Try again shortly." }
 		end
-		room = { model = model, origin = origin, slot = slot, light = light, occupants = 0 }
+		room = {
+			model = model,
+			origin = origin,
+			slot = slot,
+			light = light,
+			occupants = 0,
+			upper = nil,
+			upstairs = 0,
+		}
+		if building.largeBuilding then
+			installLift(room, model, origin, 1, seed)
+		end
 		rooms[buildingId] = room
 	end
 
-	local session: Session =
-		{ id = buildingId, room = room, spawnSlot = spawnSlot, character = character, returnCFrame = returnCFrame }
+	local session: Session = {
+		id = buildingId,
+		room = room,
+		spawnSlot = spawnSlot,
+		floor = 1,
+		lastLift = 0,
+		character = character,
+		returnCFrame = returnCFrame,
+	}
 	sessions[player] = session
 	room.occupants += 1
 	session.died = humanoid.Died:Connect(function()
@@ -286,6 +418,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		return { ok = false, message = "Could not enter this building" }
 	end
 	player:SetAttribute("InteriorDetails", describe(building))
+	player:SetAttribute("InteriorFloor", 1)
 	player:SetAttribute("InteriorName", title)
 	updateStats()
 	return { ok = true, message = "Entered " .. title }
@@ -342,7 +475,7 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 	Players.PlayerRemoving:Connect(function(player)
 		finish(player, false)
 		pendingReturns[player] = nil
-		if getOwner() == player then
+		if getOwner() == player or (sessionEnded() and not closed) then
 			endSession(player)
 		end
 	end)
@@ -359,7 +492,11 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 			if not folder.Parent then
 				InteriorService.evacuateAll()
 			end
+			local pendingList: { Player } = {}
 			for player in pendingReturns do
+				table.insert(pendingList, player)
+			end
+			for _, player in pendingList do
 				retryReturn(player, player.Character)
 			end
 			refreshQuality()
@@ -367,9 +504,18 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 				endSession(nil)
 			end
 			local night = EnvironmentService.isNight()
-			for player, session in sessions do
+			local activePlayers: { Player } = {}
+			for player in sessions do
+				table.insert(activePlayers, player)
+			end
+			for _, player in activePlayers do
+				local session = sessions[player]
+				if not session then
+					continue
+				end
 				local root = rootFor(player.Character)
 				local building = BuildingService.getBuildingById(session.id)
+				local origin = session.room.origin + Vector3.new(0, (session.floor - 1) * 32, 0)
 				if not root or player.Character ~= session.character then
 					finish(player, true)
 				elseif
@@ -377,11 +523,12 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 					or not session.room.model.Parent
 					or not session.room.model:FindFirstChild("Floor")
 					or not building
-					or (root.Position - session.room.origin).Magnitude > 24
+					or (session.floor == 2 and (not session.room.upper or not session.room.upper:FindFirstChild("Floor")))
+					or (root.Position - origin).Magnitude > 24
 				then
 					finish(player, false)
 				else
-					local offset = root.Position - session.room.origin
+					local offset = root.Position - origin
 					if InteriorRules.onExitMat(offset.X, offset.Y, offset.Z) then
 						finish(player, false)
 					else
