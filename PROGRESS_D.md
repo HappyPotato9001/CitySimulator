@@ -37,11 +37,11 @@
 - [x] 5.5 Confirm `VERSION` consistency across `ReleaseConfig`, Credits, save metadata, and docs (do not bump unless asked).
 
 ### Stage 6: Docs and handoff
-- [ ] 6.1 Update `TEST_PLAN.md` with consolidated, ordered Studio test list (all `"Not run"`).
-- [ ] 6.2 Update `PUBLISHING.md` (Creator Dashboard checklist, maturity notes, privacy/data notes including retained staging copies & slot backups, test-experience-first rollout, emergency runbook + v5 rollback).
-- [ ] 6.3 Update `QUALITY_SCORECARD.md` using only verified evidence.
-- [ ] 6.4 Update `RELEASE_NOTES.md` and `README.md` (accurate phase list).
-- [ ] 6.5 Write Known Issues list (`blocker` / `should-fix` / `acceptable`).
+- [x] 6.1 Update `TEST_PLAN.md` with consolidated, ordered Studio test list (all `"Not run"`).
+- [x] 6.2 Update `PUBLISHING.md` (Creator Dashboard checklist, maturity notes, privacy/data notes including retained staging copies & slot backups, test-experience-first rollout, emergency runbook + v5 rollback).
+- [x] 6.3 Update `QUALITY_SCORECARD.md` using only verified evidence.
+- [x] 6.4 Update `RELEASE_NOTES.md` and `README.md` (accurate phase list).
+- [x] 6.5 Write Known Issues list (`blocker` / `should-fix` / `acceptable`).
 
 ---
 
@@ -150,3 +150,26 @@
   - Zero no-op buttons across all client UI controllers (`TitleMenuController`, `UIController`, `GameplayModeController`, `InteriorController`, `ConstructionDock`, `KeybindEditor`, `Components`).
 - **5.5 `VERSION` Consistency Confirmed (`"0.2.0"` everywhere, unbumped):**
   - `ReleaseConfig.VERSION = "0.2.0"` is the single source of truth used by Credits (`TitleMenuController.luau:85`), Settings (`UIController.luau:3312`), save metadata (`SaveValidator.luau:93,271,278`, `SaveDataService.luau:369`), slot summaries (`SaveDataService.luau:432`, `LegacyMigrationService.luau:287`), `ReleaseAnalytics.luau:38,55`, and docs (`PUBLISHING.md`, `QUALITY_SCORECARD.md`, `SLOT_MIGRATION_PLAN.md`, `release/LISTING.md`). Zero stale `0.1.0` strings found.
+
+### Stage 6: Docs & Handoff (`3afd737`, `b44c4e2`, `d267c02`, `aef4dce`)
+- **6.1 (`3afd737`):** Updated `TEST_PLAN.md` with the consolidated 9-step Ordered RC Studio Test Sequence (all `Not run`), plus `HUD-1` (`ENABLE_HUD_LAYOUT` on/off) and `MOB-3` (new mobile Low default vs existing saved quality) ledger rows and procedures.
+- **6.2 (`b44c4e2`):** Updated `PUBLISHING.md` with Creator Dashboard checklist, maturity notes, explicit **Privacy and data storage notes** (covering all 3 DataStores, legacy read-only keys, retained migration staging copies, >=30-day deleted-slot backups, player-deletion inventory, and default-OFF `ReleaseAnalytics`), test-experience-first rollout, emergency & v5 rollback runbook, and `.tools/` path fix.
+- **6.3 & 6.5 (`d267c02`):** Updated `QUALITY_SCORECARD.md` using strictly verified RC closeout evidence (28 `SaveValidator` checks, 25 `InteriorRules` checks, Stage 2.1/2.2/3.3 closeouts, Lune save-size numbers) and structured Known Issues list (`Blockers`, `Should fix`, `Acceptable for this build`).
+- **6.4 (`aef4dce`):** Updated `RELEASE_NOTES.md` (`0.2.0` RC closeout summary + No-Go status) and `README.md` (complete Phase 1–18 + `0.2.0` RC summary table and v4 / lazy v5 save schema notes).
+
+### Final RC Verification Sweep (at `aef4dce`)
+- `git status --short`: clean
+- `git diff --check`: exit `0`
+- `rojo build default.project.json -o CitySimulator.rbxlx`: exit `0` (`Built project to CitySimulator.rbxlx`)
+- `.tools/stylua.exe --check src tests`: exit `0`
+- `.tools/selene.exe src`: `0 errors`, `126 warnings`, `0 parse errors` (`SELENE_EXIT=1`; 0 real bugs)
+- `.tools/luau-analyze.exe`: **15/15** pure shared modules exit `0`; `79` Roblox-API/require files cannot type-check standalone without Roblox defs/Rojo sourcemap
+- **All 8 Lune suites (`tests/*.test.luau`)**: exit `0` (`FacadeStyle`, `FirstCityRules`, `InteriorRules` 25, `LargeBuildingRules` 14, `SaveValidator` 28, `SlotDeletionCore` 17, `SlotMigrationCore` 27, `SlotStorageCore` 28)
+
+### Status & Hard Stops
+- **Hard stops encountered (recorded, not implemented):**
+  - **2.3 Broke-with-no-income recovery:** Authored `ECONOMY_RECOVERY_PROPOSAL.md` with 3 server-authoritative options; zero money source or economy balance code implemented pending user approval.
+  - **All Studio/runtime/device/MicroProfiler/live-DataStore tests:** Marked `"Not run"` throughout `TEST_PLAN.md`, `PUBLISHING.md`, `QUALITY_SCORECARD.md`, and `RELEASE_NOTES.md`.
+- **Verdict:** **No-Go for public launch** until the 9 ordered manual Studio steps in `TEST_PLAN.md` are executed and marked **Passed**.
+- **Final code/docs commit:** `aef4dce`
+- **PROMPT D COMPLETE**
