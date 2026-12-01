@@ -232,6 +232,9 @@ local function textBox(parent: Instance, name: string, text: string, size: UDim2
 end
 
 local function flashLabel(lbl: TextLabel, good: boolean)
+	if localSettings.reducedMotion then
+		return
+	end
 	local target = lbl.TextColor3
 	lbl.TextColor3 = if good then Theme.Colors.success else Theme.Colors.danger
 	TweenService:Create(lbl, Theme.getTween("valueFlash"), { TextColor3 = target }):Play()
@@ -486,7 +489,18 @@ local function refreshAnalyticsChart(state: Types.CityStateSnapshot)
 	analyticsChart:ClearAllChildren()
 	local hist = state.history
 	if not hist or #hist < 2 then
-		analyticsTitle.Text = "Analytics — need more ticks"
+		analyticsTitle.Text = "Analytics — waiting for data"
+		local empty = Instance.new("TextLabel")
+		empty.Name = "EmptyState"
+		empty.Size = UDim2.new(1, -24, 1, -16)
+		empty.Position = UDim2.fromOffset(12, 8)
+		empty.BackgroundTransparency = 1
+		empty.Font = Theme.Font.body
+		empty.TextSize = Theme.TextSize.sm
+		empty.TextColor3 = Theme.Colors.textMuted
+		empty.TextWrapped = true
+		empty.Text = "Waiting for at least 2 simulation ticks to draw history charts."
+		empty.Parent = analyticsChart
 		return
 	end
 	local values: { number } = {}
@@ -1647,7 +1661,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		order += 1
 		local row = Instance.new("Frame")
 		row.Name = entry.id
-		row.Size = UDim2.new(1, -8, 0, if UserInputService.TouchEnabled then 104 else 72)
+		row.Size = UDim2.new(1, -8, 0, 104)
 		row.BackgroundColor3 = Theme.Colors.bgElevated
 		row.BackgroundTransparency = 0.1
 		row.BorderSizePixel = 0
@@ -1682,8 +1696,8 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		body.Text = entry.explanation .. "\n→ " .. entry.suggestedAction
 		body.Parent = row
 		if typeof(entry.x) == "number" and typeof(entry.z) == "number" then
-			local focusBtn = Components.button(row, "Focus", "Focus", UDim2.fromOffset(64, 32))
-			focusBtn.Position = UDim2.new(1, -72, 0, 6)
+			local focusBtn = Components.button(row, "Focus", "Focus", UDim2.fromOffset(68, Theme.Target.minTouch))
+			focusBtn.Position = UDim2.new(1, -76, 0, 4)
 			local gx, gz = entry.x, entry.z
 			focusBtn.Activated:Connect(function()
 				local world = GridUtil.gridToWorld(gx, gz, Config.MAP_HEIGHT)
@@ -1692,8 +1706,8 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			end)
 		end
 		if dismissable and entry.kind == "CityEvent" then
-			local disBtn = Components.button(row, "Dismiss", "Dismiss", UDim2.fromOffset(72, 32))
-			disBtn.Position = UDim2.new(1, -80, 0, if UserInputService.TouchEnabled then 54 else 34)
+			local disBtn = Components.button(row, "Dismiss", "Dismiss", UDim2.fromOffset(76, Theme.Target.minTouch))
+			disBtn.Position = UDim2.new(1, -84, 0, 54)
 			local eid = entry.id
 			disBtn.Activated:Connect(function()
 				task.spawn(function()
@@ -1741,7 +1755,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		for _, g in goals do
 			order += 1
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, -8, 0, 56)
+			row.Size = UDim2.new(1, -8, 0, 60)
 			row.BackgroundColor3 = Theme.Colors.bgElevated
 			row.BackgroundTransparency = 0.15
 			row.BorderSizePixel = 0
@@ -1768,8 +1782,9 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			)
 			t.Parent = row
 			if g.complete and not g.claimed then
-				local claim = Components.button(row, "Claim", "Claim", UDim2.fromOffset(72, 32), "primary")
-				claim.Position = UDim2.new(1, -80, 0.5, -Theme.Target.minTouch / 2)
+				local claim =
+					Components.button(row, "Claim", "Claim", UDim2.fromOffset(76, Theme.Target.minTouch), "primary")
+				claim.Position = UDim2.new(1, -84, 0.5, -Theme.Target.minTouch / 2)
 				local gid = g.id
 				claim.Activated:Connect(function()
 					task.spawn(function()
@@ -1806,6 +1821,21 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		end
 		hf.Text = table.concat(parts, "\n")
 		hf.Parent = eventCenterList
+	end
+
+	if order == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Name = "EmptyState"
+		emptyLbl.Size = UDim2.new(1, -16, 0, 48)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Font = Theme.Font.body
+		emptyLbl.TextSize = Theme.TextSize.sm
+		emptyLbl.TextColor3 = Theme.Colors.textMuted
+		emptyLbl.TextWrapped = true
+		emptyLbl.Text = if state == nil
+			then "Loading city alerts and goals…"
+			else "No active alerts, incidents, or goals right now."
+		emptyLbl.Parent = eventCenterList
 	end
 
 	eventCenterList.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + Theme.Space.md)
@@ -2963,7 +2993,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Theme.applyPadding(economyPanel, Theme.Space.md)
 	label(economyPanel, "ET", "Economy Dashboard", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
 	economyBody =
-		label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -160), UDim2.new(0, 0, 0, 28))
+		label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -196), UDim2.new(0, 0, 0, 28))
 	economyBody.TextXAlignment = Enum.TextXAlignment.Left
 	economyBody.TextYAlignment = Enum.TextYAlignment.Top
 	economyBody.TextWrapped = true
@@ -2971,8 +3001,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	local specRow = 0
 	for id, def in EconomyConfig.SPECIALIZATIONS do
-		local btn = button(economyPanel, "Spec" .. id, def.displayName:sub(1, 10), UDim2.fromOffset(110, 26))
-		btn.Position = UDim2.new(0, (specRow % 3) * 116, 1, -120 + math.floor(specRow / 3) * 30)
+		local btn =
+			button(economyPanel, "Spec" .. id, def.displayName:sub(1, 10), UDim2.fromOffset(110, Theme.Target.minTouch))
+		btn.Position = UDim2.new(0, (specRow % 3) * 116, 1, -156 + math.floor(specRow / 3) * 48)
 		btn.TextSize = Theme.TextSize.xs
 		local specId = id
 		btn.MouseButton1Click:Connect(function()
@@ -2983,14 +3014,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				if ok and result and result.ok then
 					Notify.push(result.message or def.displayName, "success")
 				else
-					Notify.push((result and result.message) or "Failed", "error")
+					Notify.push((result and result.message) or "Could not update city specialization.", "error")
 				end
 			end)
 		end)
 		specRow += 1
 	end
-	local autoTradeBtn = button(economyPanel, "AutoTrade", "Toggle Auto-Trade", UDim2.fromOffset(140, 26))
-	autoTradeBtn.Position = UDim2.new(0, 0, 1, -28)
+	local autoTradeBtn =
+		button(economyPanel, "AutoTrade", "Toggle Auto-Trade", UDim2.fromOffset(160, Theme.Target.minTouch))
+	autoTradeBtn.Position = UDim2.new(0, 0, 1, -48)
 	autoTradeBtn.TextSize = Theme.TextSize.xs
 	autoTradeBtn.MouseButton1Click:Connect(function()
 		task.spawn(function()
@@ -3001,7 +3033,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			if ok and result and result.ok then
 				Notify.push(result.message or "Trade updated", "info")
 			else
-				Notify.push((result and result.message) or "Failed", "error")
+				Notify.push((result and result.message) or "Could not update trade setting.", "error")
 			end
 		end)
 	end)
@@ -3024,24 +3056,24 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		budgetPanel,
 		"TR",
 		tostring(Config.DEFAULT_TAX_RESIDENTIAL),
-		UDim2.fromOffset(56, 28),
+		UDim2.fromOffset(56, Theme.Target.minTouch),
 		UDim2.new(0, 0, 0, 50)
 	)
 	taxComBox = textBox(
 		budgetPanel,
 		"TC",
 		tostring(Config.DEFAULT_TAX_COMMERCIAL),
-		UDim2.fromOffset(56, 28),
+		UDim2.fromOffset(56, Theme.Target.minTouch),
 		UDim2.new(0, 64, 0, 50)
 	)
 	taxIndBox = textBox(
 		budgetPanel,
 		"TI",
 		tostring(Config.DEFAULT_TAX_INDUSTRIAL),
-		UDim2.fromOffset(56, 28),
+		UDim2.fromOffset(56, Theme.Target.minTouch),
 		UDim2.new(0, 128, 0, 50)
 	)
-	local applyBtn = button(budgetPanel, "Apply", "Apply", UDim2.fromOffset(72, 28))
+	local applyBtn = button(budgetPanel, "Apply", "Apply", UDim2.fromOffset(72, Theme.Target.minTouch))
 	applyBtn.Position = UDim2.new(0, 196, 0, 50)
 	applyBtn.MouseButton1Click:Connect(applyTaxRates)
 
@@ -3050,13 +3082,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"SvcL",
 		"Service funding (affects coverage & costs)",
 		UDim2.new(1, 0, 0, 16),
-		UDim2.new(0, 0, 0, 84)
+		UDim2.new(0, 0, 0, 100)
 	).TextColor3 =
 		Theme.Colors.textMuted
-	local fundY = 104
+	local fundY = 120
 	for i, key in ServiceConfig.BUDGET_KEYS do
 		local bx = ((i - 1) % 5) * 62
-		local btn = button(budgetPanel, "Fund" .. key, key:sub(1, 4), UDim2.fromOffset(58, 24))
+		local btn = button(budgetPanel, "Fund" .. key, key:sub(1, 4), UDim2.fromOffset(58, Theme.Target.minTouch))
 		btn.Position = UDim2.new(0, bx, 0, fundY)
 		btn.TextSize = Theme.TextSize.xs
 		btn.MouseButton1Click:Connect(function()
@@ -3071,21 +3103,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				if ok and result and result.ok then
 					Notify.push(string.format("%s funding → %.0f%%", key, nextV * 100), "info")
 				else
-					Notify.push("Budget update failed", "error")
+					Notify.push("Could not update service funding.", "error")
 				end
 			end)
 		end)
 	end
 
 	budgetBody =
-		label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -140), UDim2.new(0, 0, 0, 136))
+		label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -220), UDim2.new(0, 0, 0, 170))
 	budgetBody.TextColor3 = Theme.Colors.textDim
 	budgetBody.TextWrapped = true
 	budgetBody.TextYAlignment = Enum.TextYAlignment.Top
 	budgetBody.Font = Theme.Font.mono
 	budgetBody.TextSize = Theme.TextSize.sm
-	local closeB = button(budgetPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeB.Position = UDim2.new(1, -64, 1, -30)
+	local closeB = button(budgetPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeB.Position = UDim2.new(1, -72, 1, -46)
 	closeB.MouseButton1Click:Connect(function()
 		budgetOpen = false
 		budgetPanel.Visible = false
@@ -3105,7 +3137,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	analyticsTitle.Font = Theme.Font.bold
 	local metricRow = Instance.new("Frame")
 	metricRow.BackgroundTransparency = 1
-	metricRow.Size = UDim2.new(1, 0, 0, 28)
+	metricRow.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
 	metricRow.Position = UDim2.new(0, 0, 0, 28)
 	metricRow.Parent = analyticsPanel
 	local mLayout = Instance.new("UIListLayout")
@@ -3113,7 +3145,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	mLayout.Padding = UDim.new(0, 6)
 	mLayout.Parent = metricRow
 	for _, m in { { "Pop", "population" }, { "Happy", "happiness" }, { "Cong", "congestion" }, { "$", "money" } } do
-		local mb = button(metricRow, m[2], m[1], UDim2.fromOffset(70, 26))
+		local mb = button(metricRow, m[2], m[1], UDim2.fromOffset(70, Theme.Target.minTouch))
 		mb.MouseButton1Click:Connect(function()
 			analyticsMetric = m[2]
 			if lastState then
@@ -3125,14 +3157,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	analyticsChart.Name = "Chart"
 	analyticsChart.BackgroundColor3 = Theme.Colors.bgAlt
 	analyticsChart.BorderSizePixel = 0
-	analyticsChart.Size = UDim2.new(1, 0, 0, 160)
-	analyticsChart.Position = UDim2.new(0, 0, 0, 64)
+	analyticsChart.Size = UDim2.new(1, 0, 0, 136)
+	analyticsChart.Position = UDim2.new(0, 0, 0, 78)
 	analyticsChart.Parent = analyticsPanel
 	local ac = Instance.new("UICorner")
 	ac.CornerRadius = UDim.new(0, Theme.Radius.sm)
 	ac.Parent = analyticsChart
-	local closeA = button(analyticsPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeA.Position = UDim2.new(1, -64, 1, -34)
+	local closeA = button(analyticsPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeA.Position = UDim2.new(1, -72, 1, -46)
 	closeA.MouseButton1Click:Connect(function()
 		analyticsOpen = false
 		if analyticsPanel then
@@ -3145,14 +3177,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Theme.applyPadding(statsPanel, Theme.Space.md)
 	label(statsPanel, "T", "City Overview", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
 	statsBody =
-		label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -50), UDim2.new(0, 0, 0, 30))
+		label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -80), UDim2.new(0, 0, 0, 30))
 	statsBody.TextColor3 = Theme.Colors.textDim
 	statsBody.TextWrapped = true
 	statsBody.TextYAlignment = Enum.TextYAlignment.Top
 	statsBody.Font = Theme.Font.mono
 	statsBody.TextSize = Theme.TextSize.sm
-	local closeS = button(statsPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeS.Position = UDim2.new(1, -64, 1, -30)
+	local closeS = button(statsPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeS.Position = UDim2.new(1, -72, 1, -46)
 	closeS.MouseButton1Click:Connect(function()
 		statsOpen = false
 		statsPanel.Visible = false
@@ -3165,15 +3197,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	infraPanel.Visible = false
 	Theme.applyPadding(infraPanel, Theme.Space.md)
 	label(infraPanel, "T", "Infrastructure", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	infraBody = label(infraPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -100), UDim2.new(0, 0, 0, 28))
+	infraBody = label(infraPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -84), UDim2.new(0, 0, 0, 28))
 	infraBody.TextColor3 = Theme.Colors.textDim
 	infraBody.TextWrapped = true
 	infraBody.TextYAlignment = Enum.TextYAlignment.Top
 	infraBody.Font = Theme.Font.mono
 	infraBody.TextSize = Theme.TextSize.sm
 
-	local ovP = button(infraPanel, "OvP", "Overlay P", UDim2.fromOffset(90, 26))
-	ovP.Position = UDim2.new(0, 0, 1, -34)
+	local ovP = button(infraPanel, "OvP", "Overlay P", UDim2.fromOffset(84, Theme.Target.minTouch))
+	ovP.Position = UDim2.new(0, 0, 1, -46)
 	ovP.MouseButton1Click:Connect(function()
 		if overlayKind == "Power" then
 			setOverlay(nil)
@@ -3181,8 +3213,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			setOverlay("Power")
 		end
 	end)
-	local ovW = button(infraPanel, "OvW", "Overlay W", UDim2.fromOffset(90, 26))
-	ovW.Position = UDim2.new(0, 96, 1, -34)
+	local ovW = button(infraPanel, "OvW", "Overlay W", UDim2.fromOffset(84, Theme.Target.minTouch))
+	ovW.Position = UDim2.new(0, 88, 1, -46)
 	ovW.MouseButton1Click:Connect(function()
 		if overlayKind == "Water" then
 			setOverlay(nil)
@@ -3190,8 +3222,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			setOverlay("Water")
 		end
 	end)
-	local ovS = button(infraPanel, "OvS", "Overlay S", UDim2.fromOffset(90, 26))
-	ovS.Position = UDim2.new(0, 192, 1, -34)
+	local ovS = button(infraPanel, "OvS", "Overlay S", UDim2.fromOffset(84, Theme.Target.minTouch))
+	ovS.Position = UDim2.new(0, 176, 1, -46)
 	ovS.MouseButton1Click:Connect(function()
 		if overlayKind == "Sewage" then
 			setOverlay(nil)
@@ -3199,8 +3231,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			setOverlay("Sewage")
 		end
 	end)
-	local closeI = button(infraPanel, "Close", "X", UDim2.fromOffset(28, 26))
-	closeI.Position = UDim2.new(1, -28, 1, -34)
+	local closeI = button(infraPanel, "Close", "X", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
+	closeI.Position = UDim2.new(1, -Theme.Target.minTouch, 1, -46)
 	closeI.MouseButton1Click:Connect(function()
 		infraOpen = false
 		infraPanel.Visible = false
@@ -3216,15 +3248,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Theme.applyPadding(trafficPanel, Theme.Space.md)
 	label(trafficPanel, "T", "Traffic & Transit", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
 	trafficBody =
-		label(trafficPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -100), UDim2.new(0, 0, 0, 28))
+		label(trafficPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -84), UDim2.new(0, 0, 0, 28))
 	trafficBody.TextColor3 = Theme.Colors.textDim
 	trafficBody.TextWrapped = true
 	trafficBody.TextYAlignment = Enum.TextYAlignment.Top
 	trafficBody.Font = Theme.Font.mono
 	trafficBody.TextSize = Theme.TextSize.sm
 
-	local ovT = button(trafficPanel, "OvT", "Traffic Overlay", UDim2.fromOffset(120, 26))
-	ovT.Position = UDim2.new(0, 0, 1, -34)
+	local ovT = button(trafficPanel, "OvT", "Traffic Overlay", UDim2.fromOffset(130, Theme.Target.minTouch))
+	ovT.Position = UDim2.new(0, 0, 1, -46)
 	ovT.MouseButton1Click:Connect(function()
 		if trafficOverlayOn then
 			clearTrafficOverlay()
@@ -3233,14 +3265,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			setTrafficOverlay(true)
 		end
 	end)
-	local clearDraft = button(trafficPanel, "ClearDraft", "Clear draft", UDim2.fromOffset(90, 26))
-	clearDraft.Position = UDim2.new(0, 128, 1, -34)
+	local clearDraft = button(trafficPanel, "ClearDraft", "Clear draft", UDim2.fromOffset(110, Theme.Target.minTouch))
+	clearDraft.Position = UDim2.new(0, 138, 1, -46)
 	clearDraft.MouseButton1Click:Connect(function()
 		PlacementController.clearRouteDraft()
 		Notify.push("Route draft cleared", "info")
 	end)
-	local closeT = button(trafficPanel, "Close", "X", UDim2.fromOffset(28, 26))
-	closeT.Position = UDim2.new(1, -28, 1, -34)
+	local closeT = button(trafficPanel, "Close", "X", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
+	closeT.Position = UDim2.new(1, -Theme.Target.minTouch, 1, -46)
 	closeT.MouseButton1Click:Connect(function()
 		trafficOpen = false
 		trafficPanel.Visible = false
@@ -3264,7 +3296,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			"Open a category in the bottom dock to choose a tool.",
 			"Top bar shows real treasury, income, expenses, population, and day.",
 		}, "\n"),
-		UDim2.new(1, 0, 1, -70),
+		UDim2.new(1, 0, 1, -84),
 		UDim2.new(0, 0, 0, 28)
 	)
 	helpBody.TextColor3 = Theme.Colors.textDim
@@ -3277,16 +3309,16 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		helpPanel,
 		"Mute",
 		if Feedback.isEnabled() then "Mute UI sounds" else "Enable UI sounds",
-		UDim2.new(0.7, 0, 0, 28)
+		UDim2.new(1, -84, 0, Theme.Target.minTouch)
 	)
-	muteBtn.Position = UDim2.new(0, 0, 1, -34)
+	muteBtn.Position = UDim2.new(0, 0, 1, -46)
 	muteBtn.MouseButton1Click:Connect(function()
 		Feedback.setEnabled(not Feedback.isEnabled())
 		muteBtn.Text = if Feedback.isEnabled() then "Mute UI sounds" else "Enable UI sounds"
 		Notify.push(if Feedback.isEnabled() then "UI sounds on" else "UI sounds muted", "info")
 	end)
-	local closeH = button(helpPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeH.Position = UDim2.new(1, -64, 1, -34)
+	local closeH = button(helpPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeH.Position = UDim2.new(1, -72, 1, -46)
 	closeH.MouseButton1Click:Connect(function()
 		helpOpen = false
 		helpPanel.Visible = false
@@ -3558,10 +3590,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	local openKeybinds = require(script.Parent.Parent.UI.KeybindEditor).mount(settingsPanel)
-	settingsScroll.CanvasSize = UDim2.fromOffset(0, 708)
+	settingsScroll.CanvasSize = UDim2.fromOffset(0, 804)
 	settingsRow("Keybinds", -48, "Keyboard shortcuts", function()
 		openKeybinds(true)
 	end)
+	local gamepadInfo = label(
+		settingsScroll,
+		"GamepadInfo",
+		"Gamepad: menu UI focus navigation, button activation, and right-stick camera zoom/rotate work. Virtual cursor grid placement, road dragging, and terrain sculpting are unsupported (mouse or touch required).",
+		UDim2.new(1, 0, 0, 92),
+		UDim2.fromOffset(0, 700)
+	)
+	gamepadInfo.TextColor3 = Theme.Colors.textMuted
+	gamepadInfo.TextWrapped = true
+	gamepadInfo.TextYAlignment = Enum.TextYAlignment.Top
+	gamepadInfo.TextSize = Theme.TextSize.xs
 	local soundBtn = settingsRow("Sound", 0, "UI sounds: Off", function()
 		localSettings.uiSounds = not localSettings.uiSounds
 		soundBtn.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
@@ -3635,7 +3678,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			if ok and result and result.ok then
 				Notify.push(result.message or id, "info")
 			else
-				Notify.push((result and result.message) or "Weather failed", "error")
+				Notify.push((result and result.message) or "Could not change weather.", "error")
 			end
 		end)
 	end)
@@ -3688,8 +3731,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	guestBuildPermissionButton.Visible = true
 
-	local closeSet = button(settingsPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeSet.Position = UDim2.new(1, -76, 1, -52)
+	local closeSet = button(settingsPanel, "Close", "Close", UDim2.fromOffset(76, Theme.Target.minTouch))
+	closeSet.Position = UDim2.new(1, -76, 1, -46)
 	closeSet.MouseButton1Click:Connect(function()
 		settingsOpen = false
 		settingsPanel.Visible = false
@@ -3720,14 +3763,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	milestonesPanel.Visible = false
 	Theme.applyPadding(milestonesPanel, Theme.Space.md)
 	label(milestonesPanel, "T", "City Goals", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	milestonesBody = label(milestonesPanel, "Body", "Loading…", UDim2.new(1, 0, 1, -50), UDim2.new(0, 0, 0, 28))
+	milestonesBody = label(milestonesPanel, "Body", "Loading…", UDim2.new(1, 0, 1, -80), UDim2.new(0, 0, 0, 28))
 	milestonesBody.TextColor3 = Theme.Colors.textDim
 	milestonesBody.TextWrapped = true
 	milestonesBody.TextYAlignment = Enum.TextYAlignment.Top
 	milestonesBody.TextSize = Theme.TextSize.sm
 	milestonesBody.Font = Theme.Font.mono
-	local closeM = button(milestonesPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeM.Position = UDim2.new(1, -64, 1, -34)
+	local closeM = button(milestonesPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeM.Position = UDim2.new(1, -72, 1, -46)
 	closeM.MouseButton1Click:Connect(function()
 		milestonesOpen = false
 		milestonesPanel.Visible = false
@@ -3748,7 +3791,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	eventCenterBody.TextXAlignment = Enum.TextXAlignment.Left
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "List"
-	scroll.Size = UDim2.new(1, 0, 1, -70)
+	scroll.Size = UDim2.new(1, 0, 1, -100)
 	scroll.Position = UDim2.new(0, 0, 0, 48)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
@@ -3756,8 +3799,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.Parent = eventCenterPanel
 	eventCenterList = scroll
-	local closeE = button(eventCenterPanel, "Close", "Close", UDim2.fromOffset(64, 26))
-	closeE.Position = UDim2.new(1, -64, 1, -34)
+	local closeE = button(eventCenterPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
+	closeE.Position = UDim2.new(1, -72, 1, -46)
 	closeE.MouseButton1Click:Connect(function()
 		eventCenterOpen = false
 		if eventCenterPanel then
