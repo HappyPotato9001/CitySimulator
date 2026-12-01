@@ -46,9 +46,9 @@
 - [x] 4.9 Observer sheet for watching a new player on a phone.
 
 ### Stage 5: Visual variants and original UI (flags default OFF)
-- [ ] 5.1 Variants for existing single-cell buildings derived ONLY from existing `styleSeed`, zone, level, and district theme (`BUILDING_VARIANTS.md`, append-only seed mapping, Part budgets, Low/Medium/High LOD, flag OFF reproduces today's look exactly).
-- [ ] 5.2 Original UI on `Theme` and `Components` tokens behind `ReleaseConfig.ENABLE_HUD_LAYOUT = false` + `UI_STYLE_GUIDE.md`.
-- [ ] 5.3 Tests: seed determinism, Part budgets, variant/base equivalence, old-look-unchanged.
+- [x] 5.1 Variants for existing single-cell buildings derived ONLY from existing `styleSeed`, zone, level, and district theme (`BUILDING_VARIANTS.md`, append-only seed mapping, Part budgets, Low/Medium/High LOD, flag OFF reproduces today's look exactly).
+- [x] 5.2 Original UI on `Theme` and `Components` tokens behind `ReleaseConfig.ENABLE_HUD_LAYOUT = false` + `UI_STYLE_GUIDE.md`.
+- [x] 5.3 Tests: seed determinism, Part budgets, variant/base equivalence, old-look-unchanged.
 
 ### Stage 6: Release hygiene (non-save)
 - [ ] 6.1 Remove or gate debug code with `RunService:IsStudio()`.
@@ -127,3 +127,15 @@
   - `PlacementController.luau` highlights blocked tiles (`blockedX`/`blockedZ`) and maps rejections via `FirstCityRules.placementMessage`.
   - Broke-with-no-income recovery (`UIController.luau:638`) directs players only to existing **Undo** or **Demolish (`Bulldozer`)** 25% road refunds (zero new money sources; any new grant is BLOCKED).
   - `FeedbackSounds.luau` defines 5 empty silent-safe slots (`click`, `place`, `bulldoze`, `milestone`, `alert`); `FIRST_CITY_OBSERVER.md` documents the phone uncoached-player observation sheet; `tests/FirstCityRules.test.luau` passed (exit 0). Studio walkthroughs → `Not run`.
+
+### Stage 5: Visual Variants & Flag-Gated UI (`3c7c426`..`4e32031`)
+- **5.1 Single-Cell Variants & LOD (`372dc48`, `a33e4b3`, `fb61e61`)**:
+  - Extended `src/shared/FacadeStyle.luau` with `BUDGETS`, `partBudget(level, lod)`, and `describe(enabled, seed, zone, level, districtTheme, lod)` (returns `nil` when `enabled == false`).
+  - Wired `BuildingVisualFactory.build` behind `ReleaseConfig.ENABLE_FACADE_STYLES = false` with Low-LOD window/trim capping and `FacadeBucket` traceability while keeping `ENABLE_FACADE_STYLES = false` identical to the prior baseline and leaving `buildOfficeTower` untouched.
+  - Added `BUILDING_VARIANTS.md` documenting append-only seed buckets (`1..6`), finishes, and Low (`12..34` Parts) / Medium / High (`18..118` Parts) budgets.
+- **5.2 Flag-Gated HUD Layout (`3c7c426`, `80ac89e`, `8c038df`)**:
+  - Added `ENABLE_HUD_LAYOUT = false` in `ReleaseConfig.luau` (preserving all existing default-OFF flags).
+  - Implemented `Overview`/`Details` tabs on Inspect and a desktop (`>= 800×440`) vertical left-rail Map Views bar in `UIController.luau` behind `ReleaseConfig.ENABLE_HUD_LAYOUT`; updated `UI_STYLE_GUIDE.md`.
+- **5.3 Pure-Logic Tests (`4e32031`)**:
+  - Expanded `tests/FacadeStyle.test.luau`: `90` fixed seed mappings, `ENABLE_FACADE_STYLES == false` baseline `nil` check, monotonic Low/Med/High LOD Part budgets, and functional equivalence.
+  - Verification (`4e32031`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, `luau-analyze` (on `FacadeStyle.luau` + `tests/FacadeStyle.test.luau`) 0 errors, all 8 Lune suites exit 0. Visual Studio review → `Not run`.
