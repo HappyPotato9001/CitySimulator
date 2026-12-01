@@ -110,6 +110,7 @@ local settingsPanel: Frame
 local guestBuildPermissionButton: TextButton? = nil
 local isCityOwner = false
 local guestBuildAllowed = false
+local mobileQualityChecked = false
 local milestonesPanel: Frame
 local milestonesBody: TextLabel
 local eventCenterPanel: Frame? = nil
@@ -1864,16 +1865,20 @@ local function applyPlayerSettings(settings: Types.PlayerSettings)
 	EnvironmentController.applySettings(settings)
 end
 
-local function pushSettingsToServer()
+local function pushSettingsToServer(silent: boolean?)
 	task.spawn(function()
 		local ok, result = pcall(function()
 			return remotes.SetPlayerSettings:InvokeServer(localSettings)
 		end)
 		if ok and result and result.ok and result.settings then
 			applyPlayerSettings(result.settings)
-			Notify.push("Settings saved", "success")
+			if not silent then
+				Notify.push("Settings saved", "success")
+			end
 		elseif ok and result and result.message then
-			Notify.push(result.message, "warning")
+			if not silent then
+				Notify.push(result.message, "warning")
+			end
 			-- Still apply locally for guests
 			applyPlayerSettings(localSettings)
 		else
@@ -1922,7 +1927,19 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 			else Theme.Colors.textDim
 	end
 	if status.settings then
-		applyPlayerSettings(status.settings)
+		local resolvedSettings = table.clone(status.settings)
+		local isNewCity = status.ready and status.isOwner and status.message == "New city created"
+		local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local initialQuality, shouldPersist =
+			FirstCityRules.resolveInitialVisualQuality(resolvedSettings.visualQuality, isMobile, isNewCity)
+		resolvedSettings.visualQuality = initialQuality
+		applyPlayerSettings(resolvedSettings)
+		if status.ready and status.isOwner and not mobileQualityChecked then
+			mobileQualityChecked = true
+			if shouldPersist then
+				pushSettingsToServer(true)
+			end
+		end
 	end
 end
 

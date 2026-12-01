@@ -59,6 +59,10 @@ local function inMap(x: number, z: number): boolean
 	return x >= 0 and z >= 0 and x < Config.MAP_CELLS and z < Config.MAP_CELLS
 end
 
+-- Default settings for new cities and saves missing a settings table.
+-- visualQuality is left nil when unset so runtime consumers default to Medium (2)
+-- while allowing a brand-new mobile city to select Low (1) once client-side without
+-- overwriting any explicitly saved visualQuality (1, 2, or 3).
 local function defaultSettings(): Types.PlayerSettings
 	return {
 		uiSounds = false,
@@ -68,7 +72,7 @@ local function defaultSettings(): Types.PlayerSettings
 		maxVehicleVisuals = 80,
 		tutorialSkipped = false,
 		tutorialStep = 0,
-		visualQuality = 2,
+		visualQuality = nil,
 		dayNightEnabled = true,
 		weatherEnabled = true,
 		streetFurniture = true,
@@ -358,7 +362,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 			maxVehicleVisuals = clampInt(s.maxVehicleVisuals, 10, 200, 80),
 			tutorialSkipped = s.tutorialSkipped == true,
 			tutorialStep = clampInt(s.tutorialStep, 0, 64, 0),
-			visualQuality = clampInt(s.visualQuality, 1, 3, 2),
+			visualQuality = if s.visualQuality ~= nil then clampInt(s.visualQuality, 1, 3, 2) else nil,
 			dayNightEnabled = s.dayNightEnabled ~= false,
 			weatherEnabled = s.weatherEnabled ~= false,
 			streetFurniture = s.streetFurniture ~= false,

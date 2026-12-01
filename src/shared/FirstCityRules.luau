@@ -72,6 +72,23 @@ function FirstCityRules.firstHome(eligible: boolean, homes: number, demand: numb
 	return eligible and homes == 0 and demand >= minimum
 end
 
+--- Resolves initial visual quality without overwriting any saved preference.
+--- Missing/nil visualQuality defaults to Medium (2), except a brand-new city on a
+--- mobile touch-only client starts on Low (1) and persists once via SetPlayerSettings.
+function FirstCityRules.resolveInitialVisualQuality(
+	savedQuality: number?,
+	isMobile: boolean,
+	isNewCity: boolean
+): (number, boolean)
+	if typeof(savedQuality) == "number" and savedQuality == savedQuality then
+		return math.clamp(math.floor(savedQuality), 1, 3), false
+	end
+	if isNewCity and isMobile then
+		return 1, true
+	end
+	return 2, false
+end
+
 function FirstCityRules.placementMessage(message: string): string
 	local normalized = string.lower(message)
 	if string.find(normalized, "insufficient", 1, true) or string.find(normalized, "not enough money", 1, true) then
