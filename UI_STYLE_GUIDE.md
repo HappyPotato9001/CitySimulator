@@ -13,6 +13,9 @@ Use tokens from `ReplicatedStorage.Shared.Theme` (source: `src/shared/Theme.luau
 | Status | `positive`, `warning`, `danger` | Success, caution, and error feedback |
 | Text | `textPrimary`, `textSecondary`, `textDisabled` | Main content, supporting labels, unavailable actions |
 | Map overlays | `overlayResidential`, `overlayCommercial`, `overlayIndustrial` | Distinct, colorblind-aware zoning overlays |
+| Data overlay ramp | `overlayLow`, `overlayMid`, `overlayHigh`, `overlayAlert` | Colorblind-safe blue-to-vermilion overlay scale (no red/green-only ramps) |
+| Modals / scrims | `Colors.scrim` | Translucent loading and modal backdrop |
+| Tool swatches | `Colors.toolTrafficLight`, `toolStopSign`, `toolRegionalGate`, `toolOfficeTower`, `toolTree`, `toolTerrain*` | Dock and toolbar accent colors |
 | Spacing | `Space.xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `xxl` 32 | Padding, gaps, and offsets |
 | Type | `TextSize.caption` 12, `sm` 14, `md` 16, `lg` 18, `xl` 22, `title` 28, `display` 34 | Dense data through page titles |
 | Corners | `Radius.sm` 6, `md` 10, `lg` 14, `pill` 999 | Controls, panels, badges |
@@ -50,10 +53,11 @@ Legacy token names remain available while existing UI code is migrated. Use sema
 | Inspect and context panels | Smaller fixed controls and inconsistent panel treatment | Shared panel styling and viewport sizing; context tools use larger touch-aware tiles |
 | Budget, economy, and charts | Per-panel styling and dense text hierarchy | Common theme tokens and responsive panel bounds through the shared panel helper |
 | Event Center | Estimated canvas height could clip entries; smaller action targets and ad-hoc severity colors | Content-sized scrolling, shared status colors and typography, touch-aware actions |
-| Settings | Dense fixed settings content | Scrollable settings body and shared button styling; reduced-motion preference updates UI tweens immediately |
-| Credits/title menu | One-off button and card styling | Shared primary/default buttons, consistent type scale and card treatment |
+| Settings | Dense fixed settings content | Scrollable settings body, shared button styling, read-only `v<VERSION>` label, and read-only Gamepad support summary; reduced-motion immediately suppresses tweens and value flashes |
+| Credits/title menu | One-off button and card styling | Shared primary/default buttons, consistent type scale and card treatment, plain-language recovery copy |
 | Notifications | Narrow fixed host, text-only severity distinction, listener not cleaned up | Viewport-aware host, severity mark plus accent, deduplication expiry, camera-listener cleanup |
 | Gameplay mode bar | Fixed-size row and separate button styling | Safe-area-aware horizontal scrolling bar, shared selection/focus/pressed states |
+| Inspect & Map Views (`ENABLE_HUD_LAYOUT = false`) | Flat details text and bottom map-views bar | Default-OFF Overview/Details tabs on Inspect and vertical left-rail Map Views on wide viewports (`>= 800×440`) |
 
 ## Validation record
 
