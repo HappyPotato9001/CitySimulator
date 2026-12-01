@@ -409,3 +409,111 @@ rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CityS
 ---
 
 PROMPT A COMPLETE (final code/docs commit: `b21319a`, branch `safety/tower-pilot-v5`)
+
+## Low-risk polish queue
+
+
+### A. UI tokens and components
+- [x] A1. List every hard-coded size, color, radius, and font in the UI files (the "magic numbers"). Do not change anything yet.
+- [x] A2. Add missing tokens to Theme.luau: spacing scale, type scale, radii, strokes, elevation, color roles (surface, surface-raised, accent, positive, warning, danger, text primary/secondary/disabled), animation timings.
+- [ ] A3. Replace magic numbers with tokens, one file per commit.
+- [x] A4. Components.luau: consistent states (idle, hover, pressed, disabled, selected) for buttons, toggles, tabs, and list rows; tween timing from tokens.
+- [x] A5. Tooltips with name, cost, and description, plus a tap alternative for touch.
+- [ ] A6. Empty and loading states for each panel.
+- [ ] A7. Every button either works or is hidden. List any that do nothing and hide or fix them.
+
+### B. Touch and accessibility
+- [ ] B1. Find every touch target under 44x44 px and fix it.
+- [ ] B2. Check safe areas and UIScale for phone, tablet, and desktop layouts; fix overlaps.
+- [ ] B3. Honor reduced motion everywhere a tween or effect plays; remove flashing.
+- [ ] B4. Check colorblind-safe palettes for overlays; fix any red/green-only distinctions.
+- [ ] B5. Replace raw error strings or internal names shown to players with plain language.
+- [x] B6. Gamepad: report what works; mark unsupported items clearly in Settings and PUBLISHING.md.
+
+### C. First-10-minutes tuning (config only)
+- [x] C1. Estimate seconds to first road, zone, utilities, building, and first 100 population from the real config values.
+- [x] C2. Propose tuned values so the first building appears in about 60-90 seconds of correct play. Show a table (old, new, reason).
+- [ ] C3. Apply the values in config only. Do not touch economy code. If a fix needs a new money source, mark it BLOCKED.
+- [x] C4. Review GoalConfig wording and spacing so there is always a visible next goal.
+- [x] C5. Write an observer sheet for watching a new player on a phone.
+
+### D. Tooling cleanups (only if tools are already installed; otherwise skip to E)
+- [x] D1. Run `stylua --check`; commit formatting alone.
+- [ ] D2. Run `selene src`; fix real errors, justify any suppressions inline.
+- [ ] D3. Run `luau-analyze` on shared, server, client; list bugs separately from style fixes. Fix only bugs in allowed scope; report the rest.
+
+### E. Documentation
+- [x] E1. Make README.md's phase list accurate and remove stale headers.
+- [x] E2. Update TEST_PLAN.md with the UI, touch, accessibility, and first-10-minutes cases, all "Not run."
+- [x] E3. Write UI_STYLE_GUIDE.md from the final tokens and components.
+- [x] E4. Update QUALITY_SCORECARD.md using only what was verified.
+- [x] E5. Update ASSETS_NEEDED.md (icons, sounds, thumbnails, with licensing notes).
+- [x] E6. Draft store-page copy (title options, short and long description, tags), icon and thumbnail art briefs, and a trailer storyboard. No fake asset IDs. Use an original title, not a name from another game.
+- [x] E7. Add a "v1.1 ideas" list to RELEASE_NOTES.md; do not build any of it.
+### Status by step
+
+| Step | Status | Evidence or remaining work |
+|---|---|---|
+| A1 | Done | UI_LITERAL_AUDIT.md records 473 candidate lines, including existing tokens, to review for literal sizes, fonts and colors. |
+| A2 | Done | Existing scales and roles stay in Theme. Tooltip width and timing are now named tokens. |
+| A3 | Partial | Components, Notify and ConstructionDock use tokens for the changed controls. Other inventory rows remain. |
+| A4 | Done locally | Shared buttons track pointer state across press and release. Runtime states are Not run. |
+| A5 | Done locally | Tray Help uses the selected tool title, cost and hint. Runtime is Not run. |
+| A6 | Partial | History placeholder is clearer. Full panel-by-panel confirmation remains. |
+| A7 | Not run | End-to-end action audit requires the Studio interaction matrix. |
+| B1–B2 | Partial | New tray actions use 44 px sizing and the current safe-area HUD. Whole-HUD size and fit still need the device matrix. |
+| B3 | Partial | Removed balance flashes. The existing motion gates remain. Full runtime effect coverage is Not run. |
+| B4 | Partial | Valid/invalid placement previews now use blue/orange. Broader overlay distinction and text legends remain Not run. |
+| B5 | Partial | The chart placeholder and two goals use plain language. Full error inventory remains. |
+| B6 | Done for documentation | Settings and PUBLISHING.md already describe supported controls and mouse/touch-only grid actions. Runtime is Not run. |
+| C1–C2, C4–C5 | Done locally | FIRST_CITY_OBSERVER.md records the estimates and tuning table. Goal wording revised, phone observation pending. |
+| C3 | Skipped | No numeric config change. Existing five-second tick can meet the target after players place a valid adjacent lot. |
+| D1 | Passed | StyLua exit 0. No formatting-only commit was needed. |
+| D2 | Blocked after rerun | Selene exit 1 on warning policy. Zero errors and parse errors. Warning cleanup remains incomplete. |
+| D3 | Blocked | Standalone Luau analyzer exits 1 in all three source trees. The output starts with unsupported Roblox instance-based require paths. Full logs retained locally. |
+| E1–E7 | Done | Release, README, accessibility, test matrix, design guide, scorecard, licensing, listing and trailer docs updated. |
+
+### Out of scope for this queue
+
+README previously still asked the user to pick an emergency-bond design. The current branch already includes it in 707c206. The disposable ECO-1 test remains Not run. Any safety review of that implementation belongs to the existing save and economy workstream. Full console-style grid controls and gesture changes require input-controller work beyond the named UI files.
+
+### Tool output observed
+
+    Building project 'CitySimulator'
+    Built project to CitySimulator.rbxlx
+    9 local test suites passed.
+    icon.png: 512 × 512 PNG.
+    thumbnail.png: 1920 × 1080 PNG.
+    StyLua 0
+    Selene 1
+    Results:
+    0 errors
+    126 warnings
+    0 parse errors
+    shared exit 1
+    ./src/shared/BuildingDefs.luau(8,16): TypeError: Unknown require: unsupported path
+    server exit 1
+    ./src/server/init.server.luau(17,17): TypeError: Unknown require: unsupported path
+    client exit 1
+    ./src/client/Controllers/CameraController.luau(10,18): TypeError: Unknown require: unsupported path
+
+Full local output lives in .tools/polish/. Studio, real-device checks and the live service integrations are Not run.
+
+### Commit list
+42960b5 docs: inventory UI styling literals
+6862e0c refactor: define tooltip design tokens
+9d25ba1 fix: keep component hover state in sync
+c76291f feat: expose selected construction tool help on tap
+06e83c3 fix: let wrapped notifications grow vertically
+e2c4b8b fix: keep treasury text steady when funds change
+4fe2ae3 copy: make city goal requirements easier to read
+4f3b697 docs: record current project phases and bond check
+1ba27ce docs: add desktop and phone UI verification cases
+0efcf11 docs: describe construction help and notifications
+272cee5 docs: record locally verified polish evidence
+3a70033 docs: record licensing and asset handoff
+4923c0d docs: draft listing options and trailer shots
+d39814b docs: record UI changes and a future accessibility idea
+8092130 docs: record phone observation and tuning decision
+34ce4bf fix: distinguish placement preview states with blue and orange
+89020b8 fix: preserve disabled and selected button colors
