@@ -323,3 +323,12 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 | Delete and conditionally restore slot 1 | Retained key and checksum survive both index writes. Migration never restarts. | Not run |
 | Old summary with missing flag, then wrong-type flag | Missing loads. False or wrong type fails validation before a write. | Not run |
 | Marked value from a pre-verification build | Preserve originals and follow the conflict runbook. | Not run |
+
+## UI polish verification
+
+| Case | Steps and expected outcome | Result |
+|---|---|---|
+| UI-P1 Desktop | Open each dock category. Hover, press, move off, release, and toggle selection. The final state follows the pointer and selected tool. Open Help and verify the current tool name, configured cost where present, and placement hint. | Not run |
+| UI-P2 Emulator | Test landscape at small phone, large phone and tablet sizes. Open a tool tray, scroll horizontally, select a tool and tap Help. Check for clipping, 44 px action targets, visible Close, and a readable multiline toast. | Not run |
+| UI-P3 Real phone | On both landscape orientations, test safe areas, hold and tap help, overlays and labels, reduced motion, and the construction confirm/cancel path. Changing funds should keep the balance readable without flashing. | Not run |
+| UI-P4 First player | Use a disposable city on a real phone. Start the timer when the HUD is ready and follow FIRST_CITY_OBSERVER.md. Record first road, first adjacent residential zone, home, supplied power and water, and 100 residents or “unreached.” | Not run |
