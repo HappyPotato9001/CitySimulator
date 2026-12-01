@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
+local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local MapService = require(script.Parent.MapService)
@@ -40,6 +41,8 @@ type VehicleRecord = {
 	arrived: boolean?,
 	speedMult: number?,
 	_stopCleared: boolean?,
+	dwellNext: boolean?,
+	visualCategory: string?,
 }
 
 local vehicles: { [string]: VehicleRecord } = {}
@@ -54,6 +57,10 @@ local running = false
 local connection: RBXScriptConnection? = nil
 local cellOccupancy: { [Types.CellKey]: { [string]: boolean } } = {}
 local paused = false
+local visualCap = TrafficConfig.MAX_ACTIVE_VEHICLES
+local lowDetailVisuals = false
+local activeVisualCount = 0
+local modelPool: { [string]: { Model } } = {}
 
 local function vehiclesFolder(): Folder
 	local city = MapService.getCityFolder()
@@ -93,15 +100,53 @@ local function worldOnRoad(
 	return pos, yaw
 end
 
-local function createVisual(v: VehicleRecord): Model
-	local model = Instance.new("Model")
+local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?): Model?
+	if activeVisualCount >= visualCap and not forceEmergency and not v.emergencyIncidentId then
+		return nil
+	end
+	local cat = if forceEmergency or v.emergencyIncidentId then "Emergency" else v.category
+	local bucket = modelPool[cat]
+	local model: Model? = if bucket and #bucket > 0 then table.remove(bucket) else nil
+	if not model then
+		model = Instance.new("Model")
+		VehicleVisualKit.assembleAnchored(model, cat, v.color)
+	end
+	assert(model, "Vehicle model expected")
 	model.Name = "Vehicle_" .. v.id
-	local cat = if v.emergencyIncidentId then "Emergency" else v.category
-	VehicleVisualKit.assembleAnchored(model, cat, v.color)
 	model:SetAttribute("VehicleId", v.id)
 	model:SetAttribute("Category", v.category)
+	model:SetAttribute("Emergency", if forceEmergency or v.emergencyIncidentId then true else nil)
+	model:SetAttribute("IncidentId", v.emergencyIncidentId)
+	if model.PrimaryPart then
+		model.PrimaryPart.Color = v.color
+	end
+	VehicleVisualKit.setLowDetail(model, lowDetailVisuals)
+	v.visualCategory = cat
+	activeVisualCount += 1
 	model.Parent = vehiclesFolder()
 	return model
+end
+
+local function releaseVisual(v: VehicleRecord)
+	local model = v.model
+	if not model then
+		return
+	end
+	v.model = nil
+	activeVisualCount = math.max(0, activeVisualCount - 1)
+	local cat = v.visualCategory or v.category
+	v.visualCategory = nil
+	local bucket = modelPool[cat]
+	if not bucket then
+		bucket = {}
+		modelPool[cat] = bucket
+	end
+	if #bucket < TrafficConfig.MAX_ACTIVE_VEHICLES then
+		model.Parent = nil
+		table.insert(bucket, model)
+	else
+		model:Destroy()
+	end
 end
 
 local function updateVisual(v: VehicleRecord)
@@ -114,7 +159,7 @@ local function updateVisual(v: VehicleRecord)
 	local pos, yaw = worldOnRoad(cur, nxt, v.progress, lane)
 	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
 	v.model:PivotTo(cf)
-	VehicleVisualKit.layoutAnchored(v.model, cf, v.status == "Waiting" or v.status == "Dwell")
+	VehicleVisualKit.layoutAnchored(v.model, cf, v.status == "Waiting" or v.status == "Dwell", lowDetailVisuals)
 end
 
 local function occupy(key: Types.CellKey, id: string)
@@ -151,10 +196,7 @@ local function destroyVehicle(v: VehicleRecord, failed: boolean)
 		vacate(cur, v.id)
 	end
 	RoadNetworkService.releaseAllForVehicle(v.id)
-	if v.model then
-		v.model:Destroy()
-		v.model = nil
-	end
+	releaseVisual(v)
 	vehicles[v.id] = nil
 	if failed then
 		failedTrips += 1
@@ -236,7 +278,7 @@ function TrafficSimulationService.spawnVehicle(
 		arrived = false,
 		speedMult = 1,
 	}
-	v.model = createVisual(v)
+	v.model = acquireVisual(v)
 	occupy(startKey, id)
 	updateVisual(v)
 	vehicles[id] = v
@@ -364,11 +406,14 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 		v.routeIndex += 1
 		v.progress = 0
 		occupy(nxt, v.id)
-		-- Bus dwell at stops — TransitService sets dwell via callback attribute
-		if v.isBus and v.model and v.model:GetAttribute("DwellNext") == true then
+		-- Bus dwell at stops — TransitService sets dwell via callback flag/attribute
+		if v.isBus and (v.dwellNext or (v.model and v.model:GetAttribute("DwellNext") == true)) then
 			v.dwellRemaining = TrafficConfig.BUS_DWELL_SECONDS
 			v.status = "Dwell"
-			v.model:SetAttribute("DwellNext", false)
+			v.dwellNext = false
+			if v.model then
+				v.model:SetAttribute("DwellNext", false)
+			end
 		end
 	end
 
@@ -562,8 +607,11 @@ end
 
 function TrafficSimulationService.setBusDwellFlag(vehicleId: string)
 	local v = vehicles[vehicleId]
-	if v and v.model then
-		v.model:SetAttribute("DwellNext", true)
+	if v then
+		v.dwellNext = true
+		if v.model then
+			v.model:SetAttribute("DwellNext", true)
+		end
 	end
 end
 
@@ -585,11 +633,11 @@ function TrafficSimulationService.spawnEmergency(
 	v.color = color
 	v.emergencyIncidentId = incidentId
 	v.speedMult = 1.35
-	if v.model and v.model.PrimaryPart then
-		v.model.PrimaryPart.Color = color
-		v.model:SetAttribute("Emergency", true)
-		v.model:SetAttribute("IncidentId", incidentId)
+	if v.model then
+		releaseVisual(v)
 	end
+	v.model = acquireVisual(v, true)
+	updateVisual(v)
 	return id
 end
 
@@ -614,6 +662,28 @@ end
 
 function TrafficSimulationService.setPaused(p: boolean)
 	paused = p
+end
+
+function TrafficSimulationService.setQuality(quality: number)
+	local q = math.clamp(math.floor(quality), 1, 3)
+	lowDetailVisuals = q <= 1
+	visualCap = if q <= 1
+		then VisualConfig.VEHICLE_VISUAL_LOW
+		elseif q >= 3 then VisualConfig.VEHICLE_VISUAL_HIGH
+		else VisualConfig.VEHICLE_VISUAL_MED
+	for _, v in vehicles do
+		if v.model then
+			if activeVisualCount > visualCap and not v.emergencyIncidentId then
+				releaseVisual(v)
+			else
+				VehicleVisualKit.setLowDetail(v.model, lowDetailVisuals)
+			end
+		end
+	end
+end
+
+function TrafficSimulationService.getActiveVisualCount(): number
+	return activeVisualCount
 end
 
 function TrafficSimulationService.init()
@@ -660,6 +730,13 @@ function TrafficSimulationService.shutdown()
 	for id, v in vehicles do
 		destroyVehicle(v, true)
 	end
+	for _, bucket in modelPool do
+		for _, model in bucket do
+			model:Destroy()
+		end
+	end
+	table.clear(modelPool)
+	activeVisualCount = 0
 	table.clear(vehicles)
 	table.clear(cellOccupancy)
 end
