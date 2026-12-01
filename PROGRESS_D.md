@@ -7,9 +7,9 @@
 ## Queue
 
 ### Stage 1: Scope audit of earlier work (read-only)
-- [ ] 1.1 List every file changed since commit `22ff4fc` under save, slot, migration, lease, DataStore, economy, or Remotes code; say what changed and whether it matches an approved decision.
-- [ ] 1.2 Show the full diff of `src/server/init.server.luau`; classify every change (remote/validation change vs read-only passthrough) and flag anything loosening validation.
-- [ ] 1.3 Confirm every earlier "forbidden area" claim by diff, not by report; fix or revert any violation in its own commit.
+- [x] 1.1 List every file changed since commit `22ff4fc` under save, slot, migration, lease, DataStore, economy, or Remotes code; say what changed and whether it matches an approved decision.
+- [x] 1.2 Show the full diff of `src/server/init.server.luau`; classify every change (remote/validation change vs read-only passthrough) and flag anything loosening validation.
+- [x] 1.3 Confirm every earlier "forbidden area" claim by diff, not by report; fix or revert any violation in its own commit.
 
 ### Stage 2: Items Prompt B marked BLOCKED
 - [ ] 2.1 Mobile default quality (was Stage 3.7): new mobile players start on Low/Medium without changing any existing player's saved setting and without a schema bump; prove via Lune tests (existing saves keep stored value, v1–v5 unchanged, saved `2` stays `2`, missing field default documented).
@@ -46,3 +46,17 @@
 ---
 
 ## Observed Results & Step Notes
+
+### Stage 1: Scope Audit (Read-Only, `git diff 22ff4fc..HEAD`)
+- **1.1 Save/Slot/Migration/Lease/DataStore/Economy/Remotes files changed since `22ff4fc`:** **None (0 files)**. `git diff 22ff4fc..HEAD` returned empty for `SaveDataService.luau`, `SaveValidator.luau`, `SaveConfig.luau`, `Remotes.luau`, `EconomyService.luau`, `SlotStorageService.luau`, `LegacyMigrationService.luau`, `SlotStorageCore.luau`, `SlotMigrationCore.luau`, `SlotDeletionCore.luau`, `SlotDataIntegrity.luau`, `LargeBuildingRules.luau`, `InteriorService.luau`, `InteriorRoom.luau`, `InteriorRules.luau`, and `InteriorController.luau`.
+- **1.2 Full `src/server/init.server.luau` diff classification (9 hunks, zero remotes added/changed/removed, zero validation loosened):**
+  1. Imports (`+RunService`, `+Log`, `+ReleaseAnalytics`) — read-only.
+  2. `safeInit` failure catch (`ReleaseAnalytics.recordServerError`) — read-only telemetry passthrough (default OFF).
+  3. Post-`SaveData` init (`ReleaseAnalytics.init()`, `RunService:IsStudio()` `StudioPerfHarness.init`) — gated startup hooks only.
+  4. `bindRF` `pcall` failure (`ReleaseAnalytics.recordServerError`) — read-only telemetry passthrough; validation/return unchanged.
+  5. `PlaceRoad` post-`afterMutate()` (`ReleaseAnalytics.record(player, "FirstRoad", true)`) — read-only telemetry.
+  6. `PlaceZone` post-`afterMutate()` (`ReleaseAnalytics.record(player, "FirstZone", true)`) — read-only telemetry.
+  7. `SetPlayerSettings` post-`SaveDataService.setSettings` (`TrafficSimulationService`/`StreetFurnitureService`/`CitizenPresentationService.setQuality`) — read-only presentation passthrough on already-clamped `normalizedSettings.visualQuality` (`1..3`).
+  8. `SetTutorialProgress` post-`SaveDataService.setTutorialProgress` (`ReleaseAnalytics.record(player, "TutorialComplete", true)`) — read-only telemetry.
+  9. Ready banner prints switched to `Log.debug` — logging only.
+- **1.3 Forbidden area claim verification:** Confirmed by raw `git diff`; `BuildingVisualFactory.luau` touched only single-cell `build()` behind `ENABLE_FACADE_STYLES = false` (`buildOfficeTower` untouched). Zero violations found; no reverts needed.
