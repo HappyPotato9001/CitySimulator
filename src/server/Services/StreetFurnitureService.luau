@@ -7,6 +7,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Log = require(ReplicatedStorage.Shared.Log)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -276,7 +277,7 @@ function StreetFurnitureService.rebuild()
 
 	built = true
 	dirty = false
-	print(string.format("[StreetFurnitureService] Rebuilt lights=%d trees=%d benches=%d", lights, trees, benches))
+	Log.debug(string.format("[StreetFurnitureService] Rebuilt lights=%d trees=%d benches=%d", lights, trees, benches))
 end
 
 function StreetFurnitureService.setQuality(quality: number)
