@@ -21,6 +21,9 @@ local built = false
 local lightParts: { BasePart } = {}
 local dirty = true
 local enabled = true
+local currentQuality = VisualConfig.DEFAULT_QUALITY
+local districtServiceCache: any = nil
+local districtServiceLoaded = false
 
 local function folder(): Folder
 	local city = MapService.getCityFolder()
@@ -41,11 +44,17 @@ local function hash(x: number, z: number, salt: number): number
 end
 
 local function themeAt(x: number, z: number): string
-	local ok, DistrictService = pcall(function()
-		return require(script.Parent.DistrictService)
-	end)
-	if ok and DistrictService and DistrictService.getArchThemeAt then
-		return DistrictService.getArchThemeAt(x, z)
+	if not districtServiceLoaded then
+		districtServiceLoaded = true
+		local ok, svc = pcall(function()
+			return require(script.Parent.DistrictService)
+		end)
+		if ok then
+			districtServiceCache = svc
+		end
+	end
+	if districtServiceCache and districtServiceCache.getArchThemeAt then
+		return districtServiceCache.getArchThemeAt(x, z)
 	end
 	return VisualConfig.DEFAULT_ARCH_THEME
 end
@@ -101,6 +110,7 @@ function StreetFurnitureService.rebuild()
 		return
 	end
 	local RoadService = require(script.Parent.RoadService)
+	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	local TerrainService = require(script.Parent.TerrainService)
 	local f = folder()
 	f:ClearAllChildren()
@@ -108,10 +118,11 @@ function StreetFurnitureService.rebuild()
 
 	local cells = RoadService.getAllRoadCells()
 	local lights, trees, benches = 0, 0, 0
-	local quality = VisualConfig.DEFAULT_QUALITY
-	local maxLights = if quality <= 1 then 50 else VisualConfig.MAX_STREET_LIGHTS
-	local maxTrees = if quality <= 1 then 60 else VisualConfig.MAX_STREET_TREES
-	local maxBenches = if quality <= 1 then 25 else VisualConfig.MAX_BENCHES
+	local quality = currentQuality
+	local maxLights = if quality <= 1 then 40 elseif quality >= 3 then 160 else VisualConfig.MAX_STREET_LIGHTS
+	local maxTrees = if quality <= 1 then 50 elseif quality >= 3 then 240 else VisualConfig.MAX_STREET_TREES
+	local maxBenches = if quality <= 1 then 0 elseif quality >= 3 then 80 else VisualConfig.MAX_BENCHES
+	local stripeStep = if quality <= 1 then 2 else 1
 
 	for _, cell in cells do
 		local x, z = cell.x, cell.z
@@ -176,10 +187,9 @@ function StreetFurnitureService.rebuild()
 		end
 
 		-- Crosswalks at intersections (degree >= 3)
-		local RoadNetworkService = require(script.Parent.RoadNetworkService)
 		local degree = RoadNetworkService.getDegree(GridUtil.cellKey(x, z))
 		if degree >= 3 and def.allowsPedestrians then
-			for i = 0, 3 do
+			for i = 0, 3, stripeStep do
 				local stripe = makePart(
 					f,
 					"XW",
@@ -267,6 +277,18 @@ function StreetFurnitureService.rebuild()
 	built = true
 	dirty = false
 	print(string.format("[StreetFurnitureService] Rebuilt lights=%d trees=%d benches=%d", lights, trees, benches))
+end
+
+function StreetFurnitureService.setQuality(quality: number)
+	local q = math.clamp(math.floor(quality), 1, 3)
+	if q ~= currentQuality then
+		currentQuality = q
+		dirty = true
+	end
+end
+
+function StreetFurnitureService.getQuality(): number
+	return currentQuality
 end
 
 function StreetFurnitureService.setEnabled(value: boolean)
