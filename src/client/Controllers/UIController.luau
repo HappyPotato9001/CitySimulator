@@ -100,7 +100,6 @@ local analyticsPanel: Frame? = nil
 local analyticsChart: Frame? = nil
 local analyticsTitle: TextLabel? = nil
 local analyticsMetric = "population" -- population | happiness | congestion | money
-local lastMoney: number? = nil
 local lastNetWarned = false
 local saveLabel: TextLabel
 local envLabel: TextLabel? = nil
@@ -223,15 +222,6 @@ local function textBox(parent: Instance, name: string, text: string, size: UDim2
 	Theme.applyStroke(box, Theme.Colors.stroke, 1)
 	box.Parent = parent
 	return box
-end
-
-local function flashLabel(lbl: TextLabel, good: boolean)
-	if localSettings.reducedMotion then
-		return
-	end
-	local target = lbl.TextColor3
-	lbl.TextColor3 = if good then Theme.Colors.success else Theme.Colors.danger
-	TweenService:Create(lbl, Theme.getTween("valueFlash"), { TextColor3 = target }):Play()
 end
 
 local function isTyping(): boolean
@@ -514,7 +504,7 @@ local function refreshAnalyticsChart(state: Types.CityStateSnapshot)
 		empty.TextSize = Theme.TextSize.sm
 		empty.TextColor3 = Theme.Colors.textMuted
 		empty.TextWrapped = true
-		empty.Text = "Waiting for at least 2 simulation ticks to draw history charts."
+		empty.Text = "Keep building. Charts appear once your city has enough history."
 		empty.Parent = analyticsChart
 		return
 	end
@@ -971,12 +961,7 @@ end
 
 function UIController.updateEconomy(snapshot: Types.EconomySnapshot)
 	if moneyLabel then
-		local prev = lastMoney
 		moneyLabel.Text = FormatUtil.money(snapshot.money)
-		if prev and snapshot.money ~= prev then
-			flashLabel(moneyLabel, snapshot.money > prev)
-		end
-		lastMoney = snapshot.money
 		moneyLabel.TextColor3 = if snapshot.money < 5000 then Theme.Colors.danger else Theme.Colors.success
 	end
 	if constructionDock then
@@ -991,12 +976,7 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 	lastState = state
 
 	if moneyLabel then
-		local prev = lastMoney
 		moneyLabel.Text = FormatUtil.money(state.money)
-		if prev and state.money ~= prev then
-			flashLabel(moneyLabel, state.money > prev)
-		end
-		lastMoney = state.money
 		moneyLabel.TextColor3 = if state.money < 5000 then Theme.Colors.danger else Theme.Colors.success
 	end
 	if constructionDock then
