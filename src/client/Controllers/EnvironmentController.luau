@@ -137,6 +137,7 @@ local function applyRain(snap: Types.EnvironmentSnapshot)
 			rate *= 1.15
 		end
 		rainEmitter.Rate = rate
+		rainEmitter.Enabled = rate > 0
 	end
 end
 
@@ -144,13 +145,27 @@ local glowDirty = true
 local lastGlowPosition: Vector3? = nil
 local lastGlowNight: boolean? = nil
 local lit: { [BasePart]: { color: Color3, material: Enum.Material, transparency: number } } = {}
+local taggedCache: { [string]: { BasePart } } = {}
+local connections: { RBXScriptConnection } = {}
+
+local function rebuildTagCache(tag: string)
+	local parts: { BasePart } = {}
+	for _, inst in CollectionService:GetTagged(tag) do
+		if inst:IsA("BasePart") then
+			table.insert(parts, inst)
+		end
+	end
+	taggedCache[tag] = parts
+end
 
 local function restoreGlow(part: BasePart)
 	local original = lit[part]
 	if original then
-		part.Color = original.color
-		part.Material = original.material
-		part.Transparency = original.transparency
+		if part.Parent then
+			part.Color = original.color
+			part.Material = original.material
+			part.Transparency = original.transparency
+		end
 		lit[part] = nil
 	end
 end
@@ -161,11 +176,11 @@ local function applyNightGlow(night: boolean)
 		return
 	end
 	local position = camera.CFrame.Position
-	if
-		not glowDirty
-		and night == lastGlowNight
-		and (not night or (lastGlowPosition and (lastGlowPosition - position).Magnitude < 24))
-	then
+	local movedEnough = if lastGlowPosition
+		then (lastGlowPosition.X - position.X) ^ 2 + (lastGlowPosition.Y - position.Y) ^ 2 + (lastGlowPosition.Z - position.Z) ^ 2
+			>= 24 * 24
+		else true
+	if not glowDirty and night == lastGlowNight and (not night or not movedEnough) then
 		return
 	end
 	glowDirty = false
@@ -174,73 +189,108 @@ local function applyNightGlow(night: boolean)
 	local wanted: { [BasePart]: boolean } = {}
 	if night then
 		local radius = ({ 180, 300, 480 })[quality]
+		local radiusSq = radius * radius
 		for _, tag in { "CityStreetLight", "CityNightSign", "CityWindowGlow" } do
 			local left = if tag == "CityWindowGlow" then ({ 0, 200, 400 })[quality] else ({ 40, 80, 160 })[quality]
-			for _, part in CollectionService:GetTagged(tag) do
+			if left <= 0 then
+				continue
+			end
+			local list = taggedCache[tag]
+			if not list then
+				rebuildTagCache(tag)
+				list = taggedCache[tag]
+			end
+			for _, part in list do
 				if left == 0 then
 					break
 				end
-				if part:IsA("BasePart") and (part.Position - position).Magnitude <= radius then
-					left -= 1
-					wanted[part] = true
-					if not lit[part] then
-						lit[part] = { color = part.Color, material = part.Material, transparency = part.Transparency }
-						if tag ~= "CityNightSign" then
-							part.Material = Enum.Material.Neon
-							part.Color = if tag == "CityStreetLight"
-								then VisualConfig.LAMP_GLOW
-								else Color3.fromRGB(255, 230, 160)
+				if part.Parent then
+					local p = part.Position
+					local dx = p.X - position.X
+					local dy = p.Y - position.Y
+					local dz = p.Z - position.Z
+					if dx * dx + dy * dy + dz * dz <= radiusSq then
+						left -= 1
+						wanted[part] = true
+						if not lit[part] then
+							lit[part] =
+								{ color = part.Color, material = part.Material, transparency = part.Transparency }
+							if tag ~= "CityNightSign" then
+								part.Material = Enum.Material.Neon
+								part.Color = if tag == "CityStreetLight"
+									then VisualConfig.LAMP_GLOW
+									else Color3.fromRGB(255, 230, 160)
+							end
+							part.Transparency = if tag == "CityWindowGlow" then 0.25 else 0.05
 						end
-						part.Transparency = if tag == "CityWindowGlow" then 0.25 else 0.05
 					end
 				end
 			end
 		end
 	end
 	for part in lit do
-		if not wanted[part] then
+		if not wanted[part] or not part.Parent then
 			restoreGlow(part)
 		end
 	end
 end
 
 function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
+	for _, conn in connections do
+		conn:Disconnect()
+	end
+	table.clear(connections)
 	remotes = remoteMap
 	ensureAtmosphere()
 	ensureRain()
 	for _, tag in { "CityWindowGlow", "CityStreetLight", "CityNightSign" } do
-		CollectionService:GetInstanceAddedSignal(tag):Connect(function()
-			glowDirty = true
-		end)
-		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(instance)
-			if instance:IsA("BasePart") then
-				restoreGlow(instance)
-			end
-			glowDirty = true
-		end)
+		rebuildTagCache(tag)
+		table.insert(
+			connections,
+			CollectionService:GetInstanceAddedSignal(tag):Connect(function()
+				rebuildTagCache(tag)
+				glowDirty = true
+			end)
+		)
+		table.insert(
+			connections,
+			CollectionService:GetInstanceRemovedSignal(tag):Connect(function(instance)
+				if instance:IsA("BasePart") then
+					restoreGlow(instance)
+				end
+				rebuildTagCache(tag)
+				glowDirty = true
+			end)
+		)
 	end
 	Lighting.GlobalShadows = true
 
 	if remotes.EnvironmentUpdated then
-		remotes.EnvironmentUpdated.OnClientEvent:Connect(function(snap: Types.EnvironmentSnapshot)
-			lastSnap = snap
-			applyLighting(snap)
-			applyRain(snap)
-			applyNightGlow(snap.streetlightsOn)
-		end)
+		table.insert(
+			connections,
+			remotes.EnvironmentUpdated.OnClientEvent:Connect(function(snap: Types.EnvironmentSnapshot)
+				lastSnap = snap
+				applyLighting(snap)
+				applyRain(snap)
+				applyNightGlow(snap.streetlightsOn)
+			end)
+		)
 	end
 
-	RunService.RenderStepped:Connect(function(dt)
-		updateAccum += dt
-		if updateAccum < 0.35 then
-			return
-		end
-		updateAccum = 0
-		if lastSnap then
-			applyRain(lastSnap)
-			applyNightGlow(lastSnap.streetlightsOn)
-		end
-	end)
+	table.insert(
+		connections,
+		RunService.RenderStepped:Connect(function(dt)
+			updateAccum += dt
+			if updateAccum < 0.35 then
+				return
+			end
+			updateAccum = 0
+			if lastSnap then
+				applyRain(lastSnap)
+				applyNightGlow(lastSnap.streetlightsOn)
+			end
+		end)
+	)
 
 	print("[EnvironmentController] Atmosphere + weather ready")
 end
