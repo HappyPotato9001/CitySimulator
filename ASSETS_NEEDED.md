@@ -17,3 +17,7 @@ Use original or licensed names, logos, art, audio, and models. Do not add third-
 ## First-city feedback audio
 
 Choose original or properly licensed short clips for interface click, placement, bulldoze, milestone, and alert. The slots in `FeedbackSounds.luau` are empty. Check relative gain and mobile playback before adding any IDs.
+
+## Asset handoff
+
+The original listing icon and cover are in release/. Capture gameplay screenshots from the approved private build and keep a record of authorship or license for each uploaded icon, thumbnail and audio clip. Empty sound slots remain silent. Category icons currently use Frames or glyphs.
