@@ -376,10 +376,20 @@ local function captureBlob(): Types.SaveBlobV1
 				busRoute = routeC,
 			},
 		},
-		economy = {
-			money = EconomyService.getMoney(),
-			taxRates = EconomyService.getTaxRates(),
-		},
+		economy = (function()
+			local economy: any = {
+				money = EconomyService.getMoney(),
+				taxRates = EconomyService.getTaxRates(),
+			}
+			-- Additive optional fields: written only once a bond was ever taken,
+			-- so ordinary save blobs stay byte-identical.
+			local bond = EconomyService.getBondState()
+			if bond.taken > 0 or bond.remaining > 0 then
+				economy.bondRemaining = bond.remaining
+				economy.bondsTaken = bond.taken
+			end
+			return economy
+		end)(),
 		progression = {
 			unlockedMilestones = table.clone(unlockedMilestones),
 			tutorialStep = tutorialStep,
@@ -482,6 +492,7 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	end
 
 	EconomyService.setMoney(blob.economy.money, "restore")
+	EconomyService.setBondState(blob.economy.bondRemaining, blob.economy.bondsTaken)
 	EconomyService.setTaxRates(
 		blob.economy.taxRates.residential,
 		blob.economy.taxRates.commercial,

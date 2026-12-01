@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local EmergencyBondRules = require(ReplicatedStorage.Shared.EmergencyBondRules)
 local Log = require(ReplicatedStorage.Shared.Log)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -18,6 +19,7 @@ local jobs: number = 0
 local remotes: any = nil
 local ownerPlayer: Player? = nil
 local initialized = false
+local bond: EmergencyBondRules.BondState = EmergencyBondRules.normalize(0, 0)
 
 local taxRates: Types.TaxRates = {
 	residential = Config.DEFAULT_TAX_RESIDENTIAL,
@@ -272,6 +274,35 @@ function EconomyService.canAfford(amount: number): boolean
 	return money >= sanitizeMoney(amount)
 end
 
+--- Restore path (save load / new city). Values are sanitized here.
+function EconomyService.setBondState(remaining: any, taken: any)
+	bond = EmergencyBondRules.normalize(remaining, taken)
+end
+
+function EconomyService.getBondState(): EmergencyBondRules.BondState
+	return { remaining = bond.remaining, taken = bond.taken }
+end
+
+--- Server-only. Caller must already have checked ownership and world readiness.
+function EconomyService.issueEmergencyBond(): (boolean, string)
+	local ok, message = EmergencyBondRules.canIssue(bond, money, lastBudget.totalIncome)
+	if not ok then
+		return false, message
+	end
+	bond = EmergencyBondRules.issue(bond)
+	money = sanitizeMoney(money + EmergencyBondRules.PRINCIPAL)
+	lastBudget.bondRemaining = bond.remaining
+	Log.debug(string.format("[EconomyService] Emergency bond issued. Balance: $%d, owed $%d", money, bond.remaining))
+	broadcastEconomy()
+	return true,
+		string.format(
+			"Emergency bond: +$%d. $%d will be repaid from %d%% of tax income.",
+			EmergencyBondRules.PRINCIPAL,
+			bond.remaining,
+			math.floor(EmergencyBondRules.REPAY_SHARE * 100)
+		)
+end
+
 function EconomyService.applySimulationTick(
 	agg: Types.CityAggregates,
 	roadCount: number,
@@ -378,6 +409,11 @@ function EconomyService.applySimulationTick(
 	local net = income - expenses
 
 	money = sanitizeMoney(money + net)
+	local bondPayment = EmergencyBondRules.repayment(bond.remaining, income, money)
+	if bondPayment > 0 then
+		money = sanitizeMoney(money - bondPayment)
+		bond = { remaining = bond.remaining - bondPayment, taken = bond.taken }
+	end
 	local perMinute = net * (60 / math.max(Config.SIM_TICK_INTERVAL, 0.001))
 
 	-- Indicators (smoothed)
@@ -437,6 +473,8 @@ function EconomyService.applySimulationTick(
 		netIncome = math.floor(net * 100) / 100,
 		netPerMinute = math.floor(perMinute * 100) / 100,
 		tickIntervalSeconds = Config.SIM_TICK_INTERVAL,
+		bondRepayment = bondPayment,
+		bondRemaining = bond.remaining,
 	}
 
 	Log.debug(

@@ -6,7 +6,16 @@ local serde = require("@lune/serde")
 
 local shared = {}
 for _, name in
-	{ "Types", "Config", "SaveConfig", "ReleaseConfig", "UtilityConfig", "LargeBuildingRules", "SaveValidator" }
+	{
+		"Types",
+		"Config",
+		"SaveConfig",
+		"ReleaseConfig",
+		"UtilityConfig",
+		"LargeBuildingRules",
+		"EmergencyBondRules",
+		"SaveValidator",
+	}
 do
 	local source = fs.readFile("src/shared/" .. name .. ".luau")
 	shared[name] = luau.load(source, {
@@ -195,6 +204,38 @@ do
 	check(
 		"legacy v3 save missing visualQuality stays nil (runtime defaults to 2)",
 		outMissing ~= nil and outMissing.schemaVersion == 4 and outMissing.progression.settings.visualQuality == nil
+	)
+end
+
+do -- Emergency bond fields: additive, optional, no schema bump
+	local plain = validator.validate(validator.createEmpty(42, "No Bond"), 42)
+	check(
+		"save without bond keeps fields absent and stays v4",
+		plain ~= nil
+			and plain.schemaVersion == 4
+			and plain.economy.bondRemaining == nil
+			and plain.economy.bondsTaken == nil
+	)
+
+	local withBond = validator.createEmpty(42, "Bond")
+	withBond.economy.bondRemaining = 4200
+	withBond.economy.bondsTaken = 1
+	local outBond = validator.validate(withBond, 42)
+	check(
+		"bond fields round-trip and stay v4",
+		outBond ~= nil
+			and outBond.schemaVersion == 4
+			and outBond.economy.bondRemaining == 4200
+			and outBond.economy.bondsTaken == 1
+	)
+
+	local badBond = validator.createEmpty(42, "Bad Bond")
+	badBond.economy.bondRemaining = -50
+	badBond.economy.bondsTaken = "x"
+	local outBad = validator.validate(badBond, 42)
+	check(
+		"invalid bond fields are clamped, not rejected",
+		outBad ~= nil and outBad.economy.bondRemaining == 0 and outBad.economy.bondsTaken == 0
 	)
 end
 

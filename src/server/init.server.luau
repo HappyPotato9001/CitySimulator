@@ -807,6 +807,19 @@ bindRF(remotes.SetTaxRates, "SetTaxRates", function(player, r, c, i)
 	return { ok = false, message = msg or "Could not set taxes" }
 end)
 
+-- Emergency bond: owner-only (default-deny for guests in bindRF), blocked before
+-- world ready, no client arguments. All eligibility is computed on the server.
+bindRF(remotes.TakeEmergencyBond, "TakeEmergencyBond", function(player)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can take a bond" }
+	end
+	local ok, msg = EconomyService.issueEmergencyBond()
+	if ok then
+		afterMutate()
+	end
+	return { ok = ok, message = msg, money = EconomyService.getMoney() }
+end)
+
 bindRF(remotes.QuerySelection, "QuerySelection", function(_player, x, z)
 	if typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { kind = "empty", x = 0, z = 0, message = "Invalid selection" }

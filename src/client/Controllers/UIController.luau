@@ -650,7 +650,7 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 			ZoneCommercial = { "Add shop lots near homes and roads.", "Select shops" },
 			ZoneIndustrial = { "Paint job lots beside a road.", "Select industry" },
 			Bulldozer = {
-				"Undo a recent build from the City menu, or demolish an unused road for a partial refund.",
+				"Undo a recent build, demolish an unused road for a partial refund, or take a one-time Emergency bond in Budget.",
 				"Select demolish",
 			},
 			SmallPowerPlant = {
@@ -806,6 +806,13 @@ local function refreshBudgetText(state: Types.CityStateSnapshot)
 		string.format("PROJECTED  Net/min @1x: %s", FormatUtil.signedMoney(b.netPerMinute)),
 		string.format("Treasury: %s", FormatUtil.money(state.money)),
 	}, "\n")
+	if (b.bondRemaining or 0) > 0 then
+		budgetBody.Text ..= string.format(
+			"\nBond owed: %s (paid %s last tick)",
+			FormatUtil.money(b.bondRemaining or 0),
+			FormatUtil.money(b.bondRepayment or 0)
+		)
+	end
 	taxResBox.Text = tostring(state.taxRates.residential)
 	taxComBox.Text = tostring(state.taxRates.commercial)
 	taxIndBox.Text = tostring(state.taxRates.industrial)
@@ -2866,6 +2873,24 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	budgetBody.TextSize = Theme.TextSize.sm
 	local closeB = button(budgetPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
 	closeB.Position = UDim2.new(1, -72, 1, -46)
+	-- Emergency bond: the server decides eligibility and explains any refusal.
+	local bondB = button(budgetPanel, "EmergencyBond", "Emergency bond", UDim2.fromOffset(150, Theme.Target.minTouch))
+	bondB.Position = UDim2.new(0, 0, 1, -46)
+	bondB.TextSize = Theme.TextSize.xs
+	bondB.MouseButton1Click:Connect(function()
+		task.spawn(function()
+			local ok, result = pcall(function()
+				return remotes.TakeEmergencyBond:InvokeServer()
+			end)
+			if ok and result and result.ok then
+				Notify.push(result.message or "Emergency bond approved", "success")
+				Feedback.success()
+			else
+				Notify.push((result and result.message) or "Could not take an emergency bond.", "error")
+				Feedback.fail()
+			end
+		end)
+	end)
 	closeB.MouseButton1Click:Connect(function()
 		budgetOpen = false
 		budgetPanel.Visible = false

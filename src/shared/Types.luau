@@ -300,6 +300,8 @@ export type BudgetBreakdown = {
 	netIncome: number,
 	netPerMinute: number,
 	tickIntervalSeconds: number,
+	bondRepayment: number?, -- emergency bond paid this tick
+	bondRemaining: number?, -- emergency bond still owed
 }
 
 export type ResourceStockInfo = {
@@ -734,6 +736,8 @@ export type SaveBlobV1 = {
 	economy: {
 		money: number,
 		taxRates: TaxRates,
+		bondRemaining: number?, -- additive optional; missing = no bond
+		bondsTaken: number?, -- additive optional; missing = 0
 	},
 	progression: {
 		unlockedMilestones: { string },

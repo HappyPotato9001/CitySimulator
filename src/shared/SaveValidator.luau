@@ -4,6 +4,7 @@
 ]]
 
 local Config = require(script.Parent.Config)
+local EmergencyBondRules = require(script.Parent.EmergencyBondRules)
 local SaveConfig = require(script.Parent.SaveConfig)
 local ReleaseConfig = require(script.Parent.ReleaseConfig)
 local UtilityConfig = require(script.Parent.UtilityConfig)
@@ -317,6 +318,13 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 			Config.TAX_RATE_MAX,
 			Config.DEFAULT_TAX_INDUSTRIAL
 		)
+	end
+	-- Emergency bond fields are additive and optional (no schema bump).
+	-- Keep them absent unless a bond was ever taken so ordinary blobs are unchanged.
+	if blob.economy.bondRemaining ~= nil or blob.economy.bondsTaken ~= nil then
+		local bond = EmergencyBondRules.normalize(blob.economy.bondRemaining, blob.economy.bondsTaken)
+		blob.economy.bondRemaining = bond.remaining
+		blob.economy.bondsTaken = bond.taken
 	end
 
 	if typeof(blob.progression) ~= "table" then
