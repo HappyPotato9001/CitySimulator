@@ -3,9 +3,9 @@
 Complete static audit of every `RemoteFunction` (58) and `RemoteEvent` (11) defined in `src/shared/Remotes.luau` and bound in `src/server/init.server.luau`. Runtime Studio multiplayer & fuzz testing remains **Not run** (`TEST_PLAN.md` `REM-1`).
 
 ## Global Guards Applied Before Every Inbound Handler
-- **Rate limit (`rateOk`)**: Global per-player token bucket + per-remote token bucket (`AircraftInput`: burst 24 / refill 20/s; `EnterInterior`/`ExitInterior`: burst 3 / refill 2/s via `InteriorRules.consume`, separate buckets; all others: default `REMOTE_BUCKET_CAPACITY` / `REMOTE_BUCKET_REFILL_PER_SECOND`). Cleared on `PlayerRemoving`.
+- **Rate limit (`rateOk`)**: Global per-player token bucket (`30` burst / `15/s` refill) + per-remote token bucket (`AircraftInput`: burst `24` / refill `20/s`; `RequestManualSave`: burst `1` / refill `0.1/s` = 10s cooldown; `EnterInterior`/`ExitInterior`: burst `3` / refill `2/s` via `InteriorRules.consume`, separate buckets; all others: burst `5` / refill `3/s`). Cleared on `PlayerRemoving`.
 - **Recursive payload gate (`safeRemoteArgs`)**: Rejects `NaN`, `±inf`, numbers `|v| > 1e9`, strings `> 256` bytes, table keys `> 128` bytes or non-string/number, table depth `> 8`, table size `> 4096`, total argument tree nodes `> 10000`, and unsupported userdata/functions/threads.
-- **Session & permission gate (`bindRF`)**: Blocks non-`READ_ONLY_AFTER_HOST_LEAVE` remotes when host left (`sessionEnded`); enforces owner-only by default unless explicitly listed in `SLOT_MENU_ACTIONS`, `GUEST_READ_ONLY`, `GUEST_PLAYER_ACTIONS`, or `GUEST_BUILD_ACTIONS` (when `guestBuildAllowed == true`); fails closed if `SaveDataService` is unavailable.
+- **Session, readiness & permission gate (`bindRF`)**: Blocks non-`READ_ONLY_AFTER_HOST_LEAVE` remotes when host left (`sessionEnded`); enforces owner-only by default unless explicitly listed in `SLOT_MENU_ACTIONS`, `GUEST_READ_ONLY`, `GUEST_PLAYER_ACTIONS`, or `GUEST_BUILD_ACTIONS` (when `guestBuildAllowed == true`); fails closed if `SaveDataService` is unavailable; centrally enforces `worldGate()` (`SimulationService.isWorldReady()`) on every remote outside `PRE_READY_ALLOWED` (slot menu, read-only queries, `ExitVehicle`, `ExitInterior`, `SetGameplayMode`).
 
 ## Complete Audit Table — Inbound RemoteFunctions (58)
 
@@ -30,7 +30,7 @@ Complete static audit of every `RemoteFunction` (58) and `RemoteEvent` (11) defi
 | 17 | `RequestSlotIndex` | `safeRemoteArgs`; no payload args; server binds to `player.UserId` | Slot menu (`SLOT_MENU_ACTIONS`) | Global + per-remote |
 | 18 | `SelectCitySlot` | `safeRemoteArgs`; `slot: int 1..3`, `action: "Load"|"New"`; lease + index + `copying`/`conflict` fail-closed (`SaveDataService`) | Lobby host only (`SLOT_MENU_ACTIONS`) | Global + per-remote |
 | 19 | `DeleteCitySlot` | `safeRemoteArgs`; `slot: int 1..3`, `typedName: string <= 80`, `TextService` filtered match vs slot name, lease + verified backup + conditional `UpdateAsync` tombstone (`SaveDataService`) | Lobby host only (`SLOT_MENU_ACTIONS`) | Global + per-remote |
-| 20 | `RequestManualSave` | `safeRemoteArgs`; no payload args; requires `loadSucceeded` & active lease | Owner only | Global + per-remote |
+| 20 | `RequestManualSave` | `safeRemoteArgs`; no payload args; requires `loadSucceeded`, `worldGate` & active lease | Owner only + `worldGate` | Global + 1 burst / 0.1/s (10s cooldown) |
 | 21 | `SetPlayerSettings` | `safeRemoteArgs`; `settings: table`; explicit per-key type check & numeric clamps (`cameraSpeed 0.5..2`, `maxVehicleVisuals 10..200`, `tutorialStep`, `visualQuality 1..3`) | Owner only | Global + per-remote |
 | 22 | `SetGuestBuildPermission` | `safeRemoteArgs`; `allowed: boolean` | Owner only | Global + per-remote |
 | 23 | `SetTutorialProgress` | `safeRemoteArgs`; `step: int 0..#TUTORIAL_STEPS`, `complete/skipped: boolean`, world-state verification via `FirstCityRules` | Owner only | Global + per-remote |
@@ -74,7 +74,7 @@ Complete static audit of every `RemoteFunction` (58) and `RemoteEvent` (11) defi
 
 | # | Remote | Direction | Validation | Permission | Rate Limit |
 |---|---|---|---|---|---|
-| 1 | `SetSimSpeed` | Client → Server | `safeRemoteArgs`, finite `number` clamped `0..3` | Owner only | Global + per-remote |
+| 1 | `SetSimSpeed` | Client → Server | `safeRemoteArgs`, finite `number` clamped `0..3`; blocked when `isSessionEnded()` or `not isWorldReady()` | Owner only + `worldReady` | Global + per-remote |
 | 2 | `AircraftInput` | Client → Server | `safeRemoteArgs`, 5 finite numbers clamped `-1..1`; ignored unless seated in aircraft; blocked if `sessionEnded` | Occupied pilot only | Global + 24 burst / 20/s |
 | 3 | `SetTool` | Client → Server | `safeRemoteArgs`, `string <= 32` bytes; no server mutation | Client state no-op | Global + per-remote |
 | 4 | `SetUtilityOverlay` | Client → Server | `safeRemoteArgs`, `string <= 32` bytes; no server mutation | Client state no-op | Global + per-remote |
@@ -88,7 +88,7 @@ Complete static audit of every `RemoteFunction` (58) and `RemoteEvent` (11) defi
 
 ## Server Authority & Hard Caps Confirmed
 - **Single source of truth**: No remote allows a client to pass money, prices, population, or save blobs. All costs, refunds, taxes, population, and jobs are computed server-side (`EconomyService`, `BuildingService`, `SaveDataService`).
-- **Parts & static visuals**: `LargeBuildingRules.EXTERIOR_PART_BUDGET = 24` (asserted per tower; actual 23 Parts); bounded procedural interiors (`InteriorRoom.luau`) with hard server caps of 3 active rooms / 8 occupants (Low tier: 1 room / 4 occupants); street furniture capped at `MAX_STREET_LIGHTS = 120` (Low 50), `MAX_STREET_TREES = 180` (Low 60), `MAX_BENCHES = 60` (Low 25); landscaping capped at `MAX_TREES = 2500`.
-- **Vehicles**: Traffic capped at `TrafficConfig.MAX_ACTIVE_VEHICLES = 80`, `MAX_BUSES_PER_ROUTE = 4`, `MAX_BUS_ROUTES = 50`; playable vehicles capped at `MAX_CARS_PER_CITY = 6`, `MAX_PERSONAL_CARS = 2` per player.
+- **Parts & static visuals**: `LargeBuildingRules.EXTERIOR_PART_BUDGET = 24` (asserted per tower; actual 23 Parts); `FacadeStyle.BUDGETS` single-cell LOD budgets (`12..34` Low / `18..118` Med–High when `ENABLE_FACADE_STYLES = true`); bounded procedural interiors (`InteriorRoom.luau`) with hard server caps of 3 active rooms / 8 occupants (Low tier: 1 room / 4 occupants); street furniture capped per quality tier (`40/50/0` Low, `120/180/60` Med, `160/240/80` High lights/trees/benches); landscaping capped at `MAX_TREES = 2500`.
+- **Vehicles**: Traffic simulation capped at `TrafficConfig.MAX_ACTIVE_VEHICLES = 80`, pooled visuals capped per tier (`VEHICLE_VISUAL_LOW = 30`, `MED = 60`, `HIGH = 80`), `MAX_BUSES_PER_ROUTE = 4`, `MAX_BUS_ROUTES = 50`; playable vehicles capped at `MAX_CARS_PER_CITY = 6`, `MAX_PERSONAL_CARS = 2` per player.
 - **Pedestrians**: `CitizenPresentationService` capped by quality tier (`PED_MAX_LOW = 15`, `PED_MAX_MED = 40`, `PED_MAX_HIGH = 55`).
 - **Mega-projects**: `MegaProjectService` enforces `MAX_ACTIVE = 12` concurrent active AND `total <= 24` total (matching `SaveValidator` save cap).
