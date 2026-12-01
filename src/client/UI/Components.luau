@@ -332,12 +332,11 @@ end
 
 function Components.setSelected(btn: GuiObject, selected: boolean)
 	btn:SetAttribute("Selected", selected)
-	if btn:IsA("GuiButton") or btn:IsA("Frame") then
+	if btn:IsA("GuiButton") then
+		applyButtonState(btn)
+	elseif btn:IsA("Frame") then
 		local target = if selected then Theme.Colors.bgActive else Theme.Colors.bgAlt
 		TweenService:Create(btn, Theme.getTween("fast"), { BackgroundColor3 = target }):Play()
-		if btn:IsA("GuiButton") then
-			applyButtonState(btn)
-		end
 	end
 end
 
