@@ -12,14 +12,14 @@
 - [x] 0.4 Create working branch `safety/slots-migration-tooling` from committed slot work (`0356a9f`, never from a stash or review branch) and confirm base in two lines.
 
 ### Stage 1: Tooling (install approved for exactly the four tools)
-- [ ] 1.1 Confirm `gh --version` and login (else hard stop).
-- [ ] 1.2 Verify SHA-256 against `TOOLING_LOOKUP.md` and `tar -tf` listing for all 4 archives (StyLua 2.6.0, Selene 0.32.0, Luau 0.748, Lune 0.11.1) extracted to repo-local `.tools/` (no PATH/registry changes).
-- [ ] 1.3 Confirm `.tools/` in `.gitignore` (not lock file) and commit `.tools/tools.lock.md` and `scripts/install-tools.ps1` if updated.
-- [ ] 1.4 Verify/fetch Selene Roblox API dump once from approved URL (`https://raw.githubusercontent.com/CloneTrooper1019/Roblox-Client-Tracker/roblox/API-Dump.json`), record URL/time/size/SHA-256 in `.tools/tools.lock.md`, generate standard library with Selene's own generator, commit generated library and `selene.toml`, keep raw dump out of git.
-- [ ] 1.5 Run `stylua --check` and make a formatting-only commit if needed.
-- [ ] 1.6 Run `selene src`; fix real errors, justify suppressions inline.
-- [ ] 1.7 Run `luau-analyze` on `src/shared`, `src/server`, `src/client`.
-- [ ] 1.8 Run Lune on pure-logic tests; isolate/mark Roblox-API tests Studio-only; report bugs separately from style fixes.
+- [x] 1.1 Confirm `gh --version` and login (else hard stop).
+- [x] 1.2 Verify SHA-256 against `TOOLING_LOOKUP.md` and `tar -tf` listing for all 4 archives (StyLua 2.6.0, Selene 0.32.0, Luau 0.748, Lune 0.11.1) extracted to repo-local `.tools/` (no PATH/registry changes).
+- [x] 1.3 Confirm `.tools/` in `.gitignore` (not lock file) and commit `.tools/tools.lock.md` and `scripts/install-tools.ps1` if updated.
+- [x] 1.4 Verify/fetch Selene Roblox API dump once from approved URL (`https://raw.githubusercontent.com/CloneTrooper1019/Roblox-Client-Tracker/roblox/API-Dump.json`), record URL/time/size/SHA-256 in `.tools/tools.lock.md`, generate standard library with Selene's own generator, commit generated library and `selene.toml`, keep raw dump out of git.
+- [x] 1.5 Run `stylua --check` and make a formatting-only commit if needed.
+- [x] 1.6 Run `selene src`; fix real errors, justify suppressions inline.
+- [x] 1.7 Run `luau-analyze` on `src/shared`, `src/server`, `src/client`.
+- [x] 1.8 Run Lune on pure-logic tests; isolate/mark Roblox-API tests Studio-only; report bugs separately from style fixes.
 
 ### Stage 2: Land slots and migration
 - [ ] 2.1 Audit & harden slot delete (verified backup with <=50-char unique key per attempt, pure non-yielding conditional `UpdateAsync` tombstone, retry once on change, lease holder only, fresh reads `UseCache = false`, resumable & idempotent repeat, no purge, conditional restore only into matching tombstone, deleting slot 1 never re-triggers migration; fix blocker bugs in `SaveDataService.luau` occupied-slot `Load` and `New` over tombstone).
@@ -153,3 +153,65 @@
 #### 0.3 & 0.4 Branch confirmation
 - Unreviewed working-tree edits were parked cleanly on `parked/codex-uncommitted-wip` at commit `8863a60` (17 files), and `stash@{0}` remains unapplied.
 - Working branch `safety/slots-migration-tooling` was created directly from committed commit `0356a9f` (`codex/release-candidate-pilot`), which descends linearly from `39b2193`, `64cc764`, and `cabe82e` (not from a stash or review branch).
+
+### Stage 1: Tooling
+
+#### 1.1 `gh` verification
+```text
+gh version 2.103.3 (2026-10-26)
+github.com
+  Logged in to github.com account HappyPotato9001 (keyring)
+  Token scopes: 'gist', 'read:org', 'repo'
+```
+
+#### 1.2 Archive SHA-256 & `tar -tf` verification
+All 4 archives in `tools/downloads/` match `TOOLING_LOOKUP.md` and `.tools/tools.lock.md`, and contain only expected binaries extracted into repo-local `.tools/` (no PATH or registry changes):
+```text
+ARCHIVE: tools\downloads\stylua-windows-x86_64.zip | SHA256: fd13b4014e3b779c244bbc03f2c282e357f15bc526de6a6fa5ecbc447538313c
+  tar -tf: stylua.exe
+ARCHIVE: tools\downloads\selene-0.32.0-windows.zip | SHA256: c8b693de81d0ddc11490d8e1170dd98d775c2b21431144bd8286f738ef416109
+  tar -tf: selene.exe
+ARCHIVE: tools\downloads\luau-windows.zip | SHA256: 072b06454fb0fa5c355a6aaae361a01c4d35d120a37d0fe4fd1a880a9ffebeab
+  tar -tf: luau-analyze.exe, luau-ast.exe, luau-compile.exe, luau.exe
+ARCHIVE: tools\downloads\lune-0.11.1-windows-x86_64.zip | SHA256: 83f1dc29d9e35c494907521f2ca6561f6c204fdf6f1b06525d2e9fdd1e6b4301
+  tar -tf: lune.exe
+```
+
+#### 1.3 `.gitignore`, `.tools/tools.lock.md`, `scripts/install-tools.ps1`
+- `.gitignore` already ignores `/.tools/*` while tracking `!/.tools/tools.lock.md`, and ignores `/tools/bin/` and `/tools/downloads/`.
+- `scripts/install-tools.ps1` and `.tools/tools.lock.md` were already committed in `cabe82e`; `.tools/tools.lock.md` updated in `4bdee1c`.
+
+#### 1.4 Selene Roblox standard library (commit `4bdee1c`)
+- Approved API dump already locally cached at `.tools/API-Dump.json` (gitignored): URL `https://raw.githubusercontent.com/CloneTrooper1019/Roblox-Client-Tracker/roblox/API-Dump.json`, fetched `2026-12-01T01:51:42Z`, size `7,856,294` bytes, SHA-256 `87d2254558b271f700130cceaf05d77486a7821c6b1c5504997eaa0253bbb50d`.
+- Generated library `roblox.yml` (`787,639` bytes, SHA-256 `a987468ac79f662f283d8d4cefd0070378f105154ed6fa305bbfbb411c55d248`, generated by `selene 0.32.0` `generate-roblox-std`) committed in `4bdee1c` alongside existing `selene.toml` (`std = "roblox"`).
+- Offline verification with isolated empty `LOCALAPPDATA`: `AppData tmp files created: 0`, proving repo-local `roblox.yml` resolves with zero network calls. `git ls-files` confirms `.tools/API-Dump.json` is NOT tracked.
+
+#### 1.5 StyLua check & line-ending commit (`f98185d`)
+- Initial `stylua --check src tests` flagged 14 files exclusively due to Windows `core.autocrlf=true` writing CRLF vs `stylua.toml` `line_endings = "Unix"` (0 content diffs).
+- Committed `.gitattributes` (`*.luau text eol=lf`) in `f98185d`; verified `stylua --check src tests` exits `0`.
+
+#### 1.6 Selene (`selene src`)
+```text
+Results:
+0 errors
+134 warnings
+0 parse errors
+```
+- Breakdown of warnings (all style/lint, 0 real bugs after inspecting `empty_if` and `shadowing` sites): `69 roblox_manual_fromscale_or_fromoffset`, `45 unused_variable`, `10 shadowing`, `4 deprecated (Enum.KeyCode.Unknown)`, `4 empty_if` (intentional comment-only guards), `2 manual_table_clone`.
+
+#### 1.7 `luau-analyze` (fix commit `ba27d35`)
+- **Bug found & fixed**: `src/shared/FacadeStyle.luau` line 4 (`zoneOffset` frozen table lacked `{ [string]: number }` indexer annotation). Fixed in `ba27d35`.
+- Pure non-Roblox shared modules (`SlotStorageCore`, `SlotMigrationCore`, `SlotDeletionCore`, `SlotDataIntegrity`, `LargeBuildingRules`, `InteriorRules`, `FirstCityRules`, `FacadeStyle`): `luau-analyze` exits `0` (PASS).
+- Full directory scans (`src/shared`: 485 error lines / 479 unknown Roblox globals & instance requires; `src/server`: 2476 error lines / 2234 unknown Roblox globals & requires; `src/client`: 1850 error lines / 1678 unknown Roblox globals & requires) exit `1` due to standalone CLI lacking Roblox API definitions and Rojo sourcemap — inconclusive rather than Studio type pass.
+
+#### 1.8 Lune pure-logic tests & Rojo build
+- `rojo build default.project.json -o CitySimulator.rbxlx`: `Built project to CitySimulator.rbxlx` (exit `0`).
+- Pure-logic Lune test suites (7/7 PASS, 187 checks):
+  - `FacadeStyle.test.luau`: `90 fixed facade mappings passed` (exit 0)
+  - `FirstCityRules.test.luau`: `4/4 PASS` (exit 0)
+  - `InteriorRules.test.luau`: `22 interior checks passed` (exit 0)
+  - `LargeBuildingRules.test.luau`: `9 large-building rule checks passed` (exit 0)
+  - `SlotDeletionCore.test.luau`: `10 pure deletion checks passed` (exit 0)
+  - `SlotMigrationCore.test.luau`: `25 pure migration checks passed` (exit 0)
+  - `SlotStorageCore.test.luau`: `27 pure slot checks passed` (exit 0)
+- Studio-only Roblox-API test suites isolated as `"Not run"`: `tests/StudioFacadeHarness.server.luau`, `tests/StudioSaveSizeHarness.server.luau`, `tests/StudioSelfTests.server.luau`.
