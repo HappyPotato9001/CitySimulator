@@ -136,17 +136,23 @@ function CameraController.init()
 		end
 	end)
 
+	local pinchStartDistance: number? = nil
 	UserInputService.TouchPinch:Connect(function(_positions, scale, _velocity, state, processed)
-		if processed or isTyping() or Keybinds.isCapturing() then
+		if not enabled or processed or isTyping() or Keybinds.isCapturing() then
+			pinchStartDistance = nil
 			return
 		end
-		if state == Enum.UserInputState.Change then
+		if state == Enum.UserInputState.Begin then
+			pinchStartDistance = targetDistance
+		elseif state == Enum.UserInputState.Change and pinchStartDistance then
 			userInteracted = true
 			targetDistance = math.clamp(
-				targetDistance / math.max(scale, 0.01),
+				pinchStartDistance / math.max(scale, 0.01),
 				Config.CAMERA_MIN_DISTANCE,
 				Config.CAMERA_MAX_DISTANCE
 			)
+		else
+			pinchStartDistance = nil
 		end
 	end)
 
@@ -162,7 +168,7 @@ function CameraController.init()
 			or not touchPanEnabled
 			or processed
 			or isTyping()
-			or #positions ~= 1
+			or (#positions ~= 1 and #positions ~= 2)
 			or state ~= Enum.UserInputState.Change
 		then
 			return
