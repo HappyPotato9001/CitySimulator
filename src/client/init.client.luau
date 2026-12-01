@@ -16,6 +16,15 @@ local function showStartupError(message: string)
 	if not playerGui or playerGui:FindFirstChild("CityStartupError") then
 		return
 	end
+	local themeOk, Theme = pcall(function()
+		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+		local themeMod = if sharedFolder then sharedFolder:FindFirstChild("Theme") else nil
+		return if themeMod then require(themeMod) else nil
+	end)
+	local colors = if themeOk and Theme then Theme.Colors else nil
+	local fonts = if themeOk and Theme then Theme.Font else nil
+	local sizes = if themeOk and Theme then Theme.TextSize else nil
+
 	local errorGui = Instance.new("ScreenGui")
 	errorGui.Name = "CityStartupError"
 	errorGui.ResetOnSpawn = false
@@ -24,7 +33,7 @@ local function showStartupError(message: string)
 
 	local backdrop = Instance.new("Frame")
 	backdrop.Size = UDim2.fromScale(1, 1)
-	backdrop.BackgroundColor3 = Color3.fromRGB(20, 45, 52)
+	backdrop.BackgroundColor3 = if colors then colors.bg else Color3.fromRGB(16, 18, 22)
 	backdrop.BorderSizePixel = 0
 	backdrop.Active = true
 	backdrop.Parent = errorGui
@@ -35,11 +44,11 @@ local function showStartupError(message: string)
 	title.Size = UDim2.new(0.9, 0, 0, 38)
 	title.BackgroundTransparency = 1
 	title.Text = "Could not open City Foundry"
-	title.TextColor3 = Color3.fromRGB(248, 236, 215)
-	title.Font = Enum.Font.GothamBold
+	title.TextColor3 = if colors then colors.textPrimary else Color3.fromRGB(236, 240, 246)
+	title.Font = if fonts then fonts.bold else Enum.Font.GothamBold
 	title.TextScaled = true
 	local textSize = Instance.new("UITextSizeConstraint")
-	textSize.MaxTextSize = 28
+	textSize.MaxTextSize = if sizes then sizes.title else 28
 	textSize.Parent = title
 	title.Parent = backdrop
 
@@ -50,9 +59,9 @@ local function showStartupError(message: string)
 	details.BackgroundTransparency = 1
 	details.Text = message .. " Leave and rejoin to try again."
 	details.TextWrapped = true
-	details.TextColor3 = Color3.fromRGB(184, 207, 202)
-	details.Font = Enum.Font.Gotham
-	details.TextSize = 16
+	details.TextColor3 = if colors then colors.textSecondary else Color3.fromRGB(152, 162, 176)
+	details.Font = if fonts then fonts.regular else Enum.Font.Gotham
+	details.TextSize = if sizes then sizes.md else 16
 	details.Parent = backdrop
 	errorGui.Parent = playerGui
 end
