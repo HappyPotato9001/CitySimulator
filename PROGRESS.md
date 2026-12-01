@@ -51,14 +51,14 @@
 - [x] 4.10 Add/expand tests, update `TEST_PLAN.md` (all `"Not run"`), and write full trap-check list.
 
 ### Stage 5: Remote, DataStore, and save-size review
-- [ ] 5.1 Build complete Remote Audit Table for EVERY RemoteEvent/RemoteFunction (type, range, NaN/inf, bounds, permission, rate limit); fix gaps in small commits; confirm client can never set money/prices/population/save data; confirm server caps on Parts, vehicles, pedestrians, mega-projects.
-- [ ] 5.2 Audit & harden DataStore safety (versioned keys, retry with backoff, budget checks, size warning before 4 MB with oversize write never replacing last good save, `BindToClose` finishing in time, graceful `"server updating, your city is saved"` shutdown notice).
-- [ ] 5.3 Audit Studio-gated synthetic save-size harness (in memory, never saved, small/medium/large with per-section byte breakdown; note Studio run `"Not run"`; do not implement compaction).
-- [ ] 5.4 Confirm all player-typed text shown to others is `TextService`-filtered with `pcall` and a safe fallback.
-- [ ] 5.5 Update `PUBLISHING.md` emergency runbook, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
+- [x] 5.1 Build complete Remote Audit Table for EVERY RemoteEvent/RemoteFunction (type, range, NaN/inf, bounds, permission, rate limit); fix gaps in small commits; confirm client can never set money/prices/population/save data; confirm server caps on Parts, vehicles, pedestrians, mega-projects.
+- [x] 5.2 Audit & harden DataStore safety (versioned keys, retry with backoff, budget checks, size warning before 4 MB with oversize write never replacing last good save, `BindToClose` finishing in time, graceful `"server updating, your city is saved"` shutdown notice).
+- [x] 5.3 Audit Studio-gated synthetic save-size harness (in memory, never saved, small/medium/large with per-section byte breakdown; note Studio run `"Not run"`; do not implement compaction).
+- [x] 5.4 Confirm all player-typed text shown to others is `TextService`-filtered with `pcall` and a safe fallback.
+- [x] 5.5 Update `PUBLISHING.md` emergency runbook, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
 
 ### Final Report (Prompt A)
-- [ ] Write Final Report and append `"PROMPT A COMPLETE"` + final commit hash to `PROGRESS.md`.
+- [x] Write Final Report and append `"PROMPT A COMPLETE"` + final commit hash to `PROGRESS.md`.
 
 ---
 
@@ -362,3 +362,50 @@ rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CityS
 .tools/lune.exe run tests/InteriorRules.test.luau -> 25 interior checks passed
 (All 8 Lune suites: 228/228 checks PASS)
 ```
+
+### Stage 5: Remote, DataStore, and save-size review
+
+#### 5.1 Remote audit & server cap hardening (`d8b33f9`, `b21319a`)
+- Audited 100% of `src/shared/Remotes.luau`: **58 RemoteFunctions** (all 58 bound via `bindRF` with `rateOk` + `safeRemoteArgs` + session/owner/guest gates) and **11 RemoteEvents** (4 inbound with `rateOk` + `safeRemoteArgs`, 7 server-to-client only). Complete table published in `REMOTE_AUDIT.md`.
+- **Gaps fixed (`d8b33f9`)**:
+  - `RoadService.luau`: capped road waypoints `<= 32` and validated `GridUtil.inBounds` before `cellsFromWaypoints` (blocked 1B-cell OOM DoS vector).
+  - `DistrictService.luau`: validated cell table entry types in `paintCells` (both erase & paint loops) before `math.floor`.
+  - `MegaProjectService.luau`: added total mega-project cap `<= 24` alongside `MAX_ACTIVE = 12` (matching `SaveValidator`).
+  - `src/server/init.server.luau`: added explicit parameter type checks across all remaining `bindRF` handlers (`PlaceUtilityLine`, `PlaceUtilityFacility`, `PlaceBusStop`, `CreateBusRoute`, `DeleteBusRoute`, `PlaceCivic`, `CreateDistrict`, `PaintDistrict`, `SetDistrictPolicies`, `SetActiveDistrict`, `PlaceAttraction`, `PlaceRegionalGate`, `SetWeather`, `SetGameplayMode`, `RequestNearestVehicle`, `QueryCitizen`).
+- Confirmed client can NEVER set money, prices, population, or save data; confirmed server caps on Parts (`EXTERIOR_PART_BUDGET = 24`, bounded interiors 3/8 or Low 1/4, street furniture 120/180/60, `MAX_TREES = 2500`), vehicles (`MAX_ACTIVE_VEHICLES = 80`, `MAX_BUSES_PER_ROUTE = 4`, `MAX_CARS_PER_CITY = 6`, `MAX_PERSONAL_CARS = 2`), pedestrians (`PED_MAX_LOW/MED/HIGH = 15/40/55`), and mega-projects (`MAX_ACTIVE = 12`, total `<= 24`).
+
+#### 5.2 DataStore safety (`a9936db`)
+- Versioned stores (`CitySimulator_City_v1`, `CitySimulator_Lock_v1`, `CitySimulator_SlotIndex_v1`), retry with jittered backoff (`SaveDataService.withRetries`, `SlotStorageService.readIndexWithRetry`), `GetRequestBudgetForRequestType` checks across `SaveDataService`, `SlotStorageService`, and `LegacyMigrationService`, 4 MiB limit refusal + 87.5% warning (`SAVE_WARNING_BYTES = 3,670,016`; oversize writes refused before touching DataStore), and bounded `BindToClose` notifying connected players (`"Server updating — saving your city…"` → `"Server updating, your city is saved."` on success, or preserving last good save & retaining lease on failure).
+
+#### 5.3 Studio-gated synthetic save-size harness
+- Verified `tests/StudioSaveSizeHarness.server.luau` is strictly Studio-gated (`RunService:IsStudio()`), 100% in-memory (no DataStore writer), and computes total JSON bytes, % of 4 MiB, and per-section byte breakdown for Small/Medium/Large.
+- Official Roblox Studio `HttpService:JSONEncode` run (`SIZE-1`): **Not run** (Studio required).
+- In-memory Lune dry-run (`serde.encode("json", ...)` reference only, verifying harness validation passes with zero errors):
+  - Small: `36,756` B (`0.88%`) | Medium: `231,802` B (`5.53%`) | Large: `626,940` B (`14.95%`: buildings 300,371 B, roads 110,125 B, zones 80,958 B, utilities 48,493 B, terrain 45,489 B, landscaping 40,343 B).
+  - Large is well below 50% of 4 MiB -> **no compaction proposed or implemented**.
+
+#### 5.4 `TextService` filtering audit
+- Confirmed every player-typed text shown to others (`SetCityName`, `CreateDistrict`, `RenameDistrict`, `CreateBusRoute`, plus loaded legacy saves in `SaveDataService.filterStoredNames` and slot summaries in `SlotStorageService`/`LegacyMigrationService`) routes through `TextFilteringService.filterPublicName` (`pcall` around `TextService:FilterStringAsync` + `GetNonChatStringForBroadcastAsync`, fail-closed on new writes and safe generic fallback on loaded/legacy names).
+
+#### 5.5 Docs & Final Tool Sweep (`b21319a`)
+- Updated `REMOTE_AUDIT.md`, `PUBLISHING.md`, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
+- Final verification sweep at `b21319a`:
+```text
+rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CitySimulator.rbxlx (exit 0)
+.tools/stylua.exe --check src tests -> exit 0
+.tools/selene.exe --display-style quiet src -> 0 errors, 134 warnings, 0 parse errors
+.tools/luau-analyze.exe (8 pure shared modules) -> exit 0
+.tools/lune.exe run tests/*.test.luau (8/8 suites, 228 checks):
+  FacadeStyle.test.luau: 90 fixed facade mappings passed
+  FirstCityRules.test.luau: 4/4 PASS
+  InteriorRules.test.luau: 25 interior checks passed
+  LargeBuildingRules.test.luau: 14 large-building rule checks passed
+  SaveValidator.test.luau: 23 SaveValidator v1-v5 checks passed
+  SlotDeletionCore.test.luau: 17 pure deletion checks passed
+  SlotMigrationCore.test.luau: 27 pure migration checks passed
+  SlotStorageCore.test.luau: 28 pure slot checks passed
+```
+
+---
+
+PROMPT A COMPLETE (final code/docs commit: `b21319a`, branch `safety/tower-pilot-v5`)
