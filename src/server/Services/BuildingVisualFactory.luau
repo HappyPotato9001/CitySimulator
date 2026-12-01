@@ -274,7 +274,7 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		model,
 		"EntryFrame",
 		Vector3.new(1.7, 2.3, 0.16),
-		CFrame.new(doorPosition - faceDir * 0.04),
+		CFrame.lookAlong(doorPosition - faceDir * 0.04, faceDir),
 		Color3.fromRGB(175, 195, 205),
 		Enum.Material.Metal,
 		{ castShadow = false }
@@ -283,7 +283,7 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		model,
 		"EntryDoor",
 		Vector3.new(1.2, 2, 0.1),
-		CFrame.new(doorPosition),
+		CFrame.lookAlong(doorPosition, faceDir),
 		Color3.fromRGB(35, 55, 72),
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
@@ -292,7 +292,10 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		model,
 		"OfficeSign",
 		Vector3.new(2.2, 0.55, 0.12),
-		CFrame.new(center + faceDir * (totalWidth / 2 + 0.07) + Vector3.new(0, 2.65, 0)),
+		CFrame.lookAlong(
+			center + faceDir * (totalWidth / 2 + 0.07) + Vector3.new(0, yBase + 2.65 - center.Y, 0),
+			faceDir
+		),
 		Color3.fromRGB(25, 90, 135),
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
