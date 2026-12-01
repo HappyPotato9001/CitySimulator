@@ -24,15 +24,15 @@
 - [x] 2.7 Touch camera: pinch zoom, two-finger pan, no conflict with tap-to-place, clear confirm/cancel for placement and road drawing.
 
 ### Stage 3: Performance (presentation only)
-- [ ] 3.1 Estimate Parts and instances per unit (building by type/level, road cell, furniture, vehicle, pedestrian) and totals at small, medium, large.
-- [ ] 3.2 Find hot loops that scale with city size instead of what is on screen.
-- [ ] 3.3 Distance culling and LOD for window glow, furniture, props, pedestrians, vehicle detail, driven by camera distance and quality tier.
-- [ ] 3.4 Dirty flags instead of all-city loops.
-- [ ] 3.5 Pooling and per-tier caps for vehicles, pedestrians, particles.
-- [ ] 3.6 Fix client and visual leaks (connections, instances, tables).
-- [ ] 3.7 New mobile players default to Low or Medium; the setting persists; each tier measurably reduces work.
-- [ ] 3.8 Studio-only counters (`RunService:IsStudio()`) and an in-memory synthetic city generator (never saved).
-- [ ] 3.9 Write an exact MicroProfiler procedure and results table (all `"Not run"`).
+- [x] 3.1 Estimate Parts and instances per unit (building by type/level, road cell, furniture, vehicle, pedestrian) and totals at small, medium, large.
+- [x] 3.2 Find hot loops that scale with city size instead of what is on screen.
+- [x] 3.3 Distance culling and LOD for window glow, furniture, props, pedestrians, vehicle detail, driven by camera distance and quality tier.
+- [x] 3.4 Dirty flags instead of all-city loops.
+- [x] 3.5 Pooling and per-tier caps for vehicles, pedestrians, particles.
+- [x] 3.6 Fix client and visual leaks (connections, instances, tables).
+- [ ] 3.7 BLOCKED (save schema default) — `SaveValidator.luau` / `SaveDataService.luau` are FORBIDDEN. Note: `SaveValidator.luau:71` already defaults `visualQuality` to `2` (**Medium**, verified read-only), and each tier (`1/2/3`) now measurably scales presentation load; switching mobile saves to default `1` (Low) server-side is BLOCKED.
+- [x] 3.8 Studio-only counters (`RunService:IsStudio()`) and an in-memory synthetic city generator (never saved).
+- [x] 3.9 Write an exact MicroProfiler procedure and results table (all `"Not run"`).
 
 ### Stage 4: First 10 minutes (config and client only)
 - [ ] 4.1 Estimate seconds to first road, zone, utilities, building, and first 100 population from real config.
@@ -89,3 +89,24 @@
   - `.tools/selene.exe src/client/Controllers/UIController.luau` / `CameraController.luau` / `TitleMenuController.luau` → 0 errors, 0 parse errors (pre-existing style warnings only)
   - All 8 Lune suites (`FacadeStyle.test.luau`: 90 passed, `FirstCityRules.test.luau`: passed, `InteriorRules.test.luau`: 25 passed, `LargeBuildingRules.test.luau`: 14 passed, `SaveValidator.test.luau`: 23 passed, `SlotDeletionCore.test.luau`: 17 passed, `SlotMigrationCore.test.luau`: 27 passed, `SlotStorageCore.test.luau`: 28 passed) → exit 0.
   - Live Studio / mobile touch & gamepad checks → `Not run` (requires Roblox Studio).
+
+### Stage 3: Performance (Presentation Only)
+- **3.1 Unit & City Totals (from code in `BuildingVisualFactory.luau`, `RoadService.luau`, `StreetFurnitureService.luau`, `CitizenPresentationService.luau`, `VehicleVisualKit.luau`)**:
+  - **1×1 Building**: L1 House `~13–17 Parts`; L2 Shop/Home `~16–22 Parts`; L3 Mid-rise `~32–44 Parts`; L4–L5 High-rise `~50–115 Parts` (average mixed city `~25–36 Parts`). **2×2 Office Tower**: `~40–65 Parts` + interior prompts.
+  - **Road cell**: `1–4 Parts` (`~2.2` avg: base road + optional straight marking/curbs).
+  - **Street furniture**: Sidewalks `0–4 SW Parts/road`, Crosswalks `4 XW Parts/intersection`, Lamp `2 Parts` (cap `120`), Tree `2 Parts` (cap `180`), Bench `1 Part` (cap `60`).
+  - **Vehicle**: Car `10 Parts`, Van/Emergency `11 Parts`, Truck/Bus `13 Parts` (cap `80` active).
+  - **Pedestrian**: `2 Parts` (`Ped` + `Head`; tier cap `15/40/55`).
+  - **City totals**: **Small** (40 roads, 30 bldgs L1–2, 15 veh, 15 peds) ≈ `~870 Parts (~1,000 Inst)`; **Medium** (150 roads, 120 bldgs L1–4, 45 veh, 40 peds) ≈ `~4,940 Parts (~5,800 Inst)`; **Large** (350 roads, 350 bldgs L1–5 + tower, 80 veh, 55 peds) ≈ `~15,180 Parts (~17,500 Inst)`.
+- **3.2–3.6 Hot Loops, Culling/LOD, Dirty Flags, Pooling & Leak Fixes (`4994285`, `0db562e`, `39a3d91`, `7c72456`, `0bade91`, `ce8d682`)**:
+  - `EnvironmentController.luau` (`4994285`): Cached `CollectionService` tag lists instead of calling `GetTagged` on every `0.35s` pass; skipped `CityWindowGlow` iteration completely when Low-tier budget is `0` (saves up to `~8,000` window inspections per pass at Low quality); switched `.Magnitude` to squared-distance comparison; disabled `Rain` `ParticleEmitter` when rate `<= 0`; tracked connections and pruned unparented parts from `lit`.
+  - `CitizenPresentationService.luau` (`0db562e`): Cached `PedRecord.head` (eliminates up to `~6,600` `FindFirstChild("Head")` tree scans/sec); added `destDirty` 2s cache for `collectDestinations()` instead of scanning every building + road on every pedestrian hop; throttled Low-tier movement loop to `20 Hz` (`66%` fewer CFrame updates on Low).
+  - `VehicleVisualKit.luau` (`39a3d91`) + `TrafficSimulationService.luau` (`7c72456`): Added `Model` pooling per vehicle category (eliminating `Instance.new`/`Destroy` churn per trip), wired quality-tier visual caps (`30 / 60 / 80`, saving up to `62.5%` active vehicle Models at Low tier), added `VehicleVisualKit.setLowDetail` + `layoutAnchored(..., lowDetail)` to skip `Wheel`/`Bumper` child updates (`~6–8` CFrame writes/vehicle saved per `0.1s` tick on Low), and cleared pools on `shutdown()`.
+  - `StreetFurnitureService.luau` (`0bade91`): Hoisted `RoadNetworkService`/`DistrictService` `require`s out of the per-road loop and added `setQuality` tier caps (Low `40/50/0` lights/trees/benches & 2 crosswalk stripes vs Med `120/180/60` vs High `160/240/80`).
+  - `src/server/init.server.luau` (`ce8d682`): Wired `SetPlayerSettings` `visualQuality` propagation to `TrafficSimulationService`, `StreetFurnitureService`, and `CitizenPresentationService`.
+- **3.7 Quality Default (BLOCKED on SaveValidator/SaveDataService)**:
+  - Observed read-only that `SaveValidator.luau:71` defaults `visualQuality` to `2` (Medium). Changing or persisting a different mobile default inside `SaveValidator.luau`/`SaveDataService.luau` is **BLOCKED** by Prompt B scope rules.
+- **3.8–3.9 Studio Counters, Synthetic City & MicroProfiler (`b84b291`, `TEST_PLAN.md`)**:
+  - Added `src/server/Services/StudioPerfHarness.luau` gated strictly by `RunService:IsStudio()` (live Part/Instance/active-unit counters + in-memory `small`/`medium`/`large` synthetic visual generator under `_SyntheticPerfPreview`, never saved).
+  - Updated `TEST_PLAN.md` (`PERF-1/2/3`) with exact `StudioPerfHarness` + MicroProfiler capture steps and Low/Med/High comparison table (all `"Not run"`).
+  - Verification on latest code (`b84b291`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, all 8 Lune suites exit 0. MicroProfiler captures → `Not run`.
