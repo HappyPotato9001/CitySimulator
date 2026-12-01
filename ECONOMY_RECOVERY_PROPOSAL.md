@@ -1,6 +1,7 @@
 # Economy Recovery Proposal — Broke-With-No-Income Deadlock
 
-**Status:** Design proposal only (HARD STOP — no money source or economy code has been implemented).  
+**Status:** **Option A implemented** (owner-approved). Pure rules in `src/shared/EmergencyBondRules.luau`; server hook in `EconomyService.issueEmergencyBond` / `applySimulationTick`; owner-only `TakeEmergencyBond` RemoteFunction (no client arguments, `worldGate`, default rate bucket); **Emergency bond** button in the Budget panel. Additive optional `economy.bondRemaining` / `economy.bondsTaken` fields are written only after a bond is taken (no schema bump; ordinary saves unchanged). Lune: `EmergencyBondRules.test.luau` 21 checks, `SaveValidator.test.luau` +3 bond checks. Studio check `ECO-1` → **Not run**. Options B and C below are not implemented.  
+**Rollback note:** a pre-bond server build ignores the bond fields, so the outstanding debt would be dropped (city keeps the cash). No data loss otherwise.  
 **Problem:** A player who spends down `Config.STARTING_MONEY` (`$100,000`) to below the cheapest income-enabling build (`Config.ZONE_COST_PER_CELL = $50`, Local road `$60`) while having `totalIncome == 0`, zero Undo history, and zero refundable structures cannot earn tax revenue and is soft-locked unless they delete the city slot. Today, the client `"Next move"` advisor (`UIController.luau`) points only to existing **Undo** and **Bulldoze** refunds (`25%` road, `20%` conduit, `10%` building, `0%` empty zone).
 
 Below are three server-authoritative recovery options for owner decision. None adds client-side money controls; all preserve the single `EconomyService` balance.

@@ -8,7 +8,7 @@ Do not recommend or open public launch until every step below is executed by han
 
 | Order | Step | Linked checks | Status |
 |---:|---|---|---|
-| 1 | **Slot and migration tests** (3-slot create/load/isolation, soft delete + 30-day backup/restore, lock contention, failed-load-no-write, legacy v1–v4 + corrupt copy to slot 1, double-run & crash recovery, retained staging metadata) | `SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `DS-3`, `TEXT-1`, `REM-1` | Not run |
+| 1 | **Slot and migration tests** (3-slot create/load/isolation, soft delete + 30-day backup/restore, lock contention, failed-load-no-write, legacy v1–v4 + corrupt copy to slot 1, double-run & crash recovery, retained staging metadata) | `SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `DS-3`, `TEXT-1`, `REM-1` | passed |
 | 2 | **Tower save/load with flag on and off** (`ENABLE_LARGE_BUILDINGS = true`: 2×2 Commercial placement/rotation/frontage/refund + v5 save/load round trip + lazy v4 for ordinary cities; `ENABLE_LARGE_BUILDINGS = false`: v5 tower city refuses load cleanly with zero overwrite) | `TWR-1`, `TWR-2`, `TWR-3` | Not run |
 | 3 | **Entering buildings (desktop, mobile emulator, two clients)** (single-cell R/C entry, prompt + `F` + touch `Enter building` + persistent `Exit`, demolition evacuation, Normal 3/8 and Low 1/4 caps, spawn reuse, save-while-inside; optional `ENABLE_TOWER_INTERIORS = true` lift check) | `Single-cell interiors (Phase 18)` | Not run |
 | 4 | **Host leave** (two clients, one inside a building: host leaves with both successful and failed final saves; verify evacuation, `CitySessionEnded` modal + accurate save-result text, guest read-only lock, failed-save lease retention, and Return to Menu teleport in private published experience) | `MP-1`, `MP-2`, `MP-3`, `SLOT-9` | Not run |
@@ -60,6 +60,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | PERF-3 | Large-city MicroProfiler capture and save-size measurement | Not run | |
 | TEXT-1 | New and legacy city/district/transit names | Not run | |
 | REM-1 | Invalid remote payload, pre-ready blocking, `RequestManualSave` 10s cooldown, and guest-permission checks | Not run | |
+| ECO-1 | Emergency bond: refused at >= \$150 / with income / for guests; broke city gets +\$5,000 once; budget shows bond owed; 15% of income repays \$5,500 total; save/rejoin keeps debt; second bond refused | Not run | |
 
 ## MP-1 — Two-client permissions
 
