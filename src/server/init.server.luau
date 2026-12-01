@@ -7,6 +7,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared", 30)
 if not Shared then
@@ -220,6 +221,18 @@ end)
 safeInit("SaveData", function()
 	SaveDataService.init(remotes, ProgressionService)
 end)
+if RunService:IsStudio() then
+	local StudioPerfHarness = safeRequire("StudioPerfHarness") :: any
+	if StudioPerfHarness and StudioPerfHarness.init then
+		safeInit("StudioPerfHarness", function()
+			StudioPerfHarness.init({
+				TrafficSimulationService = TrafficSimulationService,
+				CitizenPresentationService = CitizenPresentationService,
+				StreetFurnitureService = StreetFurnitureService,
+			})
+		end)
+	end
+end
 
 local requiredServices = {
 	{ "Economy", EconomyService },
