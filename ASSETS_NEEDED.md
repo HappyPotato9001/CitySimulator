@@ -13,3 +13,7 @@ The current build uses procedural Parts, Roblox built-in materials/fonts, and Fr
 | Building/vehicle mesh packs | Higher visual variety | Not used. Requires creator-supplied/licensed models and a separate performance review before integration. |
 
 Use original or licensed names, logos, art, audio, and models. Do not add third-party game branding or extracted assets. Choose an original product name and art direction before public release.
+
+## First-city feedback audio
+
+Choose original or properly licensed short clips for interface click, placement, bulldoze, milestone, and alert. The slots in `FeedbackSounds.luau` are empty. Check relative gain and mobile playback before adding any IDs.

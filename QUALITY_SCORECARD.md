@@ -47,3 +47,11 @@ Studio verification is tracked in `TEST_PLAN.md`; every Studio row currently sta
 
 
 
+
+### Phase 18 interior evidence
+
+Single-cell residential and commercial interiors have bounded room generation, server-validated entry, and a persistent Exit control. Lune passed 20 pure checks. Studio performance, touch/device handling, multiplayer evacuation, and Return to Menu remain **Not run**. See [PHASE18.md](PHASE18.md) for scope, capacity, estimated Parts, and remote validation.
+
+### First-session evidence
+
+Provisional source-only scores: first-minute clarity **3/5**, core loop **3/5**, feedback **3/5**, and progression **3/5**. Lune verifies guide conditions, the first-home rule, hint selection, and common placement messages. The first-home timing, one-handed touch controls, recovery outcomes and uncoached play remain **Not run**. See [FIRST_CITY.md](FIRST_CITY.md).

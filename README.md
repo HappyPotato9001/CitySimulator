@@ -116,7 +116,7 @@ See **[PHASE17.md](PHASE17.md)** for the source audit, remote validation and rat
 
 ## Release status
 
-The current source builds with Rojo and includes server-authoritative guest build permissions (default view-only), a JSON-encoded DataStore size guard, a shorter state-verified onboarding path (look around → build a road → zone homes → see the first building), and a live-data “Next” recommendation in the WHY panel. The game is **not ready for public release**: it still has one active shared city per server, no three-slot selection/main menu, no large-city save compaction, and no Studio multiplayer/DataStore/device/performance evidence. Follow [PUBLISHING.md](PUBLISHING.md) and the test matrix in [PHASE17.md](PHASE17.md) before opening the experience publicly.
+The current source builds with Rojo and includes server-authoritative guest build permissions (default view-only), a JSON-encoded DataStore size guard, a state-verified city guide (road → residential zone → first home → supplied power → supplied water), and a live-data “Next” recommendation in the WHY panel. The game is **not ready for public release**: it still has one active shared city per server with three save slots, no large-city save compaction, and no Studio multiplayer/DataStore/device/performance evidence. Follow [PUBLISHING.md](PUBLISHING.md) and the test matrix in [PHASE17.md](PHASE17.md) before opening the experience publicly.
 
 The static new-player walkthrough and prioritized retention plan are in [FUN_AUDIT.md](FUN_AUDIT.md). [PHASE17.md](PHASE17.md) includes a scored readiness review and draft store-page/art direction; `City Simulator` remains a working project label until an original public title is chosen.
 
