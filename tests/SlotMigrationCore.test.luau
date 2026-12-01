@@ -138,10 +138,6 @@ local function makeAdapter(schemaVersion: number, options: any?)
 			end
 			return true
 		end,
-		cleanupStage = function()
-			stage = nil
-			return true
-		end,
 		validate = function(value)
 			if typeof(value) ~= "table" or options.corrupt then
 				return nil, "corrupt fixture"
@@ -301,14 +297,16 @@ do
 	local second = SlotMigrationCore.run(99, "u_99", adapter)
 	local _, marked, stage = inspect()
 	check(
-		"crash after completed index retries cleanup without legacy read",
-		first == "retry" and second == "complete" and marked and stage == nil
+		"crash after completed index retains staging",
+		first == "retry" and second == "complete" and marked and stage ~= nil
 	)
 end
 
 do
-	local adapter, inspect = makeAdapter(4, { failIndex = true, corruptStage = true })
+	local options = { failIndex = true, corruptStage = false }
+	local adapter, inspect = makeAdapter(4, options)
 	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	options.corruptStage = true
 	local slotBefore, markedBefore = inspect()
 	local retry = SlotMigrationCore.run(99, "u_99", adapter)
 	local slotAfter, markedAfter = inspect()
@@ -324,10 +322,55 @@ do
 end
 
 do
+	local adapter, inspect = makeAdapter(4, { corruptStage = true })
+	local result = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot, marked, _, state = inspect()
+	check(
+		"bad initial staging read leaves slot and index untouched",
+		result == "retry" and slot == nil and not marked and state == nil
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4)
+	adapter.readIndexState = function()
+		return nil
+	end
+	local result = SlotMigrationCore.run(99, "u_99", adapter)
+	local slot, _, stage, _, reads = inspect()
+	check(
+		"failed index read prevents legacy read and all copying",
+		result == "retry" and slot == nil and stage == nil and reads == 0
+	)
+end
+
+do
 	local marker = { sourceKey = "u_99", sourceSchemaVersion = 2, copyId = "stable-copy" }
 	local snapshot = SlotMigrationCore.attachMarkerForSave({ cityName = "Autosave City" }, marker)
 	marker.copyId = "mutated"
 	check("migration marker survives autosave snapshot without aliasing", snapshot.migration.copyId == "stable-copy")
+end
+
+do
+	local adapter, inspect = makeAdapter(4)
+	assert(SlotMigrationCore.run(99, "u_99", adapter) == "migrated")
+	local original, _, stage = inspect()
+	assert(stage ~= nil)
+	for key in adapter do
+		if key ~= "readIndexState" then
+			adapter[key] = function()
+				error("completed migration unexpectedly called " .. key)
+			end
+		end
+	end
+	for _, action in { "retry", "rejoin" } do
+		local result = SlotMigrationCore.run(99, "u_99", adapter)
+		local slot, _, retained = inspect()
+		check(
+			action .. " after complete ignores stage and performs no write",
+			result == "complete" and original == slot and retained == stage
+		)
+	end
 end
 
 print(string.format("%d pure migration checks passed", checks))
