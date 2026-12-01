@@ -1,124 +1,155 @@
-# Release candidate work log
+# CitySimulator Safety-Critical Progress Log (Prompt A)
 
-### Stage 0: Orient
+> Resumable queue for safety-critical work. Resume from the first unchecked `[ ]` item.
+> Before starting any new stage, re-read **STANDING RULES** and **HARD STOPS**.
 
-- [x] 0.1 Report branch, git status, stashes, which commits exist for slots/migration/title menu.
-- [x] 0.2 Create a working branch from the committed slot work (never from an unreviewed stash). Confirm the base in two lines.
+## Queue
 
-### Stage 1: Land slots and migration (stash: `slot-migration-pending-review-delete-race` on `codex/slot-migration-pending-review`; apply selectively, hunk by hunk)
+### Stage 0: Orient (read-only)
+- [x] 0.1 Report branch, `git status`, `git stash list`, last 30 commits, commits for slots/migration/title menu/tooling, and what `PROGRESS.md` says is done.
+- [x] 0.2 List uncommitted or stashed changes grouped by area, what each does, and whether it matches APPROVED DECISIONS.
+- [x] 0.3 Update `PROGRESS.md` with the full queue; park unreviewed uncommitted changes on a named branch (`parked/codex-uncommitted-wip` @ `8863a60`) without committing wholesale.
+- [x] 0.4 Create working branch `safety/slots-migration-tooling` from committed slot work (`0356a9f`, never from a stash or review branch) and confirm base in two lines.
 
-- [ ] 1.1 Keep only: lease retention after failed host-leave save, read-only slot selection after host leave, index read-back verification, lease token check, duplicate RequestSaveStatus binding removal, slot 1 migration tombstone.
+### Stage 1: Tooling (install approved for exactly the four tools)
+- [ ] 1.1 Confirm `gh --version` and login (else hard stop).
+- [ ] 1.2 Verify SHA-256 against `TOOLING_LOOKUP.md` and `tar -tf` listing for all 4 archives (StyLua 2.6.0, Selene 0.32.0, Luau 0.748, Lune 0.11.1) extracted to repo-local `.tools/` (no PATH/registry changes).
+- [ ] 1.3 Confirm `.tools/` in `.gitignore` (not lock file) and commit `.tools/tools.lock.md` and `scripts/install-tools.ps1` if updated.
+- [ ] 1.4 Verify/fetch Selene Roblox API dump once from approved URL (`https://raw.githubusercontent.com/CloneTrooper1019/Roblox-Client-Tracker/roblox/API-Dump.json`), record URL/time/size/SHA-256 in `.tools/tools.lock.md`, generate standard library with Selene's own generator, commit generated library and `selene.toml`, keep raw dump out of git.
+- [ ] 1.5 Run `stylua --check` and make a formatting-only commit if needed.
+- [ ] 1.6 Run `selene src`; fix real errors, justify suppressions inline.
+- [ ] 1.7 Run `luau-analyze` on `src/shared`, `src/server`, `src/client`.
+- [ ] 1.8 Run Lune on pure-logic tests; isolate/mark Roblox-API tests Studio-only; report bugs separately from style fixes.
 
-- [ ] 1.2 Delete = verified backup (unique key per attempt, never overwritten with older data), then UpdateAsync with a pure non-yielding transform that returns nil unless the slot still matches the verified backup; slot becomes a tombstone (backup key, checksum, deletedAt, version). Changed since backup: new backup, retry once. Lease holder only. Resumable at every step. No purge; keep backups at least 30 days. Restore is conditional, only into a slot holding the matching tombstone. Deleting slot 1 never re-triggers migration. No GetAsync then Set/Remove on the same key.
+### Stage 2: Land slots and migration
+- [ ] 2.1 Audit & harden slot delete (verified backup with <=50-char unique key per attempt, pure non-yielding conditional `UpdateAsync` tombstone, retry once on change, lease holder only, fresh reads `UseCache = false`, resumable & idempotent repeat, no purge, conditional restore only into matching tombstone, deleting slot 1 never re-triggers migration; fix blocker bugs in `SaveDataService.luau` occupied-slot `Load` and `New` over tombstone).
+- [ ] 2.2 Audit & harden staged migration (read legacy once, normalize, checksum, deterministic staging key + verify, index `"copying"`, markerless slot copy from staging + verify, conditional marker via `UpdateAsync` returning `nil` on mismatch + verify, index `"complete"` with `retained = true`, staging retained, retry resumes from staging without rereading legacy, missing/corrupt staging fails closed, markerless checksum check/conflict, slot 1 blocked from load/autosave while `"copying"` with menu text `"Finishing your city upgrade"`, legacy untouched, marker survives autosave, complete+staging present = no resume/rewrite).
+- [ ] 2.3 Confirm marker order fix in a new commit; document whether marked-but-unverified data could exist in a real DataStore and provide manual cleanup procedure (no auto-repair).
+- [ ] 2.4 Verify selective stash review (`stash@{0}`): confirm all 6 approved items are landed and bad `GetAsync` -> `RemoveAsync` stays excluded.
+- [ ] 2.5 Verify optional `retained` field per Decision 3; verify/document whether the committed index validator strips or rejects it and record in runbook.
+- [ ] 2.6 Expand interleaving mock DataStore tests covering every required delete & migration crash point, corrupt staging, legacy changing mid-migration (staging wins), double run, corrupt legacy never marked, v1-v4 sources, failed load never writes, slot 2 not writable while slot 1 active, lease expiry mid-delete, marker & `retained` surviving autosave/index rewrites, slot 1 blocked while `"copying"`, delete repeat idempotency, New over tombstone.
+- [ ] 2.7 Update `TEST_PLAN.md` (new cases `"Not run"`), `SLOT_MIGRATION_PLAN.md`, `PUBLISHING.md` runbook (conflict state, retained staging copies list/verify, manual restore, player-data deletion covering legacy/slot/backups/retained staging), `QUALITY_SCORECARD.md`; verify `PHASE18_PROPOSAL.md` in its own docs commit.
+- [ ] CHECKPOINT 1: Write report into `PROGRESS.md` (commit list, pasted tool outputs, condition-to-test mapping table, direct answers to the 3 safety questions).
 
-- [ ] 1.3 Migration order: read legacy key once, normalize, checksum; write staging copy (deterministic key from slot, copyId, checksum); verify; index "copying" with copyId/staging key/checksum; write markerless slot copy FROM STAGING and verify; conditionally add marker {migration={sourceKey,sourceSchemaVersion,copyId}} via UpdateAsync and verify; index "complete"; then conditionally remove staging. Retry resumes from verified staging and never rereads legacy; missing/corrupt staging fails closed; a markerless slot is completed only if its checksum matches the recorded value, otherwise conflict (never overwrite). Slot 1 cannot load or autosave while "copying" (menu: "Finishing your city upgrade"). Legacy key never modified or deleted. copyId deterministic. Marker survives autosave. Orphaned staging keys never auto-deleted.
+### Stage 3: Tower pilot and v5 saves (new branch from Stage 2 result)
+- [ ] 3.1 Verify how Phases 13/14 added optional v4 fields and prove why v5 bump is required (old v4 strips `largeBuilding` via field whitelist and rejects `schemaVersion > 4`).
+- [ ] 3.2 Verify/harden `office_tower_2x2` behind `ReleaseConfig.ENABLE_LARGE_BUILDINGS = false`, footprint cell reservation blocking 1x1 zoned growth, demolish refund returning cells to Commercial.
+- [ ] 3.3 Verify/harden save per Decision 4 (anchor, templateId, rotation only; lazy v5; old v4 rejects v5; flag OFF preserves towers and never autosaves without them).
+- [ ] 3.4 Verify existing commercial job/occupancy reuse only, undo/redo cleanly disabled for large buildings, procedural visuals within Part budgets/quality tiers with stable seeds.
+- [ ] 3.5 Land & expand tests (`tests/SaveValidator.test.luau`, `tests/LargeBuildingRules.test.luau`) covering all Stage 3.5 cases; add v5 rollback/backup note to `PUBLISHING.md`.
 
-- [ ] 1.4 Fix the marker order in the already-committed migration code in a NEW commit; state whether marked-but-unverified data could exist in a real DataStore and give a manual cleanup procedure (no auto-repair).
+### Stage 4: Entering buildings (character walks into buildings)
+- [ ] 4.1 Audit current enter/exit path (prompt placement, teleport, camera, controls, failsafes, remote validation) and record it.
+- [ ] 4.2 Verify/harden entry (ProximityPrompt, F key, 44x44 px touch button near door) and exit (exit pad, always-visible Exit button, key).
+- [ ] 4.3 Verify/harden server validation on every entry/exit remote (type, range, NaN/inf, building exists & enterable, distance to door, not already inside, per-player rate limit).
+- [ ] 4.4 Verify/harden no-trap failsafes (return to exterior door on error, cleanup, mode change, respawn, death, disconnect; failed entry leaves player outside with plain message).
+- [ ] 4.5 Verify/harden deterministic interiors from seed and type (residential, shop, office; tower lobby with elevator to instanced floors behind default-OFF flag) with bounded Part counts; fix upper-floor lift cleanup bug.
+- [ ] 4.6 Enforce Decision 5 hard caps (3 active interiors/server, 8 occupants each; Low tier 1/4; cap hit = `"too busy"`, stay outside; clean up when empty).
+- [ ] 4.7 Verify real data only in interiors (jobs, filled jobs, open/closed, occupancy).
+- [ ] 4.8 Verify multiplayer rules (demolish evacuates first; host leave evacuates + guest session-end screen with save outcome and Return to Menu; shutdown evacuates; saves write no interior state).
+- [ ] 4.9 Verify Interior HUD (name, floor, Exit) using Theme tokens and Studio-only counters (`RunService:IsStudio()`).
+- [ ] 4.10 Add/expand tests, update `TEST_PLAN.md` (all `"Not run"`), and write full trap-check list.
 
-- [ ] 1.5 Tests with an interleaving mock DataStore: every crash point for delete and migration, corrupt staging, legacy changing mid-migration, failed cleanup, double run, corrupt legacy never marked, v1-v4 sources, failed load never writes, slot 2 not writable while slot 1 active, lease expiry mid-delete.
+### Stage 5: Remote, DataStore, and save-size review
+- [ ] 5.1 Build complete Remote Audit Table for EVERY RemoteEvent/RemoteFunction (type, range, NaN/inf, bounds, permission, rate limit); fix gaps in small commits; confirm client can never set money/prices/population/save data; confirm server caps on Parts, vehicles, pedestrians, mega-projects.
+- [ ] 5.2 Audit & harden DataStore safety (versioned keys, retry with backoff, budget checks, size warning before 4 MB with oversize write never replacing last good save, `BindToClose` finishing in time, graceful `"server updating, your city is saved"` shutdown notice).
+- [ ] 5.3 Audit Studio-gated synthetic save-size harness (in memory, never saved, small/medium/large with per-section byte breakdown; note Studio run `"Not run"`; do not implement compaction).
+- [ ] 5.4 Confirm all player-typed text shown to others is `TextService`-filtered with `pcall` and a safe fallback.
+- [ ] 5.5 Update `PUBLISHING.md` emergency runbook, `TEST_PLAN.md`, `QUALITY_SCORECARD.md`.
 
-- [ ] 1.6 Update TEST_PLAN.md (new cases "Not run"), SLOT_MIGRATION_PLAN.md, PUBLISHING.md runbook (conflict state, orphaned staging, manual restore), QUALITY_SCORECARD.md. Keep PHASE18_PROPOSAL.md in its own docs commit.
+### Final Report (Prompt A)
+- [ ] Write Final Report and append `"PROMPT A COMPLETE"` + final commit hash to `PROGRESS.md`.
 
-### Stage 2: Tooling (install approved for exactly the four tools)
+---
 
-- [ ] 2.1 Confirm `gh --version` and login.
-- [ ] 2.2 For each archive: download, verify SHA-256 from TOOLING_LOOKUP.md (mismatch = delete and stop), `tar -tf` listing (stop if unexpected contents), extract to repo-local `.tools/`. No PATH/registry changes.
-- [ ] 2.3 Add `.tools/` to .gitignore (not the lock file); commit `.tools/tools.lock.md` and `scripts/install-tools.ps1`.
-- [ ] 2.4 Run `stylua --check`, then a formatting-only commit.
-- [ ] 2.5 `selene src` (stdlib download = hard stop).
-- [ ] 2.6 `luau-analyze` on shared, server, client.
-- [ ] 2.7 Lune on pure-logic tests; isolate Roblox-API tests as Studio-only. Report bugs separately from style fixes.
+## Hard Stops Recorded
+- **Studio-only runtime verification (Standing Hard Stop)**: Roblox Studio is not available in this CLI environment; all Studio tests (`tests/StudioSelfTests.server.luau`, `tests/StudioSaveSizeHarness.server.luau`, live UI/touch/two-client/DataStore outage playtests) are recorded as `"Not run"` and listed in the Final Report handoff checklist.
 
-### Stage 3: Tower pilot and v5 saves (new branch from the Stage 1 result)
+---
 
-- [ ] 3.1 Check how Phases 13/14 added optional v4 fields; confirm whether a bump is truly needed (if an allowlist fix would preserve the field AND old code would not strip it, hard stop and ask).
+## Observed Results & Step Notes
 
-- [ ] 3.2 Large buildings behind ReleaseConfig flag, default OFF. One 2x2 `office_tower_2x2`, direct placement on Commercial-zoned cells with road frontage along the perimeter. Reserve footprint cells so zoned growth cannot spawn 1x1 buildings there; demolish refunds and returns cells to Commercial.
+### Stage 0: Orient (read-only)
 
-- [ ] 3.3 Save: v5 written ONLY if the save contains a large building (lazy bump); additive optional field storing anchor cell, template id, rotation. Confirm the old v4 loader REJECTS v5 (fails closed); if not, add a rejection path and flag it. Flag OFF + v5 save with towers: preserve data out of the live world or refuse with a plain message; never delete, flatten, or autosave without them.
+#### 0.1 Repository state at intake
+- **Intake branch**: `codex/release-candidate-pilot` at `0356a9f` (`test: assert lazy v4 for ordinary migrated cities`).
+- **All branches at intake**:
+  - `master` = `bf49803`
+  - `codex/slot-migration-pending-review` = `bf49803`
+  - `codex/slot-migration-atomic-fixes` = `64cc764`
+  - `codex/phase18-multicell-ui` = `3e09aa3`
+  - `codex/release-candidate-verified` = `cabe82e`
+  - `codex/release-candidate-pilot` = `0356a9f`
+- **`git status` at intake**: 14 modified tracked files (`GameplayModeController.luau`, `InteriorController.luau`, `Keybinds.luau`, `UIController.luau`, `BuildingService.luau`, `BuildingVisualFactory.luau`, `EconomyService.luau`, `InteriorService.luau`, `SaveDataService.luau`, `SimulationService.luau`, `SlotStorageService.luau`, `StreetFurnitureService.luau`, `init.server.luau`, `ReleaseConfig.luau`) and 3 untracked files (`src/server/Services/ReleaseAnalytics.luau`, `src/shared/Log.luau`, `tests/SaveValidator.test.luau`).
+- **`git stash list`**: `stash@{0}: On codex/slot-migration-pending-review: slot-migration-pending-review-delete-race` (based on `bf49803`, left untouched).
+- **Last 30 commits on `codex/release-candidate-pilot`**:
+  - `0356a9f` test: assert lazy v4 for ordinary migrated cities
+  - `a298767` fix: reject nonintegral city save versions
+  - `8c814c2` fix: preserve dirty edits, report final saves and fail closed on outages
+  - `f65f8be` fix: verify migration writes against fresh reads and abort key conflicts
+  - `1267c5d` test: distinguish interior spawns from the exit mat
+  - `9b587d3` fix: return occupants who walk onto the exit mat
+  - `5070597` perf: bound night lighting by distance and skip unchanged snapshots
+  - `f37673b` test: exercise fixed facade mappings and Studio simulation parity
+  - `4aaa7cb` feat: add default-off deterministic exterior palettes and tag light surfaces
+  - `b54bc79` fix: stabilize pinch zoom and allow two-finger camera pan
+  - `8df2d37` test: verify immediate slot reacquisition
+  - `e6a96f9` fix: expire owned leases on release instead of canceling the write
+  - `638c6c0` style: apply pinned StyLua to game sources and tests
+  - `178e833` docs: track existing release guidance and observer sheet
+  - `6a2f6ff` build: track the private candidate artwork and verification script
+  - `1dc26ff` test: track existing interior, tower and guide suites
+  - `179875c` feat: checkpoint existing tower, interior and first-session integration
+  - `cabe82e` build: verify and install release tools from locked archives
+  - `d74b774` docs: preserve the phase 18 building proposal
+  - `725c7bf` docs: document migration retention and private test procedures
+  - `92b8c2b` test: cover retained staging and failed verification reads
+  - `6983ca3` fix: verify migration staging and retain completed copies
+  - `2b35015` docs: confirm committed base of release branch
+  - `b4778c0` docs: record release queue and slot ancestry
+  - `3e09aa3` feat: add v5 large building save validation
+  - `7bf999d` fix: keep construction panels clear of HUD bars
+  - `64cc764` fix: resolve Studio runtime errors in UI and interactions
+  - `339d78f` fix: use Studio lease fallback and stop menu redraws
+  - `bc6e6cf` fix: keep Studio city list available without DataStores
+  - `94c4fd0` docs: document slot recovery and migration gates
+- **Key historical commits by area**:
+  - **Tooling**: `857d881` (`build: add verified local Luau tooling`), `cabe82e` (`build: verify and install release tools from locked archives`), `638c6c0` (`style: apply pinned StyLua to game sources and tests`).
+  - **Slots & title menu**: `fb4a487` (`feat: add slot index and lease storage`), `39b2193` (`feat: add city slots and title menu`), `f72b63e` (lease hardening), `2cb58b2` (atomic deletion), `bc6e6cf`/`339d78f`/`64cc764` (Studio fixes), `e6a96f9`/`8df2d37` (lease release expiration), `8c814c2` (dirty edits & outage fail-closed).
+  - **Legacy migration**: `86c0333` (`feat: add verified legacy slot migration`), `300e743` (staged migration & marker order), `6983ca3`/`92b8c2b`/`725c7bf` (retained staging & `retained = true`), `f65f8be` (fresh migration reads & conflict abort), `0356a9f` (lazy v4 migrated test).
+  - **Tower pilot & interiors**: `3e09aa3` (v5 validator), `d74b774` (`PHASE18_PROPOSAL.md`), `179875c`/`1dc26ff` (tower/interior/first-session integration & tests), `9b587d3`/`1267c5d` (exit mat fix), `a298767` (nonintegral schemaVersion reject).
+- **What prior `PROGRESS.md` said**: Used an older 9-stage numbering and only had `0.1` and `0.2` checked off, even though Codex subsequently landed commits `6983ca3` through `0356a9f`.
+- **Code-vs-docs mismatches spotted during intake**:
+  1. `SaveDataService.luau:1009` rejects loading ANY occupied slot (`slotProbe` is only fetched when `action == "New"` or `not summaryOccupied`, then line 1009 rejects `action == "Load" and slotProbe == nil`).
+  2. `SaveDataService.luau:1085-1103` attempts to clear a verified tombstone on `New` by returning `nil` from `UpdateAsync`, which cancels the write in Roblox DataStores and leaves the tombstone intact forever.
+  3. `TitleMenuController.luau` does not show `"Finishing your city upgrade"` for slot 1 when `summary.migrationState == "copying"`.
+  4. `LegacyMigrationService.luau` `addMarker` returns `current` instead of `nil` on conflict/mismatch inside `UpdateAsync`.
+  5. `selene.toml` uses `std = "roblox"` without a repo-committed `roblox.yml` (relied on `%LOCALAPPDATA%\selene\roblox.yml`).
+  6. `SaveDataService.luau:1591` `BindToClose` does not notify clients with `"server updating, your city is saved"`.
 
-- [ ] 3.4 Reuse existing commercial job/occupancy data only. Undo/redo cleanly disabled for large buildings. Procedural visuals: podium, tower, setbacks, signage, rooftop details, lit windows, stable seeds, within part budgets.
+#### 0.2 Grouping of uncommitted & stashed changes
+1. **`stash@{0}` (`slot-migration-pending-review-delete-race`, base `bf49803`)**:
+   - Contains 6 good hunks (lease retention after failed host-leave save, `SelectCitySlot` read-only after host leave, index read-back verification, lease token check, duplicate `RequestSaveStatus` removal, slot 1 migration tombstone) — already landed on `0356a9f` (re-verified in Stage 2.4).
+   - Contains 1 **REJECTED** hunk (`SaveDataService.luau` using `GetAsync` then `RemoveAsync` on delete) — violates Approved Decision 1. Stash remains unapplied.
+2. **Uncommitted Group 1 — `SlotStorageService.luau` cloud fallback & fresh read**:
+   - Blocks Studio memory fallback after any successful cloud index read (`cloudIndexRead`) and passes `freshRead` (`UseCache = false`) on `writeSummary` read-back verify.
+   - **Verdict**: Matches Approved Decisions 1–3; selectively bring in during Stage 2.1.
+3. **Uncommitted Group 2 — `tests/SaveValidator.test.luau`**:
+   - Production Lune suite testing v1–v4 load, lazy v5, v4 rejecting v5, flag-OFF tower preservation, v5 JSON round trip, corrupt tower rejection.
+   - **Verdict**: Matches Approved Decision 4 (Stage 3.5); selectively bring in during Stage 3.5.
+4. **Uncommitted Group 3 — Tower Interiors (`ReleaseConfig.luau` `ENABLE_TOWER_INTERIORS = false`, `BuildingVisualFactory.luau`, `InteriorService.luau`, `InteriorController.luau`, `GameplayModeController.luau`, `Keybinds.luau`)**:
+   - Adds default-OFF tower lobby entry prompt, `CFrame.lookAlong` door alignment, floor-2 lift with cap accounting, floor HUD & lift keybind. (Note: `InteriorService.luau` lift move-error branch has an upper-floor cleanup edge case to fix.)
+   - **Verdict**: Matches Approved Decisions 4 & 5; selectively review, fix, and bring in during Stage 4.5.
+5. **Uncommitted Group 4 — HUD layout flag (`ReleaseConfig.luau` `ENABLE_HUD_LAYOUT = false`, `UIController.luau`)**:
+   - Adds Overview/Details inspect tabs and vertical desktop map-views bar.
+   - **Verdict**: Out of scope for Prompt A; parked on `parked/codex-uncommitted-wip` (`8863a60`).
+6. **Uncommitted Group 5 — `src/shared/Log.luau`, `src/server/Services/ReleaseAnalytics.luau`, hooks in `EconomyService`, `BuildingService`, `SaveDataService`, `SimulationService`, `init.server.luau`**:
+   - Adds analytics event recording and log wrapper.
+   - **Verdict**: Out of scope for Prompt A; parked on `parked/codex-uncommitted-wip` (`8863a60`).
+7. **Uncommitted Group 6 — `StreetFurnitureService.luau` / `SimulationService.luau` server streetlight loop removal**:
+   - Removes server `setLightsEnabled` loop and changes initial lamp head material to `SmoothPlastic` (client `EnvironmentController.luau` handles `CityStreetLight` tag).
+   - **Verdict**: Out of scope for Prompt A; parked on `parked/codex-uncommitted-wip` (`8863a60`).
 
-- [ ] 3.5 Tests: placement, overlap, rotation, frontage, demolish refund balance, v1-v5 load, v5 round trip, flag-OFF preservation, v4 loader rejecting v5, lazy bump, corrupt v5 never written. Runbook note: rollback after any v5 save needs the pre-v5 slot backup; back up before enabling the flag in the test experience.
-
-### Stage 4: Entering buildings (characters walk into buildings)
-
-- [ ] 4.1 Audit the current enter/exit path (prompt placement, teleport, camera, controls, failsafes, remote validation) and record it.
-- [ ] 4.2 Reliable entry via ProximityPrompt, F key, and a 44x44 px touch button near the door; exit via exit pad, always-visible Exit button, and key.
-- [ ] 4.3 Server validation on every entry/exit remote: type, range, NaN/inf, building exists and enterable, distance to door, not already inside, per-player rate limit.
-- [ ] 4.4 Never trap a player: return to the exterior door on error, cleanup, mode change, respawn/death, disconnect; failed entry leaves the player outside with a plain message.
-- [ ] 4.5 Deterministic interiors from building seed and type (residential, shop, office; tower lobby with elevator to instanced floors) with bounded part counts.
-- [ ] 4.6 Hard caps: 3 active interiors per server, 8 occupants each, lower on Low tier; cap hit = "too busy," stay outside; clean up when empty.
-- [ ] 4.7 Real data only in interiors (jobs, filled jobs, open/closed, occupancy).
-- [ ] 4.8 Multiplayer: demolish while occupied evacuates first; host leave evacuates then shows guests a session-end screen ("The host left. Their city was saved" or "could not be saved") with Return to Menu; shutdown evacuates; saves write no interior state.
-- [ ] 4.9 Interior HUD (name, floor, Exit) using Theme tokens; Studio-only debug counters.
-- [ ] 4.10 Tests + TEST_PLAN.md cases (all "Not run").
-
-### Stage 5: Mobile and performance
-
-- [ ] 5.1 Audit instance budgets, hot loops, replication, leaks, quality tiers.
-- [ ] 5.2 Distance culling/LOD for window glow, furniture, props, pedestrians; dirty flags instead of all-city loops; pooling and per-tier caps; leak fixes; each optimization its own commit with an estimated saving.
-- [ ] 5.3 Defaults: new mobile players start on Low or Medium; setting persists.
-- [ ] 5.4 Touch: every tool/panel/mode usable by touch, 44x44 px targets, safe areas, UIScale, pinch zoom, two-finger pan, tap-to-place confirm/cancel, tap alternatives to hover tooltips; gamepad working or clearly marked unsupported.
-- [ ] 5.5 Studio-only counters and an in-memory synthetic city generator (small/medium/large, never saved).
-- [ ] 5.6 Write an exact MicroProfiler procedure and results table (all "Not run").
-
-### Stage 6: First 10 minutes
-
-- [ ] 6.1 Walkthrough audit with estimated seconds per milestone from real config.
-- [ ] 6.2 State-verified tutorial (advances only on real world state), skippable and replayable.
-- [ ] 6.3 Tune starting funds/early costs/spawn delay/early demand so the first building appears in about 60-90 seconds; list every changed value (old, new, reason).
-- [ ] 6.4 "What should I do next?" hint from real demand factors with a jump-to button.
-- [ ] 6.5 Plain-language rejection messages with a marker on the blocking cell.
-- [ ] 6.6 Broke-with-no-income recovery using existing systems only; one-time, non-exploitable (new money source = hard stop).
-- [ ] 6.7 Placement ghost valid/invalid, build-in effect, milestone toasts, SoundManager slots (empty, silent-safe), volume sliders.
-- [ ] 6.8 Gentle or off early disasters; keep goals visible.
-- [ ] 6.9 Write an observer sheet for watching a new player.
-
-### Stage 7: More building types, model remake, original CS2-style UI (all flags default OFF)
-
-- [ ] 7.1 Audit catalog and how buildings are stored; answer whether older code would keep, reject, or drop a new def id and whether autosave would erase it. Use the safest approach consistent with Stage 3 (lazy bump or preserved placeholder); a new save-format decision = hard stop.
-
-- [ ] 7.2 Modular Part kit (podium, shaft, facade bays, window rhythm, balconies, cornices, setbacks, roofs, rooftop equipment, signage, entrances) deterministic from seed/def/level/theme/facing; per-building Part budgets; Low/Medium/High reduce detail; far buildings simplified; existing attributes preserved; visuals never change simulation or saves.
-
-- [ ] 7.3 Remake existing categories first, then add types using ONLY existing systems (jobs, housing, utilities, services, land value, upkeep), all values in config; exclude anything needing a new system (e.g. hotels without an occupancy model). Balance table; no exploits or dead choices. Single-cell footprints unless I approve more.
-
-- [ ] 7.4 Original UI built on Theme.luau/Components.luau tokens: top bar, bottom category toolbar with expandable tool tray and tooltips, left info-views menu with legends, tabbed inspect panel, budget/economy/policy windows, event feed, status widget. Real data only. Original icon set from Frames/glyphs; empty image slots. Reduced motion honored; ReleaseConfig flag to switch old/new HUD. Write UI_STYLE_GUIDE.md.
-
-- [ ] 7.5 Tests: seed determinism, part budgets, def validation, unlock and placement rules, save round trip, old-save load, flag-OFF preservation.
-
-### Stage 8: Release hygiene (feature freeze from here)
-
-- [ ] 8.1 Remove or gate debug code with RunService:IsStudio(); add a Log module with levels; remove per-tick prints, dead code, LegacyToolHosts if unused.
-- [ ] 8.2 Remote audit table (type, range, NaN/inf, bounds, permission, rate limit) for every remote; confirm the client can never set money, prices, population, or saves; server caps on Parts, vehicles, pedestrians, mega-projects.
-- [ ] 8.3 TextService filtering for all player-typed text shown to others, with pcall and safe fallback.
-- [ ] 8.4 DataStore: versioned keys, retry with backoff, budget checks, size warning before 4 MB (rejected oversize writes never replace the last good save), BindToClose in time, graceful shutdown message.
-- [ ] 8.5 Studio-gated synthetic save-size measurement with per-section breakdown; propose compaction ONLY if large exceeds about 50% of 4 MB, and do not implement it.
-- [ ] 8.6 AnalyticsService events (no personal data): tutorial completion, first road/zone/building, first 100 pop, session length, save success/fail, errors, version tag.
-- [ ] 8.7 ReleaseConfig kill-switches for every risky feature, safest default.
-- [ ] 8.8 Confirm VERSION is shown in Settings/Credits and in save metadata.
-
-### Stage 9: Docs and final report
-
-- [ ] 9.1 Update README.md (accurate phase list), CONTRIBUTING.md, AGENTS.md, SKILLS_LOG.md, ASSETS_NEEDED.md, PUBLISHING.md (Creator Dashboard checklist, maturity questionnaire notes, test-experience-first rollout, emergency runbook), RELEASE_NOTES.md (v1.1 ideas listed, not built), TEST_PLAN.md, QUALITY_SCORECARD.md. Store-page copy, icon/thumbnail art briefs, trailer storyboard (no fake asset IDs).
-
-- [ ] 9.2 Release test matrix (test, platform, expected, Passed/Failed/Not run).
-
-- [ ] 9.3 FINAL REPORT: PROGRESS.md summary (Done / BLOCKED / hard stops), commit list, all pasted tool output, Known Issues (blocker / should-fix / acceptable), 1-5 scorecard with justification, Go/No-Go with the top 5 risks, a first-24-hours watch list, and the exact steps I must run by hand in Studio, in this order: slot and migration tests, tower save/load with flag on/off, entering buildings (desktop, mobile emulator, two clients), DataStore outage, real phone, MicroProfiler captures at three city sizes, watching one real new player. Do not recommend public launch until I mark those Passed.
-
-## Observed results
-
-
-### 0.1 Repository at intake
-
-Branch was codex/phase18-multicell-ui at 3e09aa3. The worktree already contained changes to 40 tracked files and 15 untracked entries (including the release directory). Git reported one stash, slot-migration-pending-review-delete-race, based on bf49803. The stash was left intact. The title menu and slots landed in 39b2193. Lease hardening, deletion, marker ordering, interleaving tests and the runbook landed in f72b63e, 2cb58b2, 300e743, a86c012 and 94c4fd0 respectively.
-
-Observed Rojo output:
-
-    Building project 'CitySimulator'
-    Built project to CitySimulator.rbxlx
-
-### 0.2 Branch base
-
-Created codex/release-candidate-verified at 3e09aa3, the existing descendant of 94c4fd0 and 64cc764.
-The later v5 validator was already committed. Existing worktree edits carried forward. No stash was applied.
+#### 0.3 & 0.4 Branch confirmation
+- Unreviewed working-tree edits were parked cleanly on `parked/codex-uncommitted-wip` at commit `8863a60` (17 files), and `stash@{0}` remains unapplied.
+- Working branch `safety/slots-migration-tooling` was created directly from committed commit `0356a9f` (`codex/release-candidate-pilot`), which descends linearly from `39b2193`, `64cc764`, and `cabe82e` (not from a stash or review branch).
