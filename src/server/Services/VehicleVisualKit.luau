@@ -139,15 +139,31 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 	return body
 end
 
+--- Toggles cosmetic wheel/bumper visibility for Low-tier LOD.
+function VehicleVisualKit.setLowDetail(model: Model, lowDetail: boolean)
+	if model:GetAttribute("LowDetail") == lowDetail then
+		return
+	end
+	model:SetAttribute("LowDetail", lowDetail)
+	for _, child in model:GetChildren() do
+		if child:IsA("BasePart") and (child.Name == "Wheel" or child:GetAttribute("Bumper") ~= nil) then
+			child.Transparency = if lowDetail then 1 else 0
+		end
+	end
+end
+
 --- Positions child cosmetics relative to body CFrame (AI traffic).
-function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: boolean?)
+function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: boolean?, lowDetail: boolean?)
 	local body = model.PrimaryPart
 	if not body then
 		return
 	end
-	local spin = (os.clock() * 4) % (math.pi * 2)
+	local spin = if lowDetail then 0 else (os.clock() * 4) % (math.pi * 2)
 	for _, child in model:GetChildren() do
 		if not child:IsA("BasePart") or child == body then
+			continue
+		end
+		if lowDetail and (child.Name == "Wheel" or child:GetAttribute("Bumper") ~= nil) then
 			continue
 		end
 		if child.Name == "Cabin" then
