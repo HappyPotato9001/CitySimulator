@@ -104,7 +104,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		title = "Traffic Light",
 		cost = RoadCatalog.TRAFFIC_LIGHT_COST,
 		hint = "Place at intersection",
-		swatch = Color3.fromRGB(40, 200, 60),
+		swatch = Theme.Colors.toolTrafficLight,
 		glyph = "●",
 	})
 	table.insert(roads, {
@@ -112,7 +112,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		title = "Stop Sign",
 		cost = RoadCatalog.STOP_SIGN_COST,
 		hint = "Place at intersection",
-		swatch = Color3.fromRGB(220, 60, 50),
+		swatch = Theme.Colors.toolStopSign,
 		glyph = "■",
 	})
 
@@ -135,7 +135,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		title = "Regional Gate",
 		cost = EconomyConfig.CONNECTION_COST,
 		hint = "Trade connection",
-		swatch = Color3.fromRGB(80, 90, 110),
+		swatch = Theme.Colors.toolRegionalGate,
 		glyph = "⇄",
 	})
 	local megaMap = {
@@ -164,7 +164,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			title = "Office Tower (2×2)",
 			cost = Config.ZONE_COST_PER_CELL * 4,
 			hint = "Commercial zoning · road frontage · [ ] rotate",
-			swatch = Color3.fromRGB(80, 155, 205),
+			swatch = Theme.Colors.toolOfficeTower,
 			glyph = "▥",
 		})
 	end
@@ -194,7 +194,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			title = "Plant Tree",
 			cost = 75,
 			hint = "Decorative tree",
-			swatch = Color3.fromRGB(50, 130, 60),
+			swatch = Theme.Colors.toolTree,
 			glyph = "♣",
 		},
 	}
@@ -374,7 +374,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				title = "Raise",
 				cost = nil,
 				hint = "Brush terrain",
-				swatch = Color3.fromRGB(90, 140, 70),
+				swatch = Theme.Colors.toolTerrainRaise,
 				glyph = "▲",
 			},
 			{
@@ -382,7 +382,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				title = "Lower",
 				cost = nil,
 				hint = "Brush terrain",
-				swatch = Color3.fromRGB(110, 90, 60),
+				swatch = Theme.Colors.toolTerrainLower,
 				glyph = "▼",
 			},
 			{
@@ -390,7 +390,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				title = "Flatten",
 				cost = nil,
 				hint = "Level brush",
-				swatch = Color3.fromRGB(120, 120, 80),
+				swatch = Theme.Colors.toolTerrainFlatten,
 				glyph = "▬",
 			},
 			{
@@ -398,7 +398,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				title = "Smooth",
 				cost = nil,
 				hint = "Average brush",
-				swatch = Color3.fromRGB(100, 120, 100),
+				swatch = Theme.Colors.toolTerrainSmooth,
 				glyph = "~",
 			},
 		},
