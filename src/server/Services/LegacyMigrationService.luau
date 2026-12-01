@@ -108,16 +108,20 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	end
 
 	local lastSlotRead: any = nil
+	local fresh = Instance.new("DataStoreGetOptions")
+	fresh.UseCache = false
 	local function writeCityIfEmpty(key: string, value: any): (boolean, any, string?)
+		local present: any = nil
 		local ok, result = pcall(function()
 			return cityStore:UpdateAsync(key, function(existing)
+				present = existing
 				if existing == nil then
 					return value
 				end
-				return existing
+				return nil
 			end)
 		end)
-		return ok, result, if ok then nil else tostring(result)
+		return ok, if ok then result or present else nil, if ok then nil else tostring(result)
 	end
 	local adapter: SlotMigrationCore.Adapter = {
 		readLegacy = function()
@@ -128,7 +132,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 		end,
 		readSlot = function()
 			local ok, value = pcall(function()
-				return cityStore:GetAsync(SlotStorageCore.cityKey(userId, 1))
+				return cityStore:GetAsync(SlotStorageCore.cityKey(userId, 1), fresh)
 			end)
 			lastSlotRead = if ok then value else nil
 			return ok, value, if ok then nil else tostring(value)
@@ -138,11 +142,17 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 		end,
 		readStage = function(key)
 			local ok, value = pcall(function()
-				return cityStore:GetAsync(key)
+				return cityStore:GetAsync(key, fresh)
 			end)
 			return ok, value, if ok then nil else tostring(value)
 		end,
-		writeStageIfEmpty = writeCityIfEmpty,
+		writeStageIfEmpty = function(key, value)
+			local ok, stored, message = writeCityIfEmpty(key, value)
+			if ok and SlotDataIntegrity.encode(stored) ~= SlotDataIntegrity.encode(value) then
+				return false, nil, "The staging key contains a different city. Support must review this slot."
+			end
+			return ok, stored, message
+		end,
 		writeCopyingIndex = function(state)
 			return SlotStorageService.writeSummary(player, {
 				slot = 1,
@@ -187,7 +197,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 				return false
 			end
 			local verifyOk, verified = pcall(function()
-				return cityStore:GetAsync(key)
+				return cityStore:GetAsync(key, fresh)
 			end)
 			if not verifyOk or typeof(verified) ~= "table" or typeof(verified.migration) ~= "table" then
 				return false
@@ -205,7 +215,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 		markComplete = function(value, stageKey, expectedFingerprint)
 			local key = SlotStorageCore.cityKey(userId, 1)
 			local verifyOk, verified = pcall(function()
-				return cityStore:GetAsync(key)
+				return cityStore:GetAsync(key, fresh)
 			end)
 			if
 				not verifyOk
