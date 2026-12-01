@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Theme = require(ReplicatedStorage.Shared.Theme)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Components = require(script.Parent.Parent.UI.Components)
 local TitleMenuController = {}
 
@@ -81,7 +82,7 @@ local function renderCredits()
 	label(body, "CREDITS", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 12), Theme.TextSize.xl)
 	label(
 		body,
-		"City Foundry\nDeveloped by the CitySimulator team.",
+		string.format("City Foundry · v%s\nDeveloped by the CitySimulator team.", ReleaseConfig.VERSION),
 		UDim2.new(1, -32, 0, 110),
 		UDim2.fromOffset(16, 54),
 		Theme.TextSize.md
