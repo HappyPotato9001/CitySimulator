@@ -83,7 +83,11 @@ function CameraController.init()
 			lastMousePos = UserInputService:GetMouseLocation()
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = true
-			if Keybinds.matches("forward", input.KeyCode) or Keybinds.matches("back", input.KeyCode) or Keybinds.matches("left", input.KeyCode) or Keybinds.matches("right", input.KeyCode)
+			if
+				Keybinds.matches("forward", input.KeyCode)
+				or Keybinds.matches("back", input.KeyCode)
+				or Keybinds.matches("left", input.KeyCode)
+				or Keybinds.matches("right", input.KeyCode)
 			then
 				userInteracted = true
 			end
@@ -153,8 +157,14 @@ function CameraController.init()
 		end
 		local delta = translation - lastPan
 		lastPan = translation
-		if not enabled or not touchPanEnabled or processed or isTyping() or #positions ~= 1
-			or state ~= Enum.UserInputState.Change then
+		if
+			not enabled
+			or not touchPanEnabled
+			or processed
+			or isTyping()
+			or #positions ~= 1
+			or state ~= Enum.UserInputState.Change
+		then
 			return
 		end
 		local forward = Vector3.new(-math.sin(targetYaw), 0, -math.cos(targetYaw))

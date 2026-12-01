@@ -175,7 +175,14 @@ export type IconButtonOpts = {
 ----------------------------------------------------------------------
 -- Panels
 ----------------------------------------------------------------------
-function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim2?, elevated: boolean?, customBounds: boolean?): Frame
+function Components.panel(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	pos: UDim2?,
+	elevated: boolean?,
+	customBounds: boolean?
+): Frame
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.Size = size

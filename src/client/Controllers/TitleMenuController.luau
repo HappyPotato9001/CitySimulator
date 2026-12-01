@@ -226,13 +226,7 @@ local function renderSlots()
 		if summary and summary.occupied then
 			local cityName = tostring(summary.name or ("City Slot " .. slot))
 			local population = math.max(0, math.floor(tonumber(summary.population) or 0))
-			nameLabel = label(
-				row,
-				cityName,
-				UDim2.new(1, -24, 0, 28),
-				UDim2.fromOffset(12, 6),
-				Theme.TextSize.md
-			)
+			nameLabel = label(row, cityName, UDim2.new(1, -24, 0, 28), UDim2.fromOffset(12, 6), Theme.TextSize.md)
 			nameLabel.TextWrapped = false
 			nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 			nameLabel.Font = Theme.Font.bold
@@ -250,13 +244,8 @@ local function renderSlots()
 				showDeleteConfirmation(slot, cityName)
 			end)
 		else
-			nameLabel = label(
-				row,
-				"Empty slot " .. slot,
-				UDim2.new(1, -24, 0, 32),
-				UDim2.fromOffset(12, 10),
-				Theme.TextSize.lg
-			)
+			nameLabel =
+				label(row, "Empty slot " .. slot, UDim2.new(1, -24, 0, 32), UDim2.fromOffset(12, 10), Theme.TextSize.lg)
 			detail = label(
 				row,
 				"Start with a new map",

@@ -24,10 +24,7 @@ local valid, validReason = LargeBuildingRules.validatePlacement(40, 40, 0, 128, 
 check("2x2 Commercial placement with frontage succeeds", valid and validReason == nil)
 check("footprint resolves to four unique cells", #LargeBuildingRules.cells(40, 40) == 4)
 check("rotation turns the frontage edge", LargeBuildingRules.hasValidFrontage(40, 40, 90, road))
-check(
-	"rotation rejects frontage on the wrong edge",
-	not LargeBuildingRules.hasValidFrontage(40, 40, 180, road)
-)
+check("rotation rejects frontage on the wrong edge", not LargeBuildingRules.hasValidFrontage(40, 40, 180, road))
 
 cells["41,41"].hasBuilding = true
 local overlapOk = LargeBuildingRules.validatePlacement(40, 40, 0, 128, inspect, road)

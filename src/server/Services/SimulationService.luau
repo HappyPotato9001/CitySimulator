@@ -710,7 +710,8 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		end
 		local BuildingDefs = require(ReplicatedStorage.Shared.BuildingDefs)
 		local seed = bld.styleSeed or (bld.x * 73856093 + bld.z * 19349663)
-		local niceName = if bld.largeBuilding then "Office Tower"
+		local niceName = if bld.largeBuilding
+			then "Office Tower"
 			else BuildingDefs.displayName(bld.zoneType, seed, bld.level)
 		local stage = BuildingDefs.stageLabel(bld.level, bld.status, bld.upgradeProgress)
 		local statusHelp = BuildingDefs.statusExplanation(bld.status)

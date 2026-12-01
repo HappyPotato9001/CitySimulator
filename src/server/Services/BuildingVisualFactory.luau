@@ -163,7 +163,15 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 	local totalWidth = Config.GRID_SIZE * LargeBuildingRules.SIZE * 0.94
 	local towerWidth = totalWidth * 0.72
 	local basePosition = Vector3.new(center.X, yBase + baseHeight / 2, center.Z)
-	part(model, "Foundation", Vector3.new(totalWidth, baseHeight, totalWidth), CFrame.new(basePosition), Color3.fromRGB(85, 90, 98), Enum.Material.Concrete, { castShadow = false })
+	part(
+		model,
+		"Foundation",
+		Vector3.new(totalWidth, baseHeight, totalWidth),
+		CFrame.new(basePosition),
+		Color3.fromRGB(85, 90, 98),
+		Enum.Material.Concrete,
+		{ castShadow = false }
+	)
 	part(
 		model,
 		"Podium",
@@ -223,9 +231,15 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 					local window = part(
 						model,
 						"Window",
-						if math.abs(face.n.Z) > 0.5 then Vector3.new(towerWidth * 0.32, 2.4, 0.1)
-						else Vector3.new(0.1, 2.4, towerWidth * 0.32),
-						CFrame.new(center + face.n * (towerWidth / 2 + 0.06) + face.u * sideOffset + Vector3.new(0, y - center.Y, 0)),
+						if math.abs(face.n.Z) > 0.5
+							then Vector3.new(towerWidth * 0.32, 2.4, 0.1)
+							else Vector3.new(0.1, 2.4, towerWidth * 0.32),
+						CFrame.new(
+							center
+								+ face.n * (towerWidth / 2 + 0.06)
+								+ face.u * sideOffset
+								+ Vector3.new(0, y - center.Y, 0)
+						),
 						Color3.fromRGB(125, 195, 225),
 						Enum.Material.Glass,
 						{ transparency = 0.3, castShadow = false }
@@ -236,8 +250,24 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		end
 	end
 	local doorPosition = center + faceDir * (totalWidth / 2 + 0.08) + Vector3.new(0, yBase + 1.05 - center.Y, 0)
-	part(model, "EntryFrame", Vector3.new(1.7, 2.3, 0.16), CFrame.new(doorPosition - faceDir * 0.04), Color3.fromRGB(175, 195, 205), Enum.Material.Metal, { castShadow = false })
-	part(model, "EntryDoor", Vector3.new(1.2, 2, 0.1), CFrame.new(doorPosition), Color3.fromRGB(35, 55, 72), Enum.Material.SmoothPlastic, { castShadow = false })
+	part(
+		model,
+		"EntryFrame",
+		Vector3.new(1.7, 2.3, 0.16),
+		CFrame.new(doorPosition - faceDir * 0.04),
+		Color3.fromRGB(175, 195, 205),
+		Enum.Material.Metal,
+		{ castShadow = false }
+	)
+	part(
+		model,
+		"EntryDoor",
+		Vector3.new(1.2, 2, 0.1),
+		CFrame.new(doorPosition),
+		Color3.fromRGB(35, 55, 72),
+		Enum.Material.SmoothPlastic,
+		{ castShadow = false }
+	)
 	part(
 		model,
 		"OfficeSign",
@@ -252,7 +282,11 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 			model,
 			"CrownFin",
 			Vector3.new(0.2, 2, 0.2),
-			CFrame.new(center + faceRight * (finSide * towerWidth * 0.38) + Vector3.new(0, yBase + baseHeight + podiumHeight + towerHeight + 0.2, 0)),
+			CFrame.new(
+				center
+					+ faceRight * (finSide * towerWidth * 0.38)
+					+ Vector3.new(0, yBase + baseHeight + podiumHeight + towerHeight + 0.2, 0)
+			),
 			Color3.fromRGB(190, 205, 215),
 			Enum.Material.Metal,
 			{ castShadow = false }

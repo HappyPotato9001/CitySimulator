@@ -448,7 +448,9 @@ function BuildingService.removeBuilding(x: number, z: number, doRefund: boolean)
 	buildings[id] = nil
 	buildingModels[id] = nil
 	local ZoningService = require(script.Parent.ZoningService)
-	local occupiedCells = if data.largeBuilding then LargeBuildingRules.cells(data.x, data.z) else { { x = data.x, z = data.z } }
+	local occupiedCells = if data.largeBuilding
+		then LargeBuildingRules.cells(data.x, data.z)
+		else { { x = data.x, z = data.z } }
 	for _, cell in occupiedCells do
 		local cellKey = GridUtil.cellKey(cell.x, cell.z)
 		buildingsByCell[cellKey] = nil
@@ -477,22 +479,11 @@ function BuildingService.removeBuilding(x: number, z: number, doRefund: boolean)
 	return true
 end
 
-function BuildingService.placeOfficeTower(
-	_player: Player,
-	x: number,
-	z: number,
-	rotation: number
-): Types.ActionResult
+function BuildingService.placeOfficeTower(_player: Player, x: number, z: number, rotation: number): Types.ActionResult
 	if not ReleaseConfig.ENABLE_LARGE_BUILDINGS then
 		return { ok = false, message = "Large buildings are not available yet" }
 	end
-	if
-		typeof(x) ~= "number"
-		or typeof(z) ~= "number"
-		or typeof(rotation) ~= "number"
-		or x % 1 ~= 0
-		or z % 1 ~= 0
-	then
+	if typeof(x) ~= "number" or typeof(z) ~= "number" or typeof(rotation) ~= "number" or x % 1 ~= 0 or z % 1 ~= 0 then
 		return { ok = false, message = "Invalid tower placement request" }
 	end
 	if not GridUtil.inBounds(x, z) or not LargeBuildingRules.isRotation(rotation) then
@@ -952,7 +943,8 @@ function BuildingService.growthTick()
 		updateLotIndicator(lot.x, lot.z, nil)
 
 		local chance = Config.GROW_BASE_CHANCE * (d / 100)
-		if FirstCityRules.firstHome(lot.zoneType == "Residential", homes, d, Config.FIRST_HOME_MIN_DEMAND)
+		if
+			FirstCityRules.firstHome(lot.zoneType == "Residential", homes, d, Config.FIRST_HOME_MIN_DEMAND)
 			or math.random() <= chance
 		then
 			if BuildingService.spawnBuilding(lot.x, lot.z, lot.zoneType, 1) then

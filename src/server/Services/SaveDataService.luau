@@ -1208,7 +1208,8 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 			releaseLock()
 			ownerPlayer = nil
 			EconomyService.setOwnerPlayer(nil)
-			lastMessage = "This city has a large office tower, but large buildings are disabled in this version. No data was changed."
+			lastMessage =
+				"This city has a large office tower, but large buildings are disabled in this version. No data was changed."
 			broadcastStatus(nil)
 			EconomyService.notify(player, lastMessage, "error")
 			loadingPlayer = nil

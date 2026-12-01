@@ -544,7 +544,7 @@ local function refreshPreview()
 		clearPreview()
 		ensurePreviewFolder()
 		makePreviewPart(hoverX, hoverZ, Theme.Colors.accent, 0.7)
-			showCostBillboard(hoverX, hoverZ, "Click a road to upgrade it", true)
+		showCostBillboard(hoverX, hoverZ, "Click a road to upgrade it", true)
 	elseif currentTool == "TrafficLight" or currentTool == "StopSign" then
 		clearPreview()
 		ensurePreviewFolder()
@@ -769,10 +769,17 @@ local function finishDrag()
 			showPlacementEffect(targetX, targetZ)
 		else
 			Feedback.fail()
-			highlightCell(if action and action.blockedX then action.blockedX else targetX, if action and action.blockedZ then action.blockedZ else targetZ, true)
+			highlightCell(
+				if action and action.blockedX then action.blockedX else targetX,
+				if action and action.blockedZ then action.blockedZ else targetZ,
+				true
+			)
 		end
 		if action and action.message and onNotify then
-			onNotify(if action.ok then action.message else FirstCityRules.placementMessage(action.message), if action.ok then "success" else "error")
+			onNotify(
+				if action.ok then action.message else FirstCityRules.placementMessage(action.message),
+				if action.ok then "success" else "error"
+			)
 		end
 	end)
 end
@@ -827,7 +834,10 @@ local function notifyPlacementResult(result: Types.ActionResult, x: number, z: n
 	end
 	if onNotify then
 		local message = result.message or "That build could not be placed."
-		onNotify(if result.ok then message else FirstCityRules.placementMessage(message), if result.ok then "success" else "error")
+		onNotify(
+			if result.ok then message else FirstCityRules.placementMessage(message),
+			if result.ok then "success" else "error"
+		)
 	end
 end
 
@@ -878,7 +888,15 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 		dragging = true
 
 		local facilityKind = facilityKindFromTool(currentTool)
-		if isTouch and (facilityKind or currentTool == "Road" or zoneTypeFromTool(currentTool) or conduitKindFromTool(currentTool)) then
+		if
+			isTouch
+			and (
+				facilityKind
+				or currentTool == "Road"
+				or zoneTypeFromTool(currentTool)
+				or conduitKindFromTool(currentTool)
+			)
+		then
 			touchDrag = input
 			refreshPreview()
 			return
@@ -1270,7 +1288,13 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or isTyping() or not placementEnabled or Keybinds.isCapturing() or input.UserInputType ~= Enum.UserInputType.Keyboard then
+		if
+			processed
+			or isTyping()
+			or not placementEnabled
+			or Keybinds.isCapturing()
+			or input.UserInputType ~= Enum.UserInputType.Keyboard
+		then
 			return
 		end
 		if Keybinds.matches("commit", input.KeyCode) then
@@ -1311,8 +1335,9 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			currentTool == "OfficeTower2x2"
 			and (Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode))
 		then
-			officeTowerRotation = (officeTowerRotation + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270)
-				% 360
+			officeTowerRotation = (
+				officeTowerRotation + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270
+			) % 360
 			refreshPreview()
 		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
 			local order = RoadCatalog.ORDER

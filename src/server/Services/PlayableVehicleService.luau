@@ -540,7 +540,8 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 	if not seat then
 		return { ok = false, message = "No seat" }
 	end
-	if humanoid.Health <= 0
+	if
+		humanoid.Health <= 0
 		or (humanoid.SeatPart and humanoid.SeatPart ~= seat)
 		or (seat.Occupant and seat.Occupant ~= humanoid)
 	then

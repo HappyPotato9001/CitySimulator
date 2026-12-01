@@ -269,8 +269,7 @@ local function hideInspect()
 	if demand and demand:IsA("GuiObject") then
 		local mode = Players.LocalPlayer:FindFirstChild("PlayerGui")
 		local attr = if mode then mode:GetAttribute("GameplayMode") else nil
-		demand.Visible = gui.AbsoluteSize.X >= 880 and gui.AbsoluteSize.Y >= 480
-			and (attr == nil or attr == "Manager")
+		demand.Visible = gui.AbsoluteSize.X >= 880 and gui.AbsoluteSize.Y >= 480 and (attr == nil or attr == "Manager")
 	end
 end
 
@@ -621,8 +620,14 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 			ZoneResidential = { "Paint home lots directly beside a road.", "Select homes" },
 			ZoneCommercial = { "Add shop lots near homes and roads.", "Select shops" },
 			ZoneIndustrial = { "Paint job lots beside a road.", "Select industry" },
-			Bulldozer = { "Undo a recent build from the City menu, or demolish an unused road for a partial refund.", "Select demolish" },
-			SmallPowerPlant = { "Place a small power plant near the homes that need electricity.", "Select power plant" },
+			Bulldozer = {
+				"Undo a recent build from the City menu, or demolish an unused road for a partial refund.",
+				"Select demolish",
+			},
+			SmallPowerPlant = {
+				"Place a small power plant near the homes that need electricity.",
+				"Select power plant",
+			},
 			PowerLine = { "Connect the power plant to buildings that need electricity.", "Select power line" },
 			WaterTower = { "Place a water tower near buildings that need water.", "Select water tower" },
 			WaterPipe = { "Connect the water source to buildings that need it.", "Select water pipe" },
@@ -964,7 +969,11 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 
 	if state.budget then
 		if netLabel then
-			netLabel.Text = string.format("In %s · Out %s", FormatUtil.compact(state.budget.totalIncome), FormatUtil.compact(state.budget.totalExpenses))
+			netLabel.Text = string.format(
+				"In %s · Out %s",
+				FormatUtil.compact(state.budget.totalIncome),
+				FormatUtil.compact(state.budget.totalExpenses)
+			)
 			netLabel.TextColor3 = if state.budget.netIncome >= 0 then Theme.Colors.success else Theme.Colors.danger
 			if state.budget.netIncome < 0 and not lastNetWarned then
 				lastNetWarned = true
@@ -1978,7 +1987,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	local citySeg = topSeg("City", 1)
-	local function readout(parent: Frame, name: string, caption: string, value: string, width: number): (TextLabel, TextLabel)
+	local function readout(
+		parent: Frame,
+		name: string,
+		caption: string,
+		value: string,
+		width: number
+	): (TextLabel, TextLabel)
 		local cell = Instance.new("Frame")
 		cell.Name = name
 		cell.Size = UDim2.fromOffset(width, 44)
@@ -1999,7 +2014,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	cityNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local moneySeg = topSeg("Money", 3)
-	moneyLabel, netLabel = readout(moneySeg, "Treasury", "In — · Out —", FormatUtil.money(Config.STARTING_MONEY), 104)
+	moneyLabel, netLabel =
+		readout(moneySeg, "Treasury", "In — · Out —", FormatUtil.money(Config.STARTING_MONEY), 104)
 	moneyLabel.Font = Theme.Font.bold
 	moneyLabel.TextSize = Theme.TextSize.md
 	moneyLabel.TextColor3 = Theme.Colors.success
@@ -2147,7 +2163,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 					local lines = {}
 					for _, m in list do
 						if not m.unlocked then
-							table.insert(lines, string.format("Next goal · %s\n%s\n%s", m.title, m.description, m.progressLabel or ""))
+							table.insert(
+								lines,
+								string.format("Next goal · %s\n%s\n%s", m.title, m.description, m.progressLabel or "")
+							)
 							break
 						end
 					end
@@ -2252,13 +2271,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		true
 	)
 	growthDetailsPanel.Visible = false
-	local growthTitle = Components.label(
-		growthDetailsPanel,
-		"Title",
-		"City growth",
-		UDim2.new(1, -64, 0, 24),
-		UDim2.fromOffset(10, 8)
-	)
+	local growthTitle =
+		Components.label(growthDetailsPanel, "Title", "City growth", UDim2.new(1, -64, 0, 24), UDim2.fromOffset(10, 8))
 	growthTitle.Font = Theme.Font.bold
 	growthTitle.TextSize = Theme.TextSize.md
 	growthTitle.TextColor3 = Theme.Colors.accentMuted
@@ -2282,12 +2296,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
 	local growthScroll = Components.scrollArea(growthDetailsPanel, "GrowthDetails", UDim2.new(1, -20, 1, -136))
 	growthScroll.Position = UDim2.fromOffset(10, 80)
-	growthDetailsBody = Components.label(
-		growthScroll,
-		"Details",
-		"Waiting for city data…",
-		UDim2.new(1, -8, 0, 0)
-	)
+	growthDetailsBody = Components.label(growthScroll, "Details", "Waiting for city data…", UDim2.new(1, -8, 0, 0))
 	growthDetailsBody.AutomaticSize = Enum.AutomaticSize.Y
 	growthDetailsBody.TextWrapped = true
 	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -3311,7 +3320,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		if loadingOverlay and loadingOverlay.Visible then
 			loadingOverlay.Visible = false
 			loadingOverlay.Active = false
-			Notify.push("The city is taking longer than expected. If it stays unavailable, rejoin and try again.", "warning")
+			Notify.push(
+				"The city is taking longer than expected. If it stays unavailable, rejoin and try again.",
+				"warning"
+			)
 		end
 	end)
 
@@ -3364,22 +3376,29 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			+ contextHeight
 		tutorialBanner.Position = UDim2.new(0.5, 0, 1, -offset)
 		local fitsAboveContext = not contextOpen
-			or gui.AbsoluteSize.Y >= offset + tutorialBanner.Size.Y.Offset + Theme.Layout.topBarHeight + Theme.Space.md
-		tutorialBanner.Visible = tutorialVisible and GameplayModeController.isManager() and fitsAboveContext
-			and not draftPanel.Visible and not menu.Visible and not (viewsToolbar and viewsToolbar.Visible)
+			or gui.AbsoluteSize.Y
+				>= offset + tutorialBanner.Size.Y.Offset + Theme.Layout.topBarHeight + Theme.Space.md
+		tutorialBanner.Visible = tutorialVisible
+			and GameplayModeController.isManager()
+			and fitsAboveContext
+			and not draftPanel.Visible
+			and not menu.Visible
+			and not (viewsToolbar and viewsToolbar.Visible)
 		if not tutorialBanner.Visible then
 			return
 		end
 
 		local state = lastState
 		local utilities = state and state.utilities
-		local step = if state then FirstCityRules.step(
-			state.roadCount or 0,
-			state.residentialZoneCount or 0,
-			state.aggregates.residentialBuildings,
-			if utilities then utilities.power.supplied else 0,
-			if utilities then utilities.water.supplied else 0
-		) else 0
+		local step = if state
+			then FirstCityRules.step(
+				state.roadCount or 0,
+				state.residentialZoneCount or 0,
+				state.aggregates.residentialBuildings,
+				if utilities then utilities.power.supplied else 0,
+				if utilities then utilities.water.supplied else 0
+			)
+			else 0
 		tutorialCanAdvance = state ~= nil and step == essentialSteps
 		tutorialTool = nil
 		local title = "Your city is ready"
@@ -3407,13 +3426,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			title = "Connect electricity"
 			local hasPower = utilities ~= nil and utilities.power.generation > 0
 			tutorialTool = if hasPower then "PowerLine" else "SmallPowerPlant"
-			instructions = if hasPower then "Draw a power line from the plant to your homes." else "Place a small power plant near your neighborhood."
+			instructions = if hasPower
+				then "Draw a power line from the plant to your homes."
+				else "Place a small power plant near your neighborhood."
 			action = if hasPower then "Select power line" else "Select power plant"
 		elseif step == 4 then
 			title = "Connect water"
 			local hasWater = utilities ~= nil and utilities.water.generation > 0
 			tutorialTool = if hasWater then "WaterPipe" else "WaterTower"
-			instructions = if hasWater then "Draw a water pipe from the tower to your homes." else "Place a water tower near your neighborhood."
+			instructions = if hasWater
+				then "Draw a water pipe from the tower to your homes."
+				else "Place a water tower near your neighborhood."
 			action = if hasWater then "Select water pipe" else "Select water tower"
 		end
 
@@ -3433,7 +3456,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	local function updateTutorialStatus(status: Types.SaveStatusSnapshot)
-		tutorialVisible = status.ready and not status.loading and status.isOwner == true and status.tutorialComplete ~= true
+		tutorialVisible = status.ready
+			and not status.loading
+			and status.isOwner == true
+			and status.tutorialComplete ~= true
 		refreshTutorial()
 	end
 
@@ -3511,7 +3537,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 	settingsScroll.CanvasSize = UDim2.fromOffset(0, 660)
 	local volumeSlider = Components.slider(
-		settingsScroll, "FeedbackVolume", "Game sounds (this session)", 0, 1, Feedback.getVolume(),
+		settingsScroll,
+		"FeedbackVolume",
+		"Game sounds (this session)",
+		0,
+		1,
+		Feedback.getVolume(),
 		function(value)
 			return string.format("%d%%", math.round(value * 100))
 		end,
@@ -3756,7 +3787,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			table.insert(lines, "Decorative tree · $75")
 			table.insert(lines, "Avoid roads & buildings")
 		elseif tool == "Road" then
-			table.insert(lines, "Cycle road type: " .. Keybinds.label("rotateLeft") .. " / " .. Keybinds.label("rotateRight"))
+			table.insert(
+				lines,
+				"Cycle road type: " .. Keybinds.label("rotateLeft") .. " / " .. Keybinds.label("rotateRight")
+			)
 			table.insert(lines, "Elevated = bridge segments")
 		else
 			table.insert(lines, Keybinds.label("undo") .. " undo · " .. Keybinds.label("redo") .. " redo")
@@ -3810,7 +3844,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 							highlight.OutlineTransparency = 0.35
 							highlight.DepthMode = Enum.HighlightDepthMode.Occluded
 							highlight.Parent = model
-							TweenService:Create(highlight, Theme.getTween("slow"), { FillTransparency = 1, OutlineTransparency = 1 }):Play()
+							TweenService:Create(
+								highlight,
+								Theme.getTween("slow"),
+								{ FillTransparency = 1, OutlineTransparency = 1 }
+							):Play()
 							task.delay(0.3, function()
 								highlight:Destroy()
 							end)
@@ -3859,7 +3897,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or isTyping() or Keybinds.isCapturing() or input.UserInputType ~= Enum.UserInputType.Keyboard or not GameplayModeController.isManager() then
+		if
+			processed
+			or isTyping()
+			or Keybinds.isCapturing()
+			or input.UserInputType ~= Enum.UserInputType.Keyboard
+			or not GameplayModeController.isManager()
+		then
 			return
 		end
 		if Keybinds.matches("undo", input.KeyCode) then
@@ -3976,7 +4020,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		local inlineSpeed = width >= 800
 		local inlineCity = width >= 460
 		local inlineWeather = width >= 1060
-		demandPanel.Visible = manager and showDemand and not inspectVisible
+		demandPanel.Visible = manager
+			and showDemand
+			and not inspectVisible
 			and not (growthDetailsPanel and growthDetailsPanel.Visible)
 		demandShortcut.Visible = manager and not showDemand
 

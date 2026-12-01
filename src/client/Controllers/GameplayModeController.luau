@@ -161,7 +161,11 @@ local function updateHud()
 		if mode == "Manager" then
 			promptLabel.Text = ""
 		elseif mode == "Citizen" then
-			promptLabel.Text = "WASD walk · " .. Keybinds.label("interact") .. " interact · " .. Keybinds.label("mode") .. " Manager"
+			promptLabel.Text = "WASD walk · "
+				.. Keybinds.label("interact")
+				.. " interact · "
+				.. Keybinds.label("mode")
+				.. " Manager"
 		elseif mode == "Drive" then
 			promptLabel.Text = "WASD drive · Space brake · " .. Keybinds.label("interact") .. " exit"
 		elseif mode == "Fly" then
@@ -527,7 +531,8 @@ function GameplayModeController.requestMode(target: string)
 		end
 		requestingMode = false
 		Notify.push(
-			if target == "Fly" then "Could not board an aircraft. Walk up to one and use its Pilot prompt."
+			if target == "Fly"
+				then "Could not board an aircraft. Walk up to one and use its Pilot prompt."
 				else "Could not board a car. Walk up to a parked one and use its Drive prompt.",
 			"warning"
 		)
@@ -606,8 +611,12 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 	InteriorController.init(remoteMap)
 	local activePrompts: { [ProximityPrompt]: boolean } = {}
 	local function bindPrompt(prompt: ProximityPrompt)
-		if prompt.Name == "EnterInteriorPrompt" or prompt.Name == "ExitPrompt" or prompt.Name == "GaragePrompt"
-			or prompt.ActionText == GameplayModeConfig.DRIVE_PROMPT or prompt.ActionText == GameplayModeConfig.FLY_PROMPT
+		if
+			prompt.Name == "EnterInteriorPrompt"
+			or prompt.Name == "ExitPrompt"
+			or prompt.Name == "GaragePrompt"
+			or prompt.ActionText == GameplayModeConfig.DRIVE_PROMPT
+			or prompt.ActionText == GameplayModeConfig.FLY_PROMPT
 		then
 			activePrompts[prompt] = true
 			prompt.KeyboardKeyCode = Keybinds.key("interact")
