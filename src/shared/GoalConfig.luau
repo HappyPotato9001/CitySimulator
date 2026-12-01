@@ -36,7 +36,7 @@ GoalConfig.GOALS = {
 	{
 		id = "balanced_books",
 		title = "Balanced Books",
-		description = "Achieve a non-negative budget for a tick (net ≥ 0) with at least 40 residents.",
+		description = "With 40 or more residents, earn enough in one budget update to cover your expenses.",
 		category = "Economy",
 		rewardMoney = 2_500,
 		requireNetIncome = 0,
@@ -63,7 +63,7 @@ GoalConfig.GOALS = {
 	{
 		id = "open_for_trade",
 		title = "Open for Trade",
-		description = "Establish a regional trade connection (gate).",
+		description = "Build a regional gate to connect your city to trade.",
 		category = "Regional",
 		rewardMoney = 4_000,
 		requireTradeCapacity = 1,
