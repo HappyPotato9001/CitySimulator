@@ -19,6 +19,7 @@ local RunService = game:GetService("RunService")
 local IS_STUDIO = RunService:IsStudio()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Log = require(ReplicatedStorage.Shared.Log)
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SaveValidator = require(ReplicatedStorage.Shared.SaveValidator)
@@ -847,7 +848,7 @@ function SaveDataService.saveNow(reason: string?): boolean
 		if slotSummaryDirty then
 			warn("[SaveDataService] City save succeeded, but slot index summary update failed")
 		end
-		print(string.format("[SaveDataService] Saved city for %s (%s)", writer.Name, reason or "auto"))
+		Log.debug(string.format("[SaveDataService] Saved city for %s (%s)", writer.Name, reason or "auto"))
 	else
 		lastSaveOk = false
 		lastMessage = "Save failed — last good save kept"
@@ -1619,7 +1620,7 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 		if not SaveConfig.ALLOW_MEMORY_FALLBACK then
 			error("DataStore required")
 		end
-		print("[SaveDataService] Using in-memory fallback (enable API Services for real saves)")
+		Log.debug("[SaveDataService] Using in-memory fallback (enable API Services for real saves)")
 	end
 
 	local lockOk, lstore = pcall(function()
@@ -1670,7 +1671,7 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 		end)
 	end
 
-	print("[SaveDataService] Ready (schema v" .. SaveConfig.SCHEMA_VERSION .. ")")
+	Log.debug("[SaveDataService] Ready (schema v" .. SaveConfig.SCHEMA_VERSION .. ")")
 end
 
 return SaveDataService

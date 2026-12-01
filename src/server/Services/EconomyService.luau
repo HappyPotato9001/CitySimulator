@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Log = require(ReplicatedStorage.Shared.Log)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local EconomyService = {}
@@ -143,7 +144,7 @@ function EconomyService.init(remoteMap: any)
 	Players.PlayerAdded:Connect(function(player)
 		if ownerPlayer == nil then
 			ownerPlayer = player
-			print("[EconomyService] City owner:", player.Name)
+			Log.debug("[EconomyService] City owner:", player.Name)
 		end
 		task.defer(function()
 			broadcastEconomy()
@@ -167,7 +168,7 @@ function EconomyService.init(remoteMap: any)
 		ownerPlayer = existingPlayers[1]
 	end
 
-	print(string.format("[EconomyService] Starting money: $%d", money))
+	Log.debug(string.format("[EconomyService] Starting money: $%d", money))
 end
 
 function EconomyService.getMoney(): number
@@ -178,7 +179,7 @@ end
 function EconomyService.setMoney(amount: number, reason: string?)
 	money = sanitizeMoney(math.clamp(amount, 0, 1_000_000_000))
 	if reason then
-		print(string.format("[EconomyService] setMoney $%d (%s)", money, reason))
+		Log.debug(string.format("[EconomyService] setMoney $%d (%s)", money, reason))
 	end
 	broadcastEconomy()
 end
@@ -189,7 +190,7 @@ function EconomyService.addMoney(amount: number, reason: string?)
 	end
 	money = sanitizeMoney(money + math.floor(amount))
 	if reason then
-		print(string.format("[EconomyService] +$%d (%s) → $%d", math.floor(amount), reason, money))
+		Log.debug(string.format("[EconomyService] +$%d (%s) → $%d", math.floor(amount), reason, money))
 	end
 	broadcastEconomy()
 end
@@ -252,7 +253,7 @@ function EconomyService.trySpend(amount: number, reason: string?): boolean
 		return false
 	end
 	money = sanitizeMoney(money - amount)
-	print(string.format("[EconomyService] Spent $%d (%s). Balance: $%d", amount, reason or "?", money))
+	Log.debug(string.format("[EconomyService] Spent $%d (%s). Balance: $%d", amount, reason or "?", money))
 	broadcastEconomy()
 	return true
 end
@@ -263,7 +264,7 @@ function EconomyService.refund(amount: number, reason: string?)
 		return
 	end
 	money = sanitizeMoney(money + amount)
-	print(string.format("[EconomyService] Refunded $%d (%s). Balance: $%d", amount, reason or "?", money))
+	Log.debug(string.format("[EconomyService] Refunded $%d (%s). Balance: $%d", amount, reason or "?", money))
 	broadcastEconomy()
 end
 
@@ -438,7 +439,7 @@ function EconomyService.applySimulationTick(
 		tickIntervalSeconds = Config.SIM_TICK_INTERVAL,
 	}
 
-	print(
+	Log.debug(
 		string.format(
 			"[EconomyService] Tick net=%+.2f tour=%.0f trade=%+.0f money=$%d",
 			lastBudget.netIncome,
