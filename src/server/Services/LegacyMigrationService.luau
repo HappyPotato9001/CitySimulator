@@ -35,8 +35,15 @@ else
 	warn("[LegacyMigrationService] Lock DataStore unavailable:", lockStoreResult)
 end
 
+local function hasBudget(requestType: Enum.DataStoreRequestType): boolean
+	local ok, budget = pcall(function()
+		return DataStoreService:GetRequestBudgetForRequestType(requestType)
+	end)
+	return not ok or typeof(budget) ~= "number" or budget >= 1
+end
+
 local function acquireLegacyLock(userId: number, token: string): boolean
-	if not lockStore then
+	if not lockStore or not hasBudget(Enum.DataStoreRequestType.UpdateAsync) then
 		return false
 	end
 	local now = os.time()
@@ -114,6 +121,9 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	local fresh = Instance.new("DataStoreGetOptions")
 	fresh.UseCache = false
 	local function writeCityIfEmpty(key: string, value: any): (boolean, any, string?)
+		if not hasBudget(Enum.DataStoreRequestType.UpdateAsync) then
+			return false, nil, "City write budget exhausted. Please retry shortly."
+		end
 		local present: any = nil
 		local ok, result = pcall(function()
 			return cityStore:UpdateAsync(key, function(existing)
@@ -128,12 +138,18 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 	end
 	local adapter: SlotMigrationCore.Adapter = {
 		readLegacy = function()
+			if not hasBudget(Enum.DataStoreRequestType.GetAsync) then
+				return false, nil, "City read budget exhausted. Please retry shortly."
+			end
 			local ok, value = pcall(function()
 				return cityStore:GetAsync(legacyKey, fresh)
 			end)
 			return ok, value, if ok then nil else tostring(value)
 		end,
 		readSlot = function()
+			if not hasBudget(Enum.DataStoreRequestType.GetAsync) then
+				return false, nil, "City read budget exhausted. Please retry shortly."
+			end
 			local ok, value = pcall(function()
 				return cityStore:GetAsync(SlotStorageCore.cityKey(userId, 1), fresh)
 			end)
@@ -144,6 +160,9 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 			return SlotStorageService.getIndexState(userId)
 		end,
 		readStage = function(key)
+			if not hasBudget(Enum.DataStoreRequestType.GetAsync) then
+				return false, nil, "City read budget exhausted. Please retry shortly."
+			end
 			local ok, value = pcall(function()
 				return cityStore:GetAsync(key, fresh)
 			end)

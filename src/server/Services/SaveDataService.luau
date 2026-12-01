@@ -154,6 +154,9 @@ local function getAsync(key: string): (boolean, any)
 	end
 	if cityStore then
 		local ok, result = withRetries("GetAsync", function()
+			if DataStoreService:GetRequestBudgetForRequestType(Enum.DataStoreRequestType.GetAsync) < 1 then
+				error("City read budget exhausted")
+			end
 			return cityStore:GetAsync(key, freshRead)
 		end)
 		if ok then
@@ -1627,15 +1630,34 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 	end
 
 	game:BindToClose(function()
+		local function notifyAll(msg: string, level: string)
+			lastMessage = msg
+			broadcastStatus(nil)
+			for _, connected in Players:GetPlayers() do
+				pcall(EconomyService.notify, connected, msg, level)
+			end
+		end
+
+		if ownerPlayer and loadSucceeded then
+			notifyAll("Server updating — saving your city…", "warning")
+		end
 		local deadline = os.clock() + SaveConfig.BIND_TO_CLOSE_BUDGET
 		while os.clock() < deadline and saving do
 			task.wait(0.1)
 		end
 		if saving or os.clock() >= deadline then
+			if ownerPlayer and loadSucceeded then
+				notifyAll("Server updating — your last saved city was preserved.", "warning")
+			end
 			return
 		end
-		if ownerPlayer and loadSucceeded and not SaveDataService.saveNow("shutdown") then
-			return
+		if ownerPlayer and loadSucceeded then
+			local saved = SaveDataService.saveNow("shutdown")
+			if not saved then
+				notifyAll("Server updating — your last saved city was preserved.", "warning")
+				return
+			end
+			notifyAll("Server updating, your city is saved.", "success")
 		end
 		releaseLock()
 	end)

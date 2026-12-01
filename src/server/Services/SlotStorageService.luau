@@ -24,6 +24,34 @@ local function studioFallbackAllowed(): boolean
 	return RunService:IsStudio() and SaveConfig.ALLOW_MEMORY_FALLBACK
 end
 
+local function hasBudget(requestType: Enum.DataStoreRequestType): boolean
+	local ok, budget = pcall(function()
+		return DataStoreService:GetRequestBudgetForRequestType(requestType)
+	end)
+	return not ok or typeof(budget) ~= "number" or budget >= 1
+end
+
+local function readIndexWithRetry(userId: number): (boolean, any)
+	local lastResult: any = nil
+	for attempt = 1, 3 do
+		if hasBudget(Enum.DataStoreRequestType.GetAsync) then
+			local ok, value = pcall(function()
+				return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
+			end)
+			if ok then
+				return true, value
+			end
+			lastResult = value
+		else
+			lastResult = "Index read budget exhausted"
+		end
+		if attempt < 3 then
+			task.wait(0.25 * attempt)
+		end
+	end
+	return false, lastResult
+end
+
 local function enableStudioMemoryFallback(): boolean
 	if cloudIndexRead or not studioFallbackAllowed() then
 		return false
@@ -93,9 +121,7 @@ function SlotStorageService.getIndex(player: Player): (SlotStorageCore.SlotIndex
 		end
 		return nil, "City slot storage is unavailable. Please retry later."
 	end
-	local ok, value = pcall(function()
-		return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
-	end)
+	local ok, value = readIndexWithRetry(userId)
 	if not ok then
 		if enableStudioMemoryFallback() then
 			return readMemoryIndex(userId), nil
@@ -148,28 +174,29 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 	for attempt = 1, 3 do
 		local validIndex = true
 		local expected = safeSummary
-		local ok = pcall(function()
-			local updated = indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
-				local index = if value == nil
-					then SlotStorageCore.emptyIndex(userId)
-					else SlotStorageCore.validateIndex(value, userId)
-				if not index then
-					validIndex = false
-					return nil
-				end
-				local copy = table.clone(index)
-				copy.slots = table.clone(index.slots)
-				expected = SlotStorageCore.mergeSummary(index.slots[safeSummary.slot], safeSummary)
-				copy.slots[safeSummary.slot] = expected
-				return copy
+		local ok = false
+		if hasBudget(Enum.DataStoreRequestType.UpdateAsync) then
+			ok = pcall(function()
+				local updated = indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
+					local index = if value == nil
+						then SlotStorageCore.emptyIndex(userId)
+						else SlotStorageCore.validateIndex(value, userId)
+					if not index then
+						validIndex = false
+						return nil
+					end
+					local copy = table.clone(index)
+					copy.slots = table.clone(index.slots)
+					expected = SlotStorageCore.mergeSummary(index.slots[safeSummary.slot], safeSummary)
+					copy.slots[safeSummary.slot] = expected
+					return copy
+				end)
+				local verifiedIndex = SlotStorageCore.validateIndex(updated, userId)
+				validIndex = validIndex and verifiedIndex ~= nil
 			end)
-			local verifiedIndex = SlotStorageCore.validateIndex(updated, userId)
-			validIndex = validIndex and verifiedIndex ~= nil
-		end)
+		end
 		if ok and validIndex then
-			local verifyOk, updated = pcall(function()
-				return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
-			end)
+			local verifyOk, updated = readIndexWithRetry(userId)
 			local verified = if verifyOk then SlotStorageCore.validateIndex(updated, userId) else nil
 			if
 				verified
@@ -207,9 +234,7 @@ function SlotStorageService.getIndexState(userId: number): SlotStorageCore.SlotI
 		end
 		return nil
 	end
-	local ok, value = pcall(function()
-		return indexStore:GetAsync(SlotStorageCore.indexKey(userId), freshRead)
-	end)
+	local ok, value = readIndexWithRetry(userId)
 	if not ok then
 		if enableStudioMemoryFallback() then
 			return readMemoryIndex(userId)
