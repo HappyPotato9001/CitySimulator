@@ -548,7 +548,7 @@ local function refreshPreview()
 	elseif currentTool == "TrafficLight" or currentTool == "StopSign" then
 		clearPreview()
 		ensurePreviewFolder()
-		local c = if currentTool == "TrafficLight" then Color3.fromRGB(40, 200, 60) else Color3.fromRGB(220, 60, 50)
+		local c = if currentTool == "TrafficLight" then Theme.Colors.toolTrafficLight else Theme.Colors.toolStopSign
 		makePreviewPart(hoverX, hoverZ, c, 0.9)
 		local cost = if currentTool == "TrafficLight"
 			then RoadCatalog.TRAFFIC_LIGHT_COST
@@ -579,7 +579,7 @@ local function refreshPreview()
 	elseif currentTool == "BusRoute" then
 		clearPreview()
 		ensurePreviewFolder()
-		makePreviewPart(hoverX, hoverZ, Color3.fromRGB(50, 110, 200), 0.5)
+		makePreviewPart(hoverX, hoverZ, Theme.Colors.accent, 0.5)
 		showCostBillboard(hoverX, hoverZ, string.format("Route draft: %d stops · click stops", #routeDraftStops), true)
 	else
 		local ck = conduitKindFromTool(currentTool)
@@ -596,7 +596,7 @@ local function refreshPreview()
 			clearPreview()
 			ensurePreviewFolder()
 			local valid = PlacementRules.canPreviewOfficeTower(hoverX, hoverZ, officeTowerRotation)
-			local color = if valid then Color3.fromRGB(75, 170, 220) else Theme.Colors.previewInvalid
+			local color = if valid then Theme.Colors.zoneTint else Theme.Colors.previewInvalid
 			for dx = 0, 1 do
 				for dz = 0, 1 do
 					local x, z = hoverX + dx, hoverZ + dz
@@ -657,14 +657,14 @@ local function refreshPreview()
 		if currentTool == "PlantTree" then
 			clearPreview()
 			ensurePreviewFolder()
-			makePreviewPart(hoverX, hoverZ, Color3.fromRGB(50, 130, 60), 0.7)
+			makePreviewPart(hoverX, hoverZ, Theme.Colors.toolTree, 0.7)
 			showCostBillboard(hoverX, hoverZ, "$75 · Tree", true)
 			return
 		end
 		if currentTool == "RegionalGate" then
 			clearPreview()
 			ensurePreviewFolder()
-			makePreviewPart(hoverX, hoverZ, Color3.fromRGB(80, 90, 110), 0.85)
+			makePreviewPart(hoverX, hoverZ, Theme.Colors.toolRegionalGate, 0.85)
 			showCostBillboard(
 				hoverX,
 				hoverZ,
