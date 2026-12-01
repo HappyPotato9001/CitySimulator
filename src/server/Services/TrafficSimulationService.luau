@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local Log = require(ReplicatedStorage.Shared.Log)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -541,7 +542,7 @@ function TrafficSimulationService.generateTrips(agg: Types.CityAggregates, trans
 
 	if TrafficConfig.DEBUG and os.clock() - lastDebug > TrafficConfig.DEBUG_LOG_INTERVAL then
 		lastDebug = os.clock()
-		print(
+		Log.debug(
 			string.format(
 				"[Traffic] active=%d spawned=%d completed=%d failed=%d cong=%d",
 				countVehicles(),
