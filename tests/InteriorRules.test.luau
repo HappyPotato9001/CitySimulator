@@ -26,6 +26,18 @@ check(
 check("Front door reach includes the exact limit", rules.canReach(12, 0, 12))
 check("Distant and behind-door positions rejected", not rules.canReach(12.01, 0, 12) and not rules.canReach(1, -1, 12))
 check("Non-finite positions rejected", not rules.canReach(0 / 0, 1, 12) and not rules.canReach(1, math.huge, 12))
+check(
+	"Negative distance, -inf frontage, and NaN frontage rejected",
+	not rules.canReach(-0.1, 1, 12) and not rules.canReach(1, -math.huge, 12) and not rules.canReach(1, 0 / 0, 12)
+)
+check(
+	"Tower upper floor counts toward active room cap (Normal 3, Low 1)",
+	rules.canAdmit(false, 2, 1, false)
+		and not rules.canAdmit(false, 3, 1, false)
+		and not rules.canAdmit(true, 1, 1, false)
+)
+local ReleaseConfig = require("../src/shared/ReleaseConfig")
+check("Tower interiors flag defaults OFF", ReleaseConfig.ENABLE_TOWER_INTERIORS == false)
 local bucket = { tokens = rules.BURST, updatedAt = 0 }
 local admitted = 0
 for _ = 1, rules.BURST do
