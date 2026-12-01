@@ -112,10 +112,49 @@ do
 	check("restore accepts the matching tombstone", restore(slot) == backups[slot.backupKey])
 	check("restore refuses a live slot", restore({ schemaVersion = 4, cityName = "Live City" }) == nil)
 	local repeatOk = SlotDeletionCore.delete(7, 2, adapter)
+	local slotAfterRepeat, _, keysAfterRepeat = inspect()
 	check(
 		"repeated delete resumes without changing the tombstone",
-		repeatOk and SlotDeletionCore.isTombstone(inspect(), 7, 2)
+		repeatOk
+			and SlotDeletionCore.isTombstone(slotAfterRepeat, 7, 2)
+			and slotAfterRepeat.backupKey == slot.backupKey
+			and slotAfterRepeat.deletedAt == slot.deletedAt
+			and #keysAfterRepeat == 1
 	)
+	local wrongTombstone = clone(slot)
+	wrongTombstone.deletedAt += 1
+	check("restore refuses a mismatched tombstone", restore(wrongTombstone) == nil)
+	local badBackup = clone(backups[slot.backupKey])
+	badBackup.cityName = "Tampered Backup"
+	local badRestore = SlotDeletionCore.restoreTransform(7, 2, slot, badBackup, SlotDataIntegrity.matches)
+	check("restore refuses a corrupt backup", badRestore(slot) == nil)
+	local newCity = { schemaVersion = 4, ownerUserId = 7, cityName = "Fresh City", meta = { gameVersion = "0.2.0" } }
+	local replaceFn = SlotDeletionCore.replaceTombstoneTransform(7, 2, slot, newCity)
+	check("replaceTombstoneTransform atomically replaces matching tombstone", replaceFn(slot) == newCity)
+	check(
+		"replaceTombstoneTransform cancels if slot was restored concurrently",
+		replaceFn(backups[slot.backupKey]) == nil
+	)
+	check("replaceTombstoneTransform cancels on mismatched tombstone", replaceFn(wrongTombstone) == nil)
+end
+
+do
+	local maxUserId = 9007199254740992
+	local key0 = SlotDeletionCore.backupKey(maxUserId, 3, 1800000000, 0, "deadbeef", "a1b2c3d4")
+	local key1 = SlotDeletionCore.backupKey(maxUserId, 3, 1800000000, 1, "deadbeef", "a1b2c3d4")
+	check("backupKey fits within 50 chars for 16-digit UserId", #key0 <= 50 and #key1 <= 50 and key0 ~= key1)
+end
+
+do
+	local preservedFlag = false
+	local adapter = fixture()
+	local baseWriteEmpty = adapter.writeEmptySummary
+	adapter.writeEmptySummary = function(preserveMigrationTombstone)
+		preservedFlag = preserveMigrationTombstone == true
+		return baseWriteEmpty(preserveMigrationTombstone)
+	end
+	local ok = SlotDeletionCore.delete(7, 1, adapter)
+	check("deleting slot 1 requests preserving completed migration tombstone", ok and preservedFlag)
 end
 
 do

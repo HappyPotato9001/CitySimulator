@@ -60,6 +60,13 @@ local function makeAdapter(schemaVersion: number, options: any?)
 			legacyReads += 1
 			return true, legacy, nil
 		end,
+		mutateLegacy = function(newName: string)
+			legacy = clone(legacy)
+			legacy.cityName = newName
+		end,
+		dropStage = function()
+			stage = nil
+		end,
 		readIndexState = function()
 			local summary = state or {}
 			if indexMarked then
@@ -102,6 +109,10 @@ local function makeAdapter(schemaVersion: number, options: any?)
 			return true, slot, nil
 		end,
 		writeSlotIfEmpty = function(value)
+			if options.failSlotWriteOnce then
+				options.failSlotWriteOnce = false
+				return false, nil, "simulated crash before slot write"
+			end
 			if slot == nil then
 				slot = clone(value)
 				if options.changeSlotAfterWrite then
@@ -371,6 +382,40 @@ do
 			result == "complete" and original == slot and retained == stage
 		)
 	end
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failSlotWriteOnce = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	local slotAfterFirst, _, stageAfterFirst, stateAfterFirst, readsAfterFirst = inspect()
+	-- Interleave: mutate legacy mid-migration after copying index is persisted
+	adapter.mutateLegacy("Legacy Edited Mid-Migration")
+	local second = SlotMigrationCore.run(99, "u_99", adapter)
+	local slotAfterSecond, markedAfterSecond, _, _, readsAfterSecond = inspect()
+	check(
+		"legacy changing mid-migration: staging wins and legacy is never reread",
+		first == "retry"
+			and slotAfterFirst == nil
+			and stageAfterFirst ~= nil
+			and stateAfterFirst.migrationState == "copying"
+			and second == "migrated"
+			and markedAfterSecond
+			and slotAfterSecond.cityName == "Old City"
+			and readsAfterFirst == 1
+			and readsAfterSecond == 1
+	)
+end
+
+do
+	local adapter, inspect = makeAdapter(4, { failSlotWriteOnce = true })
+	local first = SlotMigrationCore.run(99, "u_99", adapter)
+	adapter.dropStage()
+	local retry = SlotMigrationCore.run(99, "u_99", adapter)
+	local slotAfter, markedAfter, _, _, readsAfter = inspect()
+	check(
+		"missing staging during copying retry fails closed without rereading legacy",
+		first == "retry" and retry == "retry" and slotAfter == nil and not markedAfter and readsAfter == 1
+	)
 end
 
 print(string.format("%d pure migration checks passed", checks))

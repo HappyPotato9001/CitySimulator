@@ -99,5 +99,9 @@ check(
 	"soft-delete backup retention is at least 30 days",
 	SlotStorageCore.deleteBackupExpiry(deletedAt) - deletedAt >= 30 * 24 * 60 * 60
 )
+check(
+	"migrationStageKey fits within 50 chars for 16-digit UserId",
+	#SlotStorageCore.migrationStageKey(9007199254740992, 1, "u_9007199254740992:4:1234abcd", "1234abcd") <= 50
+)
 
 print(string.format("%d pure slot checks passed", checks))
