@@ -43,34 +43,51 @@ Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblo
 
 ## Content maturity questionnaire notes
 
-Answer the Creator Dashboard questionnaire from the actual published build. Review violence/disasters and emergency scenarios, user-generated text (city/district names are filtered through Roblox TextService), social/co-op interactions, simulated gambling/purchases if ever added, and any user data or external links. Re-answer after a content or monetization change; do not infer answers from the game's city-builder genre alone.
+Answer the Creator Dashboard questionnaire from the actual published build. Review violence/disasters and emergency scenarios, user-generated text (city, district, and bus-route names are filtered fail-closed through Roblox `TextService`, including names restored from legacy saves), social/co-op interactions (shared host city with guests view-only by default), simulated gambling/purchases if ever added (currently none; `ENABLE_MONETIZATION = false`), and any user data or external links (currently none). Re-answer after any content or monetization change; do not infer answers from the game's city-builder genre alone.
+
+## Privacy and data storage notes
+
+The experience stores only gameplay city state, per-user slot metadata, and server-lease records in Roblox DataStores keyed by Roblox `UserId` — no external servers, third-party SDKs, or monetization/ProcessReceipt hooks exist:
+
+- **`CitySimulator_City_v1`:**
+  - `u_<UserId>_s<1..3>` — active player city slots (schema v4 for ordinary cities; lazy v5 only when a 2×2 office tower is present; zero interior/presentation state saved).
+  - `u_<UserId>` — legacy single-city key, **read-only** during migration and never overwritten or deleted by game code.
+  - `u_<UserId>_s<1..3>_stage_<checksum8>_<sourceChecksum8>` — **retained migration staging copy** written once during legacy migration and preserved until manual maintenance or an official deletion request.
+  - `u_<UserId>_s<1..3>_b<timeHex>_<attemptHex>_<checksum8>[_<token4>]` — **deleted-slot recovery backup** written and verified before any slot tombstone and retained for at least 30 days (never auto-purged).
+- **`CitySimulator_SlotIndex_v1`:** `u_<UserId>` — lightweight 3-slot summaries (filtered city name, population, save timestamp, schema/app versions, migration retention metadata).
+- **`CitySimulator_Lock_v1`:** `u_<UserId>` and `u_<UserId>_s<1..3>` — transient server session leases (`LOCK_TTL_SECONDS = 90`s).
+- **Analytics (`ReleaseAnalytics.luau`):** Disabled by default (`ReleaseConfig.ENABLE_ANALYTICS = false`). Even if enabled later, it logs only coarse onboarding/server-error counters stamped with `ReleaseConfig.VERSION` and records zero personal data, zero player-authored text, and zero save/DataStore payloads.
+- **Right-to-erasure / player-data deletion requests:** Inventory and clear **all** key families for the target `UserId` across all three DataStores (legacy `u_<UserId>`, slots `u_<UserId>_s1..3`, all deleted-slot backups `*_b*`, all retained or orphan staging copies `*_stage_*`, slot index `u_<UserId>`, and locks) BEFORE removing the `CitySimulator_SlotIndex_v1` entry that indexes staging keys.
 
 ## Current release blockers
 
-The local release pass built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua 0 diffs, Selene 0 errors / 126 warnings, `luau-analyze` clean on pure non-Roblox shared modules and `FacadeStyle`/`FirstCityRules` tests), audited all 69 remotes (58 RemoteFunctions + 11 RemoteEvents) and server caps, hardened DataStore budget/retry/graceful shutdown (`"Server updating, your city is saved."`), and passed 8 Lune pure-logic suites. Presentation polish additionally verified `>= 44` px touch targets, touch hold-reveal tooltips, two-finger touch camera pan during tool placement, colorblind-safe overlay ramps, reduced-motion flash suppression, `StudioPerfHarness` (`RunService:IsStudio()`), vehicle pooling & Low/Med/High LOD/capping, `Log` module Studio gating, removed dead `LegacyToolHosts`, and added default-OFF `ReleaseAnalytics` (`ENABLE_ANALYTICS = false`, zero personal/save data). An in-memory Lune dry-run of `tests/StudioSaveSizeHarness.server.luau` validated Small (36.8 KB / 0.88%), Medium (231.8 KB / 5.53%), and Large (626.9 KB / 14.95%) well below the 50% compaction threshold (compaction not implemented; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). Roblox Studio device, gamepad, live multiplayer, DataStore, MicroProfiler, and published listing verification remain **Not run**. The build has not been published.
+The RC closeout pass (`0.2.0`) built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua `--check` exit 0, Selene 0 errors / 126 style/non-bug warnings, `luau-analyze 0.748` passing on all 15 pure shared modules and failing only on the 79 Roblox-API/require-dependent files lacking engine defs), audited and hardened all 69 remotes (58 RemoteFunctions + 11 RemoteEvents: centralized `worldGate`, 10s `RequestManualSave` cooldown, `SetSimSpeed` readiness/session-ended guards, server caps, `TextService` filtering), verified DataStore safety invariants and graceful `BindToClose` shutdown, routed verbose save/economy prints through Studio-gated `Log.debug`, added first-run mobile Low (`1`) default quality without altering existing saves or schema, documented broke-with-no-income recovery options in [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) (awaiting decision), and passed all 8 Lune pure-logic suites (`FacadeStyle` 90+3, `FirstCityRules` 5 groups, `InteriorRules` 25, `LargeBuildingRules` 14, `SaveValidator` 28, `SlotDeletionCore` 17, `SlotMigrationCore` 27, `SlotStorageCore` 28 checks). An in-memory Lune `@lune/serde` dry-run matching `tests/StudioSaveSizeHarness.server.luau` measured Small (`36,738` B / `0.88%`), Medium (`231,784` B / `5.53%`), and Large (`626,922` B / `14.95%`) — well below the 50% compaction threshold (compaction not needed; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). All Roblox Studio device, gamepad, live multiplayer, DataStore, MicroProfiler, and published listing checks remain **Not run**. The build has not been published.
 
-- **Do not publish publicly yet.** Blockers are ordered by dependency:
-  1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.
-  2. Test the legacy-copy integration against v1/v2/v3/v4/corrupt saves with disposable test accounts and verify the original legacy key is unchanged.
-  3. Run the Studio-only size harness and record measured small/medium/large bytes. If large is over roughly half the cap, present compaction savings and migration impact before implementation; see [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md).
-  4. Complete separate-experience DataStore, host/guest, host-leave, shutdown, remote fuzz, and old-save tests in [TEST_PLAN.md](TEST_PLAN.md); all Studio results remain **Not run**.
-  5. Verify mobile/tablet safe areas and touch, then record MicroProfiler/instance/memory results.
-  6. Resolve static analyzer setup (Roblox definitions/source mapping); StyLua passes and Selene has 0 errors with 126 warnings. See [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md).
-  7. Select and clear an original public title and listing art; see [ASSETS_NEEDED.md](ASSETS_NEEDED.md).
-- The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented. Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
-- Source version is `0.2.0`; publish only to a private test experience until the ordered Studio checks above pass. No public release has been made from this workspace.
+- **Do not publish publicly yet.** Run the ordered 9-step Studio test sequence in [TEST_PLAN.md](TEST_PLAN.md#ordered-rc-studio-test-sequence-run-in-this-exact-order--all-not-run) in a separate private test experience first:
+  1. Slot and migration tests (`SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `TEXT-1`, `REM-1`) against disposable accounts, confirming legacy keys remain unchanged.
+  2. Tower save/load with `ENABLE_LARGE_BUILDINGS` on and off (`TWR-1`..`TWR-3`).
+  3. Entering buildings across desktop, mobile emulator, and two clients (`Single-cell interiors (Phase 18)`).
+  4. Host leave with successful and failed final saves, evacuation, session-end modal, and Return to Menu teleport (`MP-1`..`MP-3`, `SLOT-9`).
+  5. DataStore outage / failure safety and Studio temporary-slot fallback (`DS-2`, `DS-3`, `SLOT-5`).
+  6. HUD flag (`ENABLE_HUD_LAYOUT`) on and off (`HUD-1`).
+  7. Real phone safe areas, touch targets, two-finger pan, and first-run mobile Low quality default (`MOB-1`..`MOB-3`).
+  8. MicroProfiler captures at Small, Medium, and Large city sizes plus Studio `SIZE-1` (`PERF-1`..`PERF-3`, `SIZE-1`).
+  9. Watching one uncoached new player using [FIRST_CITY_OBSERVER.md](FIRST_CITY_OBSERVER.md) (`First ten minutes`).
+  10. Select and clear an original public title, listing art, and optional licensed UI sound assets (`ASSETS_NEEDED.md`); choose an option from [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) if broke-state recovery is desired before launch.
+- The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented (and not needed at 14.95% Large-city utilization). Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
+- Source version is `0.2.0`; publish only to a private test experience until all ordered Studio checks pass. No public release has been made from this workspace.
 
 ## Creator Dashboard checklist
 
-- [ ] Choose a cleared original experience title; `City Simulator` is a working folder/project label only.
-- [ ] Add original description, icon, thumbnails, and tags. Draft copy/art direction is in [PHASE17.md](PHASE17.md); create/licence the assets before upload.
+- [ ] Choose a cleared original experience title; `City Simulator` is a working folder/project label only (draft working title `City Foundry` in `release/LISTING.md`).
+- [ ] Add original description, icon, thumbnails, and tags (`release/LISTING.md` / `ASSETS_NEEDED.md`); upload licensed UI audio IDs to `FeedbackSounds.luau` if UI audio is desired.
 - [ ] Set max players only after host/guest and performance tests; current world model allows one active host city per server.
-- [ ] Select supported devices only after desktop and mobile emulator tests pass; landscape is configured but touch usability is not verified.
-- [ ] Complete the content maturity questionnaire based on actual gameplay and user-generated content features.
-- [ ] Review privacy/data collection disclosures. The game uses Roblox DataStores for city saves; no monetization, ProcessReceipt, or external links exist, and `src/server/Services/ReleaseAnalytics.luau` is disabled by default (`ReleaseConfig.ENABLE_ANALYTICS = false`) and logs no personal data or save events.
-- [ ] Enable API Services only in a separate published test experience for DataStore tests; verify live DataStore behavior in the intended production experience after rollout planning.
-- [ ] Set private-server access and pricing only after visiting/co-op behavior is implemented and tested.
-- [ ] Review accessibility, text readability, color contrast, and community-standard compliance on supported screen sizes.
+- [ ] Select supported devices only after desktop, mobile emulator, and real-phone tests pass; keep Gamepad marked partial until virtual-cursor grid targeting exists.
+- [ ] Complete the content maturity questionnaire based on actual gameplay and user-generated text features.
+- [ ] Review privacy/data disclosures matching the **Privacy and data storage notes** above (including retained migration staging copies, 30-day deleted-slot backups, and default-OFF `ReleaseAnalytics`).
+- [ ] Enable API Services only in a separate published test experience for DataStore tests; keep production experience private until the test-experience rollout passes.
+- [ ] Set private-server access and pricing only after visiting/co-op behavior is tested (`ENABLE_MONETIZATION = false`).
+- [ ] Review accessibility, text readability, color contrast, reduced motion, and community-standard compliance on supported screen sizes.
 
 ## Release limitations
 
@@ -82,10 +99,10 @@ The local release pass built the place (`CitySimulator.rbxlx`), verified the fou
 
 ## Verification and next blockers
 
-- Use [TEST_PLAN.md](TEST_PLAN.md) for step-by-step Studio checks and its Not run results ledger.
+- Use [TEST_PLAN.md](TEST_PLAN.md) for the ordered 9-step RC Studio sequence and its **Not run** results ledger.
 - The slot storage, menu, and legacy-copy implementation is in [SLOT_MIGRATION_PLAN.md](SLOT_MIGRATION_PLAN.md). It has not yet been tested in a published Roblox test experience.
-- Large-city measurement and compaction gates are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md). No synthetic-size measurements exist yet; compaction is not implemented.
-- Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). The approved tool binaries are installed locally under the ignored `tools/bin/` folder; they are not bundled into the Roblox place.
+- Large-city measurement and compaction gates are in [SAVE_SIZE_PLAN.md](SAVE_SIZE_PLAN.md). The Lune dry-run measured Large at `626,922` B (`14.95%` of 4 MiB); Studio `HttpService:JSONEncode` (`SIZE-1`) remains **Not run** and compaction is not implemented.
+- Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). The approved tool binaries are installed locally under the ignored `.tools/` folder; they are not bundled into the Roblox place.
 
 
 
