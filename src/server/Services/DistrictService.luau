@@ -201,6 +201,9 @@ function DistrictService.paintCells(cells: { { x: number, z: number } }, erase: 
 
 	if erase then
 		for _, c in cells do
+			if typeof(c) ~= "table" or typeof(c.x) ~= "number" or typeof(c.z) ~= "number" then
+				continue
+			end
 			local x, z = math.floor(c.x), math.floor(c.z)
 			if not GridUtil.inBounds(x, z) then
 				continue
@@ -228,6 +231,9 @@ function DistrictService.paintCells(cells: { { x: number, z: number } }, erase: 
 	local d = districts[id]
 	local added = 0
 	for _, c in cells do
+		if typeof(c) ~= "table" or typeof(c.x) ~= "number" or typeof(c.z) ~= "number" then
+			continue
+		end
 		local x, z = math.floor(c.x), math.floor(c.z)
 		if not GridUtil.inBounds(x, z) then
 			continue

@@ -571,11 +571,19 @@ function RoadService.placeRoad(
 
 	local path: { Types.GridCoord }
 	if typeof(waypoints) == "table" and #waypoints >= 2 then
+		if #waypoints > 32 then
+			return { ok = false, message = "Too many road waypoints" }
+		end
 		local pts = {}
 		for _, w in waypoints do
-			if typeof(w) == "table" and typeof(w.x) == "number" and typeof(w.z) == "number" then
-				table.insert(pts, { x = math.floor(w.x), z = math.floor(w.z) })
+			if typeof(w) ~= "table" or typeof(w.x) ~= "number" or typeof(w.z) ~= "number" then
+				return { ok = false, message = "Invalid road waypoint" }
 			end
+			local wx, wz = math.floor(w.x), math.floor(w.z)
+			if not GridUtil.inBounds(wx, wz) then
+				return { ok = false, message = "Road waypoint out of bounds" }
+			end
+			table.insert(pts, { x = wx, z = wz })
 		end
 		if #pts < 2 then
 			return { ok = false, message = "Need at least 2 waypoints" }

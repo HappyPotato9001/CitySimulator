@@ -218,10 +218,15 @@ function MegaProjectService.place(player: Player, kind: string, x: number, z: nu
 	end
 
 	local active = 0
+	local total = 0
 	for _, p in projects do
+		total += 1
 		if not p.complete then
 			active += 1
 		end
+	end
+	if total >= 24 then
+		return { ok = false, message = "Mega-project limit reached" }
 	end
 	if active >= MegaProjectConfig.MAX_ACTIVE then
 		return { ok = false, message = "Too many active mega-projects" }

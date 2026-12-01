@@ -643,8 +643,14 @@ bindRF(remotes.PlaceUtilityLine, "PlaceUtilityLine", function(player, kind, star
 	if gate then
 		return gate
 	end
-	if typeof(kind) ~= "string" then
-		return { ok = false, message = "Invalid utility kind" }
+	if
+		typeof(kind) ~= "string"
+		or typeof(startX) ~= "number"
+		or typeof(startZ) ~= "number"
+		or typeof(endX) ~= "number"
+		or typeof(endZ) ~= "number"
+	then
+		return { ok = false, message = "Invalid utility line arguments" }
 	end
 	local result = UtilityService.placeConduitLine(player, kind, startX, startZ, endX, endZ)
 	if result and result.ok then
@@ -658,6 +664,9 @@ bindRF(remotes.PlaceUtilityFacility, "PlaceUtilityFacility", function(player, ki
 	if gate then
 		return gate
 	end
+	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid utility facility arguments" }
+	end
 	local result = UtilityService.placeFacility(player, kind, x, z)
 	if result and result.ok then
 		afterMutate()
@@ -670,6 +679,9 @@ bindRF(remotes.PlaceBusStop, "PlaceBusStop", function(player, x, z)
 	if gate then
 		return gate
 	end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid bus stop coordinates" }
+	end
 	local result = TransitService.placeBusStop(player, x, z)
 	if result and result.ok then
 		afterMutate()
@@ -681,6 +693,9 @@ bindRF(remotes.CreateBusRoute, "CreateBusRoute", function(player, stopIds, name)
 	local gate = worldGate()
 	if gate then
 		return gate
+	end
+	if typeof(stopIds) ~= "table" or (name ~= nil and typeof(name) ~= "string") then
+		return { ok = false, message = "Invalid bus route arguments" }
 	end
 	local filteredName: string? = nil
 	if name ~= nil then
@@ -704,6 +719,9 @@ bindRF(remotes.DeleteBusRoute, "DeleteBusRoute", function(player, routeId)
 	local gate = worldGate()
 	if gate then
 		return gate
+	end
+	if typeof(routeId) ~= "string" then
+		return { ok = false, message = "Invalid bus route id" }
 	end
 	local result = TransitService.deleteRoute(player, routeId)
 	if result and result.ok then
@@ -966,6 +984,9 @@ bindRF(remotes.PlaceCivic, "PlaceCivic", function(player, kind, x, z)
 	if gate then
 		return gate
 	end
+	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid civic building arguments" }
+	end
 	local result = PublicServiceService.placeCivic(player, kind, x, z)
 	if result and result.ok then
 		afterMutate()
@@ -986,6 +1007,9 @@ bindRF(remotes.SetServiceBudgets, "SetServiceBudgets", function(player, budgets)
 end)
 
 bindRF(remotes.CreateDistrict, "CreateDistrict", function(player, name)
+	if name ~= nil and typeof(name) ~= "string" then
+		return { ok = false, message = "Invalid district name" }
+	end
 	local filteredName: string? = nil
 	if name ~= nil then
 		if not TextFilteringService then
@@ -1005,6 +1029,9 @@ bindRF(remotes.CreateDistrict, "CreateDistrict", function(player, name)
 end)
 
 bindRF(remotes.PaintDistrict, "PaintDistrict", function(_player, cells, erase)
+	if typeof(cells) ~= "table" or (erase ~= nil and typeof(erase) ~= "boolean") then
+		return { ok = false, message = "Invalid district paint arguments" }
+	end
 	local result = DistrictService.paintCells(cells, erase == true)
 	if result and result.ok then
 		afterMutate()
@@ -1013,8 +1040,8 @@ bindRF(remotes.PaintDistrict, "PaintDistrict", function(_player, cells, erase)
 end)
 
 bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, districtId, policies)
-	if typeof(districtId) ~= "string" then
-		return { ok = false, message = "Invalid district" }
+	if typeof(districtId) ~= "string" or typeof(policies) ~= "table" then
+		return { ok = false, message = "Invalid district policies" }
 	end
 	local result = DistrictService.setPolicies(districtId, policies)
 	if result and result.ok then
@@ -1053,6 +1080,9 @@ bindRF(remotes.DeleteDistrict, "DeleteDistrict", function(_player, districtId)
 end)
 
 bindRF(remotes.SetActiveDistrict, "SetActiveDistrict", function(_player, districtId)
+	if districtId ~= nil and typeof(districtId) ~= "string" then
+		return { ok = false, message = "Invalid district" }
+	end
 	local id = if typeof(districtId) == "string" then districtId else nil
 	return DistrictService.setActiveDistrict(id)
 end)
@@ -1061,6 +1091,9 @@ bindRF(remotes.PlaceAttraction, "PlaceAttraction", function(player, kind, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
+	end
+	if typeof(kind) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid attraction arguments" }
 	end
 	local result = TourismService.place(player, kind, x, z)
 	if result and result.ok then
@@ -1073,6 +1106,9 @@ bindRF(remotes.PlaceRegionalGate, "PlaceRegionalGate", function(player, x, z)
 	local gate = worldGate()
 	if gate then
 		return gate
+	end
+	if typeof(x) ~= "number" or typeof(z) ~= "number" then
+		return { ok = false, message = "Invalid regional gate coordinates" }
 	end
 	local result = TradeService.placeConnection(player, x, z)
 	if result and result.ok then
@@ -1111,6 +1147,9 @@ bindRF(remotes.SetWeather, "SetWeather", function(player, weatherId)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set weather" }
 	end
+	if weatherId ~= nil and typeof(weatherId) ~= "string" then
+		return { ok = false, message = "Invalid weather setting" }
+	end
 	return EnvironmentService.setManualWeather(weatherId)
 end)
 
@@ -1124,6 +1163,9 @@ bindRF(remotes.RebuildStreetFurniture, "RebuildStreetFurniture", function(player
 end)
 
 bindRF(remotes.SetGameplayMode, "SetGameplayMode", function(player, mode)
+	if typeof(mode) ~= "string" then
+		return { ok = false, message = "Invalid mode" }
+	end
 	return GameplayModeService.setMode(player, mode)
 end)
 
@@ -1181,10 +1223,16 @@ bindRF(remotes.ExitInterior, "ExitInterior", function(player, ...)
 end)
 
 bindRF(remotes.RequestNearestVehicle, "RequestNearestVehicle", function(player, target)
+	if target ~= nil and typeof(target) ~= "string" then
+		return { ok = false, message = "Invalid vehicle target" }
+	end
 	return PlayableVehicleService.getNearestVehicleInfo(player, target)
 end)
 
 bindRF(remotes.QueryCitizen, "QueryCitizen", function(player, citizenId)
+	if citizenId ~= nil and typeof(citizenId) ~= "string" then
+		return { ok = false, message = "Invalid citizen id" }
+	end
 	return CitizenPresentationService.queryCitizen(player, citizenId)
 end)
 
