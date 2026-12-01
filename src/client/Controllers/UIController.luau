@@ -82,7 +82,6 @@ local taxResBox: TextBox
 local taxComBox: TextBox
 local taxIndBox: TextBox
 
-local toolButtons: { [Types.ToolId]: TextButton } = {}
 local speedButtons: { [number]: TextButton } = {}
 local budgetOpen = false
 local statsOpen = false
@@ -139,14 +138,7 @@ local trafficOverlayFolder: Folder? = nil
 local cityView: string? = nil -- Occupancy | LandValue | Status | Zoning
 local cityViewFolder: Folder? = nil
 local cityViewLegend: TextLabel? = nil
-local utilityToolbar: Frame? = nil
-local transitToolbar: Frame? = nil
 local viewsToolbar: Frame? = nil
-local servicesToolbar: Frame? = nil
-local districtsToolbar: Frame? = nil
-local infraToolbar: Frame? = nil
-local tourismToolbar: Frame? = nil
-local megaToolbar: Frame? = nil
 local constructionPanel: Frame? = nil
 local constructionBody: TextLabel? = nil
 local economyPanel: Frame? = nil
@@ -254,9 +246,6 @@ local function setSpeedSelected(speed: number)
 end
 
 local function setToolSelected(tool: Types.ToolId)
-	for id, btn in toolButtons do
-		Components.setSelected(btn, id == tool)
-	end
 	if constructionDock then
 		constructionDock.syncToolSelection(tool)
 	end
@@ -2415,28 +2404,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Theme.applyCorner(costHintLabel, Theme.Radius.sm)
 
 	------------------------------------------------------------------
-	-- Phase 15 construction dock (replaces sprawling bottom toolbar)
+	-- Phase 15 construction dock
 	------------------------------------------------------------------
-	local legacyTools = Instance.new("Folder")
-	legacyTools.Name = "LegacyToolHosts"
-	legacyTools.Parent = gui
-
-	local bottom = panel(legacyTools, "Toolbar", UDim2.fromOffset(1, 1), UDim2.new())
-	bottom.Visible = false
-
-	local function addTool(tool: Types.ToolId, title: string, sub: string, color: Color3?, parentFrame: Frame?)
-		local host = parentFrame or bottom
-		local btn = button(host, tool, title .. "\n" .. sub, UDim2.fromOffset(72, 64))
-		btn.TextSize = Theme.TextSize.xs
-		toolButtons[tool] = btn
-		if color then
-			btn.TextColor3 = color
-		end
-		btn.MouseButton1Click:Connect(function()
-			PlacementController.setTool(tool)
-		end)
-	end
-
 	constructionDock = ConstructionDock.mount(gui, PlacementController, {
 		onBusRouteCreate = function()
 			task.spawn(function()
@@ -2536,115 +2505,6 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	clearViews.MouseButton1Click:Connect(function()
 		setCityView(nil)
 	end)
-
-	-- Legacy toolbars kept for tool registration; Phase 15 dock is primary UX
-	infraToolbar = panel(legacyTools, "InfraToolbar", UDim2.new(0, 780, 0, 72), UDim2.new())
-	infraToolbar.Visible = false
-	Theme.applyPadding(infraToolbar, Theme.Space.sm)
-	local iLayout = Instance.new("UIListLayout")
-	iLayout.FillDirection = Enum.FillDirection.Horizontal
-	iLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	iLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	iLayout.Padding = UDim.new(0, 4)
-	iLayout.Parent = infraToolbar
-	addTool("RoadUpgrade", "Upgrade", "click", Theme.Colors.accent, infraToolbar)
-	addTool(
-		"TrafficLight",
-		"Lights",
-		FormatUtil.money(RoadCatalog.TRAFFIC_LIGHT_COST),
-		Theme.Colors.toolTrafficLight,
-		infraToolbar
-	)
-	addTool("StopSign", "Stop", FormatUtil.money(RoadCatalog.STOP_SIGN_COST), Theme.Colors.toolStopSign, infraToolbar)
-	addTool("TerrainRaise", "Raise", "+/- brush", Theme.Colors.toolTerrainRaise, infraToolbar)
-	addTool("TerrainLower", "Lower", "+/- brush", Theme.Colors.toolTerrainLower, infraToolbar)
-	addTool("TerrainFlatten", "Flatten", "level", Theme.Colors.toolTerrainFlatten, infraToolbar)
-	addTool("TerrainSmooth", "Smooth", "avg", Theme.Colors.toolTerrainSmooth, infraToolbar)
-	local cycleType = button(infraToolbar, "CycleRoadType", "Type [ ]\nStandard", UDim2.fromOffset(88, 56))
-	cycleType.TextSize = Theme.TextSize.xs
-	cycleType.MouseButton1Click:Connect(function()
-		local order = RoadCatalog.ORDER
-		local cur = PlacementController.getRoadType()
-		local idx = 1
-		for i, id in order do
-			if id == cur then
-				idx = i
-				break
-			end
-		end
-		idx = idx % #order + 1
-		local id = order[idx]
-		PlacementController.setRoadType(id)
-		PlacementController.setTool("Road")
-		cycleType.Text = "Type [ ]\n" .. RoadCatalog.get(id).displayName:sub(1, 10)
-	end)
-	local elevBtn = button(infraToolbar, "ElevatedType", "Elevated\nbridge", UDim2.fromOffset(72, 56))
-	elevBtn.TextSize = Theme.TextSize.xs
-	elevBtn.TextColor3 = RoadCatalog.get("Elevated").color
-	elevBtn.MouseButton1Click:Connect(function()
-		PlacementController.setRoadType("Elevated")
-		PlacementController.setTool("Road")
-		Notify.push("Elevated road (bridge) selected", "info")
-	end)
-
-	tourismToolbar = panel(legacyTools, "TourismToolbar", UDim2.new(0, 720, 0, 72), UDim2.new())
-	tourismToolbar.Visible = false
-	Theme.applyPadding(tourismToolbar, Theme.Space.sm)
-	local tourLayout = Instance.new("UIListLayout")
-	tourLayout.FillDirection = Enum.FillDirection.Horizontal
-	tourLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tourLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tourLayout.Padding = UDim.new(0, 4)
-	tourLayout.Parent = tourismToolbar
-	for _, kind in EconomyConfig.ATTRACTION_ORDER do
-		local def = EconomyConfig.ATTRACTIONS[kind]
-		if def then
-			addTool(
-				kind :: Types.ToolId,
-				def.displayName:sub(1, 9),
-				FormatUtil.money(def.cost),
-				def.color,
-				tourismToolbar
-			)
-		end
-	end
-	addTool(
-		"RegionalGate",
-		"Region\nGate",
-		FormatUtil.money(EconomyConfig.CONNECTION_COST),
-		Theme.Colors.toolRegionalGate,
-		tourismToolbar
-	)
-
-	megaToolbar = panel(legacyTools, "MegaToolbar", UDim2.new(0, 720, 0, 72), UDim2.new())
-	megaToolbar.Visible = false
-	Theme.applyPadding(megaToolbar, Theme.Space.sm)
-	local megaLayout = Instance.new("UIListLayout")
-	megaLayout.FillDirection = Enum.FillDirection.Horizontal
-	megaLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	megaLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	megaLayout.Padding = UDim.new(0, 4)
-	megaLayout.Parent = megaToolbar
-	local megaTools = {
-		{ tool = "MegaCentralPark", kind = "CentralPark" },
-		{ tool = "MegaLandmark", kind = "Landmark" },
-		{ tool = "MegaConvention", kind = "ConventionCenter" },
-		{ tool = "MegaStadium", kind = "Stadium" },
-		{ tool = "MegaUniversity", kind = "UniversityCampus" },
-	}
-	for _, entry in megaTools do
-		local def = MegaProjectConfig.PROJECTS[entry.kind]
-		if def then
-			addTool(
-				entry.tool :: Types.ToolId,
-				def.displayName:sub(1, 9),
-				FormatUtil.money(def.cost),
-				def.color,
-				megaToolbar
-			)
-		end
-	end
-	addTool("PlantTree", "Tree", "$75", Theme.Colors.toolTree, megaToolbar)
 
 	-- Construction history in the city menu
 	constructionPanel = panel(
@@ -2783,199 +2643,6 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(positionMapViews)
 	positionMapViews()
-
-	servicesToolbar = panel(legacyTools, "ServicesToolbar", UDim2.new(0, 900, 0, 72), UDim2.new())
-	servicesToolbar.Visible = false
-	Theme.applyPadding(servicesToolbar, Theme.Space.sm)
-	local sLayout = Instance.new("UIListLayout")
-	sLayout.FillDirection = Enum.FillDirection.Horizontal
-	sLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	sLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	sLayout.Padding = UDim.new(0, 4)
-	sLayout.Parent = servicesToolbar
-	for _, kind in ServiceConfig.PLACEABLE_ORDER do
-		local def = ServiceConfig.CIVIC[kind]
-		if def then
-			addTool(
-				kind :: Types.ToolId,
-				def.displayName:sub(1, 10),
-				FormatUtil.money(def.cost),
-				def.color,
-				servicesToolbar
-			)
-		end
-	end
-
-	districtsToolbar = panel(legacyTools, "DistrictsToolbar", UDim2.new(0, 720, 0, 72), UDim2.new())
-	districtsToolbar.Visible = false
-	Theme.applyPadding(districtsToolbar, Theme.Space.sm)
-	local dLayout = Instance.new("UIListLayout")
-	dLayout.FillDirection = Enum.FillDirection.Horizontal
-	dLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	dLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	dLayout.Padding = UDim.new(0, 6)
-	dLayout.Parent = districtsToolbar
-	local newDist = button(districtsToolbar, "NewDist", "New\nDistrict", UDim2.fromOffset(72, 56))
-	newDist.TextSize = Theme.TextSize.xs
-	newDist.MouseButton1Click:Connect(function()
-		task.spawn(function()
-			local ok, result = pcall(function()
-				return remotes.CreateDistrict:InvokeServer(nil)
-			end)
-			if ok and result and result.ok then
-				Notify.push(result.message or "District created", "success")
-				PlacementController.setTool("DistrictPaint")
-			else
-				Notify.push((result and result.message) or "Failed", "error")
-			end
-		end)
-	end)
-	addTool("DistrictPaint", "Paint", "drag", Theme.Colors.accent, districtsToolbar)
-	addTool("DistrictErase", "Erase", "drag", Theme.Colors.danger, districtsToolbar)
-	local themeOrder = { "Suburban", "Traditional", "Modern", "Downtown", "Industrial", "HighStreet", "Historic" }
-	local themeIdx = 2
-	local themeBtn = button(districtsToolbar, "ArchTheme", "Theme\nTraditional", UDim2.fromOffset(88, 56))
-	themeBtn.TextSize = Theme.TextSize.xs
-	local function activeDistrictId(): string?
-		local distId = if lastSelection then lastSelection.districtId else nil
-		if not distId and lastState and lastState.districts and #lastState.districts > 0 then
-			distId = lastState.districts[1].id
-		end
-		return distId
-	end
-	themeBtn.MouseButton1Click:Connect(function()
-		themeIdx = (themeIdx % #themeOrder) + 1
-		local themeId = themeOrder[themeIdx]
-		local def = VisualConfig.ARCH_THEMES[themeId]
-		themeBtn.Text = "Theme\n" .. (if def then def.displayName else themeId)
-		task.spawn(function()
-			local distId = activeDistrictId()
-			if not distId then
-				Notify.push("Create/paint a district first, then set theme", "warning")
-				return
-			end
-			local ok, result = pcall(function()
-				return remotes.SetDistrictPolicies:InvokeServer(distId, { ArchTheme = themeId })
-			end)
-			if ok and result and result.ok then
-				Notify.push("Architecture theme → " .. themeId .. " (new buildings)", "success")
-			else
-				Notify.push((result and result.message) or "Theme failed", "error")
-			end
-		end)
-	end)
-	local function policyToggle(labelText: string, key: string)
-		local b = button(districtsToolbar, key, labelText, UDim2.fromOffset(72, 56))
-		b.TextSize = Theme.TextSize.xs
-		b.MouseButton1Click:Connect(function()
-			task.spawn(function()
-				local distId = activeDistrictId()
-				if not distId then
-					Notify.push("Select/paint a district first", "warning")
-					return
-				end
-				local dist: Types.DistrictData? = nil
-				if lastState and lastState.districts then
-					for _, d in lastState.districts do
-						if d.id == distId then
-							dist = d
-							break
-						end
-					end
-				end
-				local cur = if dist and dist.policies then (dist.policies :: any)[key] == true else false
-				local payload = { [key] = not cur }
-				local ok, result = pcall(function()
-					return remotes.SetDistrictPolicies:InvokeServer(distId, payload)
-				end)
-				if ok and result and result.ok then
-					Notify.push(labelText .. ": " .. (if not cur then "ON" else "OFF"), "success")
-				else
-					Notify.push((result and result.message) or "Policy failed", "error")
-				end
-			end)
-		end)
-	end
-	policyToggle("Energy\nSave", "EnergyConservation")
-	policyToggle("Recycle", "RecyclingPriority")
-	policyToggle("Transit\nBoost", "TransitPriority")
-	local taxBtn = button(districtsToolbar, "TaxAdj", "Tax\n±0", UDim2.fromOffset(64, 56))
-	taxBtn.TextSize = Theme.TextSize.xs
-	local taxStep = 0
-	taxBtn.MouseButton1Click:Connect(function()
-		taxStep = (taxStep + 1) % 5
-		local adj = ({ -2, -1, 0, 1, 2 })[taxStep + 1]
-		taxBtn.Text = string.format("Tax\n%+d", adj)
-		task.spawn(function()
-			local distId = activeDistrictId()
-			if not distId then
-				Notify.push("Select/paint a district first", "warning")
-				return
-			end
-			local ok, result = pcall(function()
-				return remotes.SetDistrictPolicies:InvokeServer(distId, {
-					ResTaxAdj = adj,
-					ComTaxAdj = adj,
-					IndTaxAdj = adj,
-				})
-			end)
-			if ok and result and result.ok then
-				Notify.push(string.format("District tax adj %+d%%", adj), "success")
-			else
-				Notify.push((result and result.message) or "Tax policy failed", "error")
-			end
-		end)
-	end)
-
-	utilityToolbar = panel(legacyTools, "UtilityToolbar", UDim2.new(0, 760, 0, 72), UDim2.new())
-	utilityToolbar.Visible = false
-	Theme.applyPadding(utilityToolbar, Theme.Space.sm)
-	local uLayout = Instance.new("UIListLayout")
-	uLayout.FillDirection = Enum.FillDirection.Horizontal
-	uLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	uLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	uLayout.Padding = UDim.new(0, 4)
-	uLayout.Parent = utilityToolbar
-
-	addTool("PowerLine", "Pwr Line", "$80", UtilityConfig.POWER_LINE_COLOR, utilityToolbar)
-	addTool("SmallPowerPlant", "Sm Plant", "$8k", UtilityConfig.POWER_LINE_COLOR, utilityToolbar)
-	addTool("LargePowerPlant", "Lg Plant", "$22k", UtilityConfig.POWER_LINE_COLOR, utilityToolbar)
-	addTool("Substation", "Substa.", "$2.5k", UtilityConfig.POWER_LINE_COLOR, utilityToolbar)
-	addTool("WaterPipe", "Wtr Pipe", "$70", UtilityConfig.WATER_PIPE_COLOR, utilityToolbar)
-	addTool("WaterTower", "Tower", "$5k", UtilityConfig.WATER_PIPE_COLOR, utilityToolbar)
-	addTool("WaterPump", "Pump", "$7.5k", UtilityConfig.WATER_PIPE_COLOR, utilityToolbar)
-	addTool("SewagePipe", "Sew Pipe", "$70", UtilityConfig.SEWAGE_PIPE_COLOR, utilityToolbar)
-	addTool("SewageOutlet", "Outlet", "$4k", UtilityConfig.SEWAGE_PIPE_COLOR, utilityToolbar)
-	addTool("SewagePlant", "Treat", "$18k", UtilityConfig.SEWAGE_PIPE_COLOR, utilityToolbar)
-
-	transitToolbar = panel(legacyTools, "TransitToolbar", UDim2.new(0, 320, 0, 72), UDim2.new())
-	transitToolbar.Visible = false
-	Theme.applyPadding(transitToolbar, Theme.Space.sm)
-	local tLayout = Instance.new("UIListLayout")
-	tLayout.FillDirection = Enum.FillDirection.Horizontal
-	tLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	tLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	tLayout.Padding = UDim.new(0, 6)
-	tLayout.Parent = transitToolbar
-	addTool("BusStop", "Bus Stop", "$2.5k", TrafficConfig.BUS_STOP_COLOR, transitToolbar)
-	addTool("BusRoute", "Bus Route", "click stops", TrafficConfig.BUS_STOP_COLOR, transitToolbar)
-	local createRouteBtn = button(transitToolbar, "CreateRoute", "Create\nRoute", UDim2.fromOffset(72, 64))
-	createRouteBtn.TextSize = Theme.TextSize.xs
-	createRouteBtn.TextColor3 = Theme.Colors.success
-	createRouteBtn.MouseButton1Click:Connect(function()
-		task.spawn(function()
-			local result = PlacementController.commitBusRoute(nil, TrafficConfig.DEFAULT_BUSES_PER_ROUTE)
-			if result then
-				if result.ok then
-					Notify.push(result.message or "Route created", "success")
-					Feedback.success()
-				else
-					Notify.push(result.message or "Route failed", "error")
-					Feedback.fail()
-				end
-			end
-		end)
-	end)
 
 	------------------------------------------------------------------
 	-- Inspection panel (left — Phase 15)
