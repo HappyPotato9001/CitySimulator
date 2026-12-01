@@ -173,7 +173,9 @@ local function showDeleteConfirmation(slot: number, cityName: string)
 			TitleMenuController.refresh()
 		else
 			setMessage(
-				if typeof(result) == "table" then result.message or "Delete failed" else "Delete failed",
+				if typeof(result) == "table"
+					then result.message or "Could not move city to recovery."
+					else "Could not move city to recovery.",
 				Theme.Colors.warning
 			)
 		end
