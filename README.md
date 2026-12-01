@@ -1,218 +1,143 @@
-# City Simulator project (`0.2.0` RC)
+# CitySimulator (Working Title: City Foundry — `v0.2.0` Release Candidate)
 
-Current source and release status are documented in **[QUALITY_SCORECARD.md](QUALITY_SCORECARD.md)**, **[PUBLISHING.md](PUBLISHING.md)**, **[TEST_PLAN.md](TEST_PLAN.md)**, and **[PHASE18.md](PHASE18.md)**. Historical implementation notes remain in `PHASE10.md`–`PHASE17.md` and may describe older behavior; current code and the latest RC docs are authoritative.
-
-Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), [UI style guide](UI_STYLE_GUIDE.md), [building variants](BUILDING_VARIANTS.md), and [remote security audit](REMOTE_AUDIT.md). Release blockers, the [scorecard](QUALITY_SCORECARD.md), [Studio test plan](TEST_PLAN.md), [publishing checklist](PUBLISHING.md), [listing & release test matrix](release/LISTING.md), [slot migration plan](SLOT_MIGRATION_PLAN.md), [save-size plan](SAVE_SIZE_PLAN.md), [economy recovery proposal](ECONOMY_RECOVERY_PROPOSAL.md), and [tool lookup](TOOLING_LOOKUP.md) are documented separately.
-
-## Complete phase summary (Phases 1–18 & `0.2.0` RC)
-
-| Phase | Summary | Doc |
-|---|---|---|
-| **1–5** | Map, roads, zoning, buildings, money, camera, HUD, population/jobs/demand/taxes, power/water/sewage utilities, traffic & buses, DataStore persistence, session locks, milestones, tutorial, settings | Below |
-| **6** | Central sim scheduler, gradual occupancy & utility grace hysteresis, workforce model, city events, pooled pedestrians | Below |
-| **7** | Public services (fire/police/health/education/waste), emergency dispatch, districts & policies, service budgets, optional disasters | Below |
-| **8** | Multi-tier roads & bridges/elevation, terrain height sculpting, traffic lights & stop signs | `src/shared/RoadCatalog.luau` |
-| **9** | Economic specializations, supply chain resource stocks, import/export trade gates, tourism attractions | `src/shared/EconomyConfig.luau` |
-| **10** | Procedural seeded buildings & district themes, street furniture, day/night & weather, vehicle/pedestrian visual polish | [PHASE10.md](PHASE10.md) |
-| **11** | Playable Manager / Citizen / Drive / Fly modes, personal/city vehicles, aircraft, citizen inspector | [PHASE11.md](PHASE11.md) |
-| **12** | Congestion overlay, demand factor breakdowns, day-phase routines, business ops snapshot, analytics charts, district policy UI | [PHASE12.md](PHASE12.md) |
-| **13** | Session undo/redo (`Ctrl+Z`/`Ctrl+Y`), staged mega-projects (`G`), decorative tree landscaping, pollution view | [PHASE13.md](PHASE13.md) |
-| **14** | Event Center (`J`), condition-driven events, one-shot optional goals, city stages, happiness breakdown | [PHASE14.md](PHASE14.md) |
-| **15** | Responsive safe-area HUD, unified `Theme` & `Components`, modernized `ConstructionDock`, touch/accessibility foundations | [PHASE15.md](PHASE15.md) |
-| **16** | Road geometry/markings polish, destination-aware pedestrians, visual refinement | [PHASE16.md](PHASE16.md) |
-| **17** | Stability, remote validation & rate-limit audit, fail-closed `TextService` filtering, host-leave flow, verified tutorial | [PHASE17.md](PHASE17.md) |
-| **18** | 3-slot save menu (`CitySimulator_SlotIndex_v1`), retry-safe legacy `u_<UserId>` migration, soft delete with >=30-day backups, 2×2 office tower pilot with lazy **v5** saves (`ENABLE_LARGE_BUILDINGS = false`), bounded single-cell enterable interiors (`ENABLE_TOWER_INTERIORS = false`), first-10-minutes guide/onboarding | [PHASE18.md](PHASE18.md), [FIRST_CITY.md](FIRST_CITY.md) |
-| **`0.2.0` RC** | Touch targets `>= 44×44`, two-finger pan, colorblind overlays, vehicle pooling/LODs, `StudioPerfHarness`, default-OFF `FacadeStyle`/`HUD_LAYOUT`/`ReleaseAnalytics`, mobile first-run Low quality default, centralized `worldGate` & 10s manual-save cooldown, save/economy `Log.debug`, `ECONOMY_RECOVERY_PROPOSAL.md`, verified Rojo/StyLua/Selene/Lune gates | [RELEASE_NOTES.md](RELEASE_NOTES.md), [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) |
+> **Current Status:** All automated code, build, security, formatting, and pure-logic tests pass on branch `rc/closeout`.
+> **Launch Verdict:** **NOT ready for public release yet.** You must run the 9 manual Roblox Studio tests below in a **private test experience** first before opening the game to the public.
 
 ---
 
-## Phase 14 — Living metropolis & event center
+## Part 1 — Open & Set Up a Private Test Place in Roblox Studio
 
-See **[PHASE14.md](PHASE14.md)** — Event Center (**J** / Alerts), condition-driven events, optional goals (one-shot claims), weather→tourism/happiness, city stages, happiness factor breakdown. Schema v4 + `claimedGoals`.
-
----
-
-## Phase 13 — Construction, mega-projects & world building
-
-See **[PHASE13.md](PHASE13.md)** — session undo/redo (Ctrl+Z/Y), staged mega-projects (**G**), PlantTree landscaping, pollution view, terrain history, elevated roads as bridges. Schema v4 additive fields (`megaProjects`, `landscaping`).
-
----
-
-## Phase 12 — Living simulation & analytics
-
-See **[PHASE12.md](PHASE12.md)** — server congestion overlay, demand factor breakdowns, day-phase citizen routines, business ops snapshot, Charts panel, district policy toggles.
-
----
-
-## Phase 11 — Manager / Citizen / Drive / Fly
-
-See **[PHASE11.md](PHASE11.md)** for the full playable-city loop.
-
-| Mode | How |
-|------|-----|
-| **Manager** | Default god-cam city builder |
-| **Citizen** | **M** — walk · **C** inspect people · **G** garage |
-| **Drive** | City cars ~64,60 or buy at garage ~62,60 |
-| **Fly** | Helipad ~70,70 / runway ~50,80 |
+1. **Build the Roblox place file** (run in PowerShell inside the `CitySimulator` folder):
+   ```powershell
+   rojo build default.project.json -o CitySimulator.rbxlx
+   ```
+   *(If you edit code live later, run `rojo serve` and connect from Studio.)*
+2. **Open `CitySimulator.rbxlx` in Roblox Studio.**
+3. **Publish to a SEPARATE private test experience:**
+   - Go to **File → Publish to Roblox As… → Create new game** (name it e.g. `CityFoundry-PrivateTest`).
+   - Keep it **Private** so only your test accounts can join.
+   - **Never** run destructive save/migration tests on your live production experience.
+4. **Enable DataStores in Studio for this test place:**
+   - Open **Home → Game Settings → Security**.
+   - Turn **ON** **Enable Studio Access to API Services** and click **Save**.
 
 ---
 
-## Phase 10 — Visuals, weather & immersion
+## Part 2 — Run These 9 Tests in Roblox Studio (In This Exact Order)
 
-See **[PHASE10.md](PHASE10.md)** for full deliverables, Studio setup, test checklist, and known limits.
+Mark each test **Passed** in [TEST_PLAN.md](TEST_PLAN.md) as you finish it. Do not launch publicly until all 9 pass.
 
-| Feature | Status |
-|---------|--------|
-| Procedural buildings + district ArchThemes | Working — seeded, road-facing, level-aware |
-| Street furniture | Working — sparse lights/trees/benches/sidewalks |
-| Day/night + weather | Working — server authority, client Lighting/rain |
-| Pedestrian / vehicle polish | Working — pooled peds; vehicle wheels/lights |
-| Visual settings | Working — quality, camera, weather override (host save) |
-| Save schema | **v4** (+ optional `environment` / settings fields) |
+### Step 1: Slot & Migration Tests (`SLOT-1..10`, `MIG-1..7`, `DS-1`, `TEXT-1`, `REM-1`)
+- Create cities in **Slot 1, Slot 2, and Slot 3** with different names/roads; leave and rejoin to confirm each slot loads its own city without mixing data.
+- Delete a slot by typing its exact city name; confirm it moves to a **>=30-day recovery backup** and does not disappear silently.
+- Open the **same slot in two servers** at the same time (or two clients on two test servers) and confirm the second server is blocked from stealing the lock while the first is open.
+- Verify failed loads never overwrite a good slot with a blank city.
+- Test copying old legacy saves (`u_<UserId>`, v1–v4 and 1 corrupt save) into Slot 1 and confirm the old `u_<UserId>` key stays untouched.
+- Verify city/district/bus-route names filter cleanly through Roblox `TextService`, and verify invalid/pre-ready/rapid save requests are rejected cleanly without server errors.
 
-**Hotkeys (unchanged + Settings):** 1–5 tools · **S** services · **D** districts (+ Theme) · **U** utilities · **T** transit · **V** views · Settings for weather/quality.
+### Step 2: Tower Save / Load With Flag ON and OFF (`TWR-1..3`)
+- Open `src/shared/ReleaseConfig.luau`, temporarily set `ENABLE_LARGE_BUILDINGS = true`, and rebuild (`rojo build`).
+- Place a **2×2 Commercial office tower** (needs road frontage on the right edge), check rotation/refund, save, leave, and rejoin to confirm it loads as schema **v5** while normal cities without towers stay **v4**.
+- Now set `ENABLE_LARGE_BUILDINGS = false`, rebuild, and try loading the tower city: confirm it **refuses cleanly** with a plain message and **does not overwrite** your tower save. *(Leave the flag `false` when done.)*
 
----
+### Step 3: Entering Buildings — Desktop, Mobile Emulator, & Two Clients (`Phase 18 Interiors`)
+- Switch to **Citizen mode** (`M`), walk to a lit residential/commercial door, and enter via the prompt or `F` (or **Enter building** on touch).
+- Confirm Floor 1 shows real building stats, first/third person (`V`) works, and the **Exit** button returns you outside the same building.
+- **Mobile & tablet emulator:** Run **Test → Device** (phone + tablet landscape), enter a building, walk around, move away from the door, and tap **Exit**. Check safe areas and reduced motion.
+- **Two clients (`Test → Start Server` + 2 Players):** Both players enter the same building and see each other; have one exit, switch to **Manager** (`M`), and bulldoze it — confirm the other player is safely evacuated outside before the building vanishes. Also verify caps (`3` rooms / `8` people normal; `1` room / `4` people on Low quality).
 
-## Phase 7 — Public services, emergencies, districts
+### Step 4: Host Leave (`MP-1..3`, `SLOT-9`)
+- Start a **2-client** session with the guest inside a building.
+- Have the **host leave** (test both when the final save succeeds and when you force/simulate a final save failure).
+- Confirm the guest is safely evacuated outside, sees the **"City session ended"** screen with the accurate save message (`saved` vs `could not be saved`), cannot build or steal the lock early, and **Return to Menu** teleports properly inside the private published experience.
 
-| Feature | Status |
-|---------|--------|
-| Fire / police / medical incidents | Working — spawn, dispatch on roads, resolve, damage |
-| Civic buildings (fire, police, clinic, hospital, schools, waste) | Placeable (**S** toolbar), coverage radii, maintenance |
-| Education / healthcare / cleanliness metrics | Affect happiness, demand, upgrades |
-| Waste generation / backlog | Processing capacity + recycling priority districts |
-| Districts + policies | Paint/erase, tax adj, energy/recycle/transit flags (**D**) |
-| Service funding budgets | Budget panel toggles 70% / 100% / 130% |
-| Disasters | Optional storms, floods, major fires (cooldowns) |
-| Overlays | Fire/Police/Health/Edu/Waste/Crime/Districts under **V** |
-| Save schema | **v2** — migrates v1 with empty services/districts defaults |
+### Step 5: DataStore Outage (`DS-2`, `DS-3`, `SLOT-5`)
+- Disable **Enable Studio Access to API Services**, start Play Solo, and confirm the title menu warns that saves are **temporary for this Studio session** (rather than silently wiping cloud saves).
+- Re-enable API Services and verify your previously saved cloud city is still 100% intact.
+- Confirm any simulated DataStore read/write failure leaves the last good save untouched and leaves no partial migration markers.
 
-**Studio checklist:** Place Fire Station near homes → wait for fire toast → engine path on roads → resolve. Create district → paint → set tax via policies remote/UI. Raise/lower service funding in Budget. Save/load preserves civics & districts. Old Phase 1–6 cities load via migration.
+### Step 6: HUD Flag ON and OFF (`HUD-1`)
+- With `ENABLE_HUD_LAYOUT = false` (default), verify desktop and phone emulator have **one** `CityHUD`, zero overlapping panels, and everything fits inside screen safe areas.
+- Temporarily set `ENABLE_HUD_LAYOUT = true`, check building **Overview / Details** tabs and the desktop right-side **Views** rail for overlaps, then set `ENABLE_HUD_LAYOUT = false` again.
 
-**Limitations:** No full district policy editor UI (tax adj via `SetDistrictPolicies`); education is aggregate skill score (not per-citizen); coverage overlays approximate from civic radii client-side; Studio playtests not automated here.
+### Step 7: Real Phone Test (`MOB-1..3`)
+- Open the private test experience on a **real lower-end phone** in landscape.
+- Check notches/safe areas, button tap sizes (`>= 44×44` px), touch hold tooltips (press-and-hold 0.3s), single-finger placement vs **two-finger camera pan**.
+- Create a **brand-new city** on the phone and check **Settings**: confirm Visual Quality starts on **Low (1)**. Change it to Medium (`2`), save, and rejoin to confirm your saved choice is kept.
+- Play for 10 minutes in a medium city and check frame rate, heat, and controls.
 
-## Phase 6 — Living city simulation
+### Step 8: MicroProfiler Captures at 3 City Sizes (`SIZE-1`, `PERF-1..3`)
+- In Studio **Server Command Bar** (on a test city only):
+  ```lua
+  local StudioPerfHarness = require(game.ServerScriptService.Server.Services.StudioPerfHarness)
+  StudioPerfHarness.spawnSyntheticCity("small") -- repeat with "medium", then "large"
+  ```
+- Wait 60 seconds per size, press **Ctrl+F6** (MicroProfiler), and record server tick time, client FPS/frame time, memory, and Part/vehicle/ped counts across Low/Medium/High quality. Run `StudioPerfHarness.clearSyntheticCity()` when done.
+- Copy `tests/StudioSaveSizeHarness.server.luau` into `ServerScriptService` in Studio, run once, and record the Studio `HttpService:JSONEncode` byte counts for Small, Medium, and Large (`SIZE-1`).
 
-| Area | Status |
-|------|--------|
-| Central sim scheduler | Extended (tick id, history samples, speed pauses traffic/peds) |
-| Population / housing | Gradual occupancy + utility **grace hysteresis** |
-| Jobs / employment | Aggregate workforce (`pop × WORKFORCE_RATIO`) + smoothed job fill |
-| Demand | Real factors + utilities / congestion / unemployment reasons |
-| Happiness / land value | Traffic + transit accessibility wired in |
-| City events | Server-side from real state, cooldowns, toast + City Overview |
-| Pedestrians | Pooled presentation agents only (not authoritative) |
-| Save schema | **Unchanged (v1)** — occupancy already saved; agents/events/history transient |
-
-**Workforce model:** available workers = floor(population × `Config.WORKFORCE_RATIO`). Remaining residents are non-workers in this aggregate model (no per-citizen education yet).
-
-**Studio tests:** Zone R→wait for buildings→confirm Pop rises gradually; cut power→status/outage after grace; add C/I jobs→employment stats consistent; deficit/congestion→events without spam; pause (speed 0)→sim + peds pause; save/load→occupancy restored, peds respawn.
-
-**Not done:** per-citizen records, district editor, civic services, multi-tile footprints, Studio automated verification.
-
-## Building visual overhaul
-
-- **`BuildingDefs`** / **`BuildingVisualFactory`** / **`PlacementRules`**
-- Views (V): occupancy, land value, status, zoning, density, happiness
+### Step 9: Watch 1 New Player for 10 Minutes (`FIRST_CITY_OBSERVER.md`)
+- Have someone who has never played the game start a fresh **Slot 1** city on speed `1`.
+- Print/use [FIRST_CITY_OBSERVER.md](FIRST_CITY_OBSERVER.md) and **do not help them**. Time how long it takes to build their first road, zone, home (goal: 60–90s), power, water, and 100 residents, and write down anywhere they get confused or stuck.
 
 ---
 
-## Project foundation (Phases 1–5)
+## Part 3 — Decisions & Assets You Need to Choose
 
-Procedural city-building and management experience for **Roblox Studio + Luau**.
-
-## Phase 17 — Stability, remote safety & release pass
-
-See **[PHASE17.md](PHASE17.md)** for the source audit, remote validation and rate limits, aircraft input repair, verified tutorial steps, growth explanations, host-leave session behavior, and the Studio release checklist.
-
-| Phase | Contents |
-|-------|----------|
-| **1** | Map, roads, zoning, buildings, money, camera, HUD |
-| **2** | Population, jobs, demand, taxes/budget, happiness, land value |
-| **3** | Electricity, water, sewage |
-| **4** | Traffic, congestion, bus stops & routes |
-| **5** | DataStore saves, session locks, milestones, tutorial, settings |
-
-> Rojo project. Enable **Game Settings → Security → Enable Studio Access to API Services** for real DataStores. Without it, an in-memory fallback is used (saves do not persist across Studio sessions).
-
-## Release status
-
-The current source builds with Rojo and includes server-authoritative guest build permissions (default view-only), a JSON-encoded DataStore size guard, a state-verified city guide (road → residential zone → first home → supplied power → supplied water), and a live-data “Next” recommendation in the WHY panel. The game is **not ready for public release**: it still has one active shared city per server with three save slots, no large-city save compaction, and no Studio multiplayer/DataStore/device/performance evidence. Follow [PUBLISHING.md](PUBLISHING.md) and the test matrix in [PHASE17.md](PHASE17.md) before opening the experience publicly.
-
-The static new-player walkthrough and prioritized retention plan are in [FUN_AUDIT.md](FUN_AUDIT.md). [PHASE17.md](PHASE17.md) includes a scored readiness review and draft store-page/art direction; `City Simulator` remains a working project label until an original public title is chosen.
-
-Optional original/licensed art and audio needs are listed in [ASSETS_NEEDED.md](ASSETS_NEEDED.md). “City Simulator” is a working folder/project label, not a cleared public brand. Choose and review an original title before listing. The implementation uses procedural Roblox Parts and built-in fonts/materials; no imported reference screenshots, third-party game branding, or invented asset IDs are used.
+1. **Pick a broke-player recovery option** in [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md):
+   - Right now, if a player spends down to `\$0` with no income and no refundable roads/assets, they get stuck.
+   - Choose **Option A** (`\$5k` 1× emergency bond), **Option B** (upkeep freeze + `75%` emergency bulldoze — requires zero new save data/remotes), or **Option C** (`\$1k` empty-map stipend) so it can be implemented (or deferred) before launch.
+2. **Pick your final game name & store art** ([ASSETS_NEEDED.md](ASSETS_NEEDED.md), [release/LISTING.md](release/LISTING.md)):
+   - Replace the working name `"City Simulator"` / `"City Foundry"` with your final cleared public title, icon, and thumbnails.
+3. **Optional — Add UI sounds:**
+   - Sound slots in [src/shared/FeedbackSounds.luau](src/shared/FeedbackSounds.luau) are intentionally blank (`""`) so nothing errors. If you want click/build/alert sounds, upload licensed audio to Roblox and paste the `rbxassetid://...` IDs there.
+4. **Optional — Stop Git CRLF/blank-line warnings on Windows:**
+   - Run once inside this repo folder:
+     ```powershell
+     git config --local core.autocrlf input
+     ```
 
 ---
 
-## Phase 5 — Persistence & progression
+## Part 4 — Go-Live Checklist (Creator Dashboard)
 
-### Ownership model
-- **One shared city per server.**
-- **First joiner is host** — their `UserId` keys the DataStore save.
-- Guests join the host’s shared city in view-only mode by default. The host may enable building for the current session; **only the host’s save is written**.
-- **Session lock** (`CitySimulator_Lock_v1`) prevents two servers from overwriting the same host save. Locks refresh while online and expire after ~90s without refresh.
-- Failed loads **never** auto-save an empty city over existing data.
+Only do this **after** Parts 1–3 are complete and every Step 1–9 above is **Passed**:
 
-### Save schema **v4 / lazy v5** (`SaveBlobV1`)
-Stores city metadata (including additive `ReleaseConfig.VERSION = "0.2.0"`), progression/settings, economy, roads, zones, utility conduits/facilities, buildings, transit, services, districts, terrain, traffic controls, policy, resource/trade/tourism state, environment, mega-projects, and landscaping. Ordinary cities stay on schema **v4**; schema **v5** (`SaveConfig.SCHEMA_VERSION = 5`) is written lazily only when a 2×2 large building is present (`ENABLE_LARGE_BUILDINGS = true`). Validation migrates v1–v4 schemas additively; a failed, corrupt, or unsupported-v5 load never overwrites the slot.
-
-**Not saved:** interiors, vehicles, pedestrians, street furniture, path caches, utility component graphs, budget breakdown, or presentation state (all recomputed at runtime).
-
-### Save lifecycle
-1. Player joins → acquire lock → `GetAsync` → validate/migrate → clear world → restore → `worldReady` → sim starts  
-2. Mutations mark **dirty** → autosave every **60s** if dirty  
-3. Manual save (Settings) / PlayerRemoving / BindToClose  
-4. Concurrent save guarded; lock verified before write  
-
-### Studio configuration
-1. Publish place (or local with API Services enabled).  
-2. `rojo serve` → Connect → **Play**.  
-3. Build something → wait for “Saved” / use **Settings → Save city now**.  
-4. Stop Play → Play again → city should restore (with API Services).  
+1. **Double-check `src/shared/ReleaseConfig.luau`:** Make sure all 7 experimental flags (`ENABLE_ANALYTICS`, `ENABLE_MONETIZATION`, `ENABLE_EXTERNAL_ASSET_LOADING`, `ENABLE_LARGE_BUILDINGS`, `ENABLE_FACADE_STYLES`, `ENABLE_TOWER_INTERIORS`, `ENABLE_HUD_LAYOUT`) are **`false`** (unless you explicitly finished testing and approved turning one on).
+2. **Fill out Creator Dashboard:**
+   - Set final Title, Description, Icon, Thumbnails, and Genres/Tags.
+   - Set **Max Players** based on your 2+ client / MicroProfiler results (remember: 1 shared host city per server).
+   - Select **Supported Devices** (Desktop + Phone/Tablet after Step 7 passes; keep Gamepad notes accurate since grid tile placement is mouse/touch only).
+   - Complete the **Content Maturity Questionnaire** honestly (city/district/route names use Roblox `TextService` filtering; shared co-op city; no monetization/external links).
+   - Complete **Privacy / Data notes** (see [PUBLISHING.md](PUBLISHING.md): city saves + 30-day delete backups + retained migration staging copies in Roblox DataStores only; `ReleaseAnalytics` is OFF by default and stores zero personal data).
+3. **Merge & publish to production:** Merge `rc/closeout` into `main` when ready, rebuild `CitySimulator.rbxlx`, and publish to your live experience with a small tester group first before opening public access.
+4. **If anything breaks live:** Immediately set the experience **Private** in Creator Dashboard, **never** run a reset/migration against live DataStores, and roll back to the previous working version in Creator Dashboard Version History (note: read [PUBLISHING.md](PUBLISHING.md) before turning on v5 towers, because v4 servers cannot open v5 tower saves).
 
 ---
 
-## Files created / modified (Phase 5)
+## Part 5 — Quick Reference & Docs
 
-**Created:** `SaveConfig.luau`, `ProgressionConfig.luau`, `SaveValidator.luau`, `SaveDataService.luau`, `ProgressionService.luau`  
+### Key Folders (`default.project.json`)
+- `src/shared` → `ReplicatedStorage.Shared` (configs, pure slot/migration/deletion/validation rules)
+- `src/server` → `ServerScriptService.Server` (authoritative city simulation, DataStore saves, remote security)
+- `src/client` → `StarterPlayerScripts.Client` (HUD, placement preview, camera, touch/gamepad controls)
+- `tests/` → 8 automated Lune pure-logic suites + Studio harnesses (excluded from published `.rbxlx`)
 
-**Modified:** `Types`, `Remotes`, `EconomyService`, `SimulationService`, `Road/Zoning/Building/Utility/Transit` (+ export/restore/clear), `init.server`, `UIController`, `init.client`, `README.md`
+### Controls
+- `1–5` build tools · `M` switch Manager / Citizen · `F` enter/exit building or vehicle · `V` city views / 1st-3rd person · `U` utilities · `T` transit · `B` budget · `N` overview · `I` infra · `J` events · `G` mega-projects · `H` help · `Ctrl+Z` / `Ctrl+Y` undo/redo
 
----
+### Verify Locally Anytime
+```powershell
+rojo build default.project.json -o CitySimulator.rbxlx
+.tools/stylua.exe --check src tests
+.tools/selene.exe src
+Get-ChildItem tests\*.test.luau | ForEach-Object { .tools/lune.exe run $_.FullName }
+```
 
-## UI additions
-- Loading overlay until city ready  
-- Top-bar save status (city · Host/Guest · Saved/Unsaved)  
-- **Goals** panel (milestones)  
-- **Settings** (UI sounds, manual save, replay tutorial)  
-- Tutorial banner (Skip / Next)  
-
----
-
-## Known limitations
-- Shared-city co-op: guests do not have separate saves; each host owns three isolated personal save slots (`CitySimulator_City_v1`) selected from the title menu.
-- Lock steal is TTL-based (not instantaneous failover).
-- Memory fallback when DataStores unavailable.
-- Performance (`StudioPerfHarness` + MicroProfiler) and mobile/gamepad checks are **Not run** in Roblox Studio here.
-- `ReleaseConfig` keeps experimental systems (`ENABLE_ANALYTICS`, `ENABLE_MONETIZATION`, `ENABLE_EXTERNAL_ASSET_LOADING`, `ENABLE_LARGE_BUILDINGS`, `ENABLE_FACADE_STYLES`, `ENABLE_TOWER_INTERIORS`, `ENABLE_HUD_LAYOUT`) default `false`.
-- No monetization.
-
----
-
-## Release checklist
-- [ ] API Services enabled on published place  
-- [ ] Play Solo: new city → build → save → rejoin restores  
-- [ ] Corrupt-save path does not wipe DataStore (manual fault injection)  
-- [ ] Two Studio sessions same account: second cannot overwrite while lock held  
-- [ ] Phases 1–4 smoke still pass  
-- [ ] No Output spam on empty city  
-
-## Tests not executed here
-All Part 13 items (1–26) — run in Studio with API Services.
-
----
-
-## Controls (quick)
-`1–5` tools · `U` utilities · `T` transit · `B` budget · `N` city · `I` infra · **Goals** · **⚙** settings · `H` help
+### Detailed Documentation
+- [TEST_PLAN.md](TEST_PLAN.md) — Ordered 9-step Studio test sequence and results ledger
+- [PUBLISHING.md](PUBLISHING.md) — Creator Dashboard checklist, privacy/data retention, emergency & v5 rollback runbooks
+- [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) — Verified RC scores, known issues, blockers
+- [REMOTE_AUDIT.md](REMOTE_AUDIT.md) — Full security audit of all 69 remotes and server caps
+- [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) — 3 options for broke-with-no-income recovery
+- [RELEASE_NOTES.md](RELEASE_NOTES.md) — Complete `0.2.0` Release Candidate changelog
+- [PHASE18.md](PHASE18.md) / [FIRST_CITY.md](FIRST_CITY.md) / [ASSETS_NEEDED.md](ASSETS_NEEDED.md)
