@@ -45,4 +45,8 @@ function InteriorRules.variant(seed: number): number
 	return math.floor(math.abs(seed)) % 5 + 1
 end
 
+function InteriorRules.onExitMat(x: number, y: number, z: number): boolean
+	return math.abs(x) <= 2.5 and y >= 0 and y <= 5.5 and z >= -11.9 and z <= -8.9
+end
+
 return InteriorRules

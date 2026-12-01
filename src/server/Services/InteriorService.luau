@@ -381,8 +381,13 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 				then
 					finish(player, false)
 				else
-					session.room.light.Brightness = if night then 1.6 else 0.95
-					player:SetAttribute("InteriorDetails", describe(building))
+					local offset = root.Position - session.room.origin
+					if InteriorRules.onExitMat(offset.X, offset.Y, offset.Z) then
+						finish(player, false)
+					else
+						session.room.light.Brightness = if night then 1.6 else 0.95
+						player:SetAttribute("InteriorDetails", describe(building))
+					end
 				end
 			end
 		end
