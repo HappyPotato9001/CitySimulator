@@ -35,15 +35,15 @@
 - [x] 3.9 Write an exact MicroProfiler procedure and results table (all `"Not run"`).
 
 ### Stage 4: First 10 minutes (config and client only)
-- [ ] 4.1 Estimate seconds to first road, zone, utilities, building, and first 100 population from real config.
-- [ ] 4.2 Tuned values so the first building appears in about 60-90 seconds of correct play; table of old, new, reason; config only.
-- [ ] 4.3 Tutorial that advances only on real world state (read existing state; do not add remotes).
-- [ ] 4.4 "What should I do next?" hint from existing demand factors with a jump-to button, computed client-side from existing snapshot.
-- [ ] 4.5 Plain-language rejection messages with a marker on the blocking cell, mapping existing server reasons.
-- [ ] 4.6 Broke-with-no-income: text explanation pointing to existing refund/bulldoze options only (any new money source is BLOCKED).
-- [ ] 4.7 Placement ghost valid/invalid, build-in effect, milestone toasts, SoundManager slots (empty, silent-safe), volume sliders.
-- [ ] 4.8 Gentle or off early disasters via config; goals always visible.
-- [ ] 4.9 Observer sheet for watching a new player on a phone.
+- [x] 4.1 Estimate seconds to first road, zone, utilities, building, and first 100 population from real config.
+- [x] 4.2 Tuned values so the first building appears in about 60-90 seconds of correct play; table of old, new, reason; config only.
+- [x] 4.3 Tutorial that advances only on real world state (read existing state; do not add remotes).
+- [x] 4.4 "What should I do next?" hint from existing demand factors with a jump-to button, computed client-side from existing snapshot.
+- [x] 4.5 Plain-language rejection messages with a marker on the blocking cell, mapping existing server reasons.
+- [x] 4.6 Broke-with-no-income: text explanation pointing to existing refund/bulldoze options only (any new money source is BLOCKED).
+- [x] 4.7 Placement ghost valid/invalid, build-in effect, milestone toasts, SoundManager slots (empty, silent-safe), volume sliders.
+- [x] 4.8 Gentle or off early disasters via config; goals always visible.
+- [x] 4.9 Observer sheet for watching a new player on a phone.
 
 ### Stage 5: Visual variants and original UI (flags default OFF)
 - [ ] 5.1 Variants for existing single-cell buildings derived ONLY from existing `styleSeed`, zone, level, and district theme (`BUILDING_VARIANTS.md`, append-only seed mapping, Part budgets, Low/Medium/High LOD, flag OFF reproduces today's look exactly).
@@ -110,3 +110,20 @@
   - Added `src/server/Services/StudioPerfHarness.luau` gated strictly by `RunService:IsStudio()` (live Part/Instance/active-unit counters + in-memory `small`/`medium`/`large` synthetic visual generator under `_SyntheticPerfPreview`, never saved).
   - Updated `TEST_PLAN.md` (`PERF-1/2/3`) with exact `StudioPerfHarness` + MicroProfiler capture steps and Low/Med/High comparison table (all `"Not run"`).
   - Verification on latest code (`b84b291`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, all 8 Lune suites exit 0. MicroProfiler captures → `Not run`.
+
+### Stage 4: First 10 Minutes (Verified Config, Client & Rules)
+- **4.1–4.2 Config & Timing Verification (`Config.luau`, `ProgressionConfig.luau`, `ServiceConfig.luau`, `FIRST_CITY.md`)**:
+  - `Config.STARTING_MONEY = 100_000`, `SIM_TICK_INTERVAL = 5`, `GROW_BASE_CHANCE = 0.35`, `FIRST_HOME_MIN_DEMAND = 25` (guaranteed first-home roll via `FirstCityRules.firstHome` within 1 tick = `5s` once demand `>= 25`), `BULLDOZE_ROAD_REFUND_PERCENT = 0.25`.
+  - Tuned parameters verified in config & `FIRST_CITY.md`:
+    | Setting | Old | New | Reason |
+    |---|---|---|---|
+    | `FirstCityRules.firstHome` | `0.35 × demand/100` roll per lot | Guaranteed eligible roll at 0 homes & demand `>= 25` | Eliminate 36s+ RNG wait after zoning |
+    | `ServiceConfig.EARLY_DISASTER_GRACE_DAYS` | `0` (immediate rolls) | `120` simulated days (`600s` @ 1x) | Protect utility setup before disasters |
+    | `ProgressionConfig` `growing_neighborhood` | `50` residents | `25` residents | Reachable early milestone (reward `$2,000` unchanged) |
+    | `FirstCityRules.advice` congestion threshold | None | `70/100` | Suggest road upgrade under heavy traffic |
+    | `Feedback.masterVolume` | Fixed gain | `0.80` default + Settings `FeedbackVolume` slider (`0–100%`) | Adjustable audio while `FeedbackSounds` 5 slots stay `""` silent-safe |
+- **4.3–4.9 Rules, Client UX, Audio & Observer Sheet**:
+  - `FirstCityRules.step` advances `0..5` strictly on real state (`roads`, `zones`, `homes`, `power`, `water`); `FirstCityRules.advice` drives the `"Next move"` advisor & tool jump button (`UIController.luau:616-657`).
+  - `PlacementController.luau` highlights blocked tiles (`blockedX`/`blockedZ`) and maps rejections via `FirstCityRules.placementMessage`.
+  - Broke-with-no-income recovery (`UIController.luau:638`) directs players only to existing **Undo** or **Demolish (`Bulldozer`)** 25% road refunds (zero new money sources; any new grant is BLOCKED).
+  - `FeedbackSounds.luau` defines 5 empty silent-safe slots (`click`, `place`, `bulldoze`, `milestone`, `alert`); `FIRST_CITY_OBSERVER.md` documents the phone uncoached-player observation sheet; `tests/FirstCityRules.test.luau` passed (exit 0). Studio walkthroughs → `Not run`.
