@@ -46,7 +46,10 @@ legacy.tradeState = nil
 legacy.attractions = nil
 legacy.attractionNextId = nil
 local migrated, issues = SaveValidator.validate(legacy, 12345)
-check("legacy schema migrates to current", migrated ~= nil and migrated.schemaVersion == SaveConfig.SCHEMA_VERSION)
+check(
+	"legacy city without a tower stays v4",
+	migrated ~= nil and migrated.schemaVersion == SaveConfig.LEGACY_SCHEMA_VERSION
+)
 check("legacy migration reports no validation issues", migrated ~= nil and #issues == 0)
 check("legacy save receives current game version", migrated ~= nil and migrated.meta.gameVersion ~= nil)
 if migrated then
