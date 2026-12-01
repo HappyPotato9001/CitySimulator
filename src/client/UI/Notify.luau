@@ -143,9 +143,10 @@ function Notify.push(message: string, kind: string?)
 
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
-	toast.Size = UDim2.new(1, 0, 0, 48)
+	toast.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch + Theme.Space.xs)
+	toast.AutomaticSize = Enum.AutomaticSize.Y
 	toast.BackgroundColor3 = Theme.Colors.bgElevated
-	toast.BackgroundTransparency = 0.08
+	toast.BackgroundTransparency = Theme.Transparency.panel
 	toast.BorderSizePixel = 0
 	toast.ZIndex = 51
 	Theme.applyCorner(toast, Theme.Radius.md)
@@ -163,7 +164,8 @@ function Notify.push(message: string, kind: string?)
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
-	label.Size = UDim2.new(1, -52, 1, -12)
+	label.Size = UDim2.new(1, -52, 0, Theme.Space.xxl)
+	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.Position = UDim2.fromOffset(42, 6)
 	label.BackgroundTransparency = 1
 	label.TextColor3 = Theme.Colors.text
