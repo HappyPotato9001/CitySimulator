@@ -1,27 +1,30 @@
 # Release notes
 
-## Unreleased — quality and policy pass
+## Unreleased — `0.2.0` release candidate closeout
 
-- Added responsive HUD layouts that adapt to the screen’s safe area. Compact screens move city controls into a scrollable menu, and the construction dock and map views keep tools reachable without overlapping the mode bar.
-- Polished the city selector, main HUD, and construction dock. The HUD groups city stats and save status, and the scrollable construction tray highlights the selected tool and road type.
-- Refreshed the four-step city guide with direct road and residential tool buttons, progress based on city updates, and paused-growth guidance. Replay resets the guide in the active city slot.
-- Added repository contributor/agent guidance, a CitySimulator-specific skill, a skill/tooling inventory, and an architecture overview.
-- Corrected the README's current ownership/save description and identified historical phase notes that require caveats.
-- Added a shared `ReleaseConfig.VERSION` value, shown in Settings and recorded additively in save metadata.
-- Added fail-closed Roblox text filtering for player-authored city, district, and bus-route names, including names loaded from existing saves. Filtered names are validated before mutation; limits count UTF-8 characters and save validation truncates without splitting Unicode characters.
-- Preserved the host-only city rename and existing district-create guest-build permission gate.
-- Raised UI controls and close buttons across management panels (`Budget`, `Economy`, `Analytics`, `Stats`, `Infra`, `Traffic`, `Help`, `Settings`, `Milestones`, `EventCenter`) to `>= 44×44` px minimum touch targets; added 0.3s touch hold-reveal tooltips and empty/loading panel states.
-- Enabled two-finger touch camera panning during active tool placement while keeping single-finger drag for placement; added explicit Gamepad support disclosure in Settings and `PUBLISHING.md`.
-- Switched overlays to colorblind-safe palettes (`Theme.Colors.overlayLow`/`Mid`/`High`/`Alert`), suppressed value flashes under reduced motion, and replaced terse `"Failed"`/`"Delete failed"` copy with plain language.
-- Improved presentation performance: squared-distance culling & tag caching in `EnvironmentController`, cached pedestrian heads & 20 Hz Low-tier rate in `CitizenPresentationService`, vehicle `Model` pooling & quality caps in `TrafficSimulationService` + `VehicleVisualKit`, and hoisted/tier-capped `StreetFurnitureService`. Added Studio-only `StudioPerfHarness` (`RunService:IsStudio()`, never saved) and MicroProfiler capture table (`Not run`).
-- Extended `FacadeStyle` / `BuildingVisualFactory` with deterministic 1×1 LOD budgets (`BUILDING_VARIANTS.md`, default OFF `ENABLE_FACADE_STYLES = false`) and added Inspect Overview/Details tabs + desktop vertical views rail behind `ENABLE_HUD_LAYOUT = false`.
-- Added Studio-gated `Log.luau`, removed dead `LegacyToolHosts`, added default-OFF `ReleaseAnalytics.luau` (`ENABLE_ANALYTICS = false`, zero personal/save data), and displayed read-only `ReleaseConfig.VERSION` in Settings and Credits.
+### Persistence, slots, migration, and Phase 18 systems
+- Implemented three personal city save slots (`CitySimulator_City_v1 / u_<UserId>_s<1..3>`), lightweight slot index (`CitySimulator_SlotIndex_v1`), per-slot session leases (`CitySimulator_Lock_v1`), typed-name soft delete with verified >=30-day recovery backups, and retry-safe legacy `u_<UserId>` → slot 1 migration with retained staging copies (legacy key remains read-only and never overwritten).
+- Added the optional 2×2 Commercial office tower pilot (`ENABLE_LARGE_BUILDINGS = false` by default) with lazy schema **v5** saves (ordinary cities stay on **v4**; flag-OFF builds fail closed without overwriting tower saves).
+- Added bounded, server-validated enterable single-cell residential and commercial interiors (`InteriorService` / `InteriorRoom` / `InteriorController`), persistent `Exit` control, demolition/host-leave evacuation, and optional tower lobby/floor-2 interiors behind `ENABLE_TOWER_INTERIORS = false`.
+- Added shared `ReleaseConfig.VERSION` (`"0.2.0"`), shown in Settings and Title Menu Credits and recorded additively in save metadata and slot summaries.
+
+### Security, stability, and RC closeout hardening
+- Hardened all 69 remotes (58 `RemoteFunction`s + 11 `RemoteEvent`s): recursive payload validation, owner-only default-deny, centralized `worldGate` (`SimulationService.isWorldReady()`) on all mutating remotes outside the pre-ready allowlist, `SetSimSpeed` session-ended and world-readiness guards, and a 10-second per-player cooldown on `RequestManualSave`.
+- Added fail-closed Roblox `TextService` filtering for player-authored city, district, and bus-route names, including names loaded from existing saves, with UTF-8-safe length limits.
+- Added first-run mobile default Visual Quality Low (`1`) for brand-new cities on touch-only devices without changing any existing player's saved quality or bumping schema (`FirstCityRules.resolveInitialVisualQuality`, verified in Lune).
+- Routed verbose `EconomyService` and `SaveDataService` diagnostic prints through Studio-gated `Log.debug` with zero logic changes.
+- Documented three server-authoritative broke-with-no-income recovery options in `ECONOMY_RECOVERY_PROPOSAL.md` (awaiting design selection; no economy balance change implemented).
+
+### UI, touch, accessibility, and presentation performance
+- Added responsive safe-area HUD layouts, scrollable compact menus, `>= 44×44` px minimum touch targets across management panels, 0.3s touch hold-reveal tooltips, two-finger touch camera panning during tool placement, and explicit partial-Gamepad disclosure in Settings and `PUBLISHING.md`.
+- Refreshed the four-step city guide with world-state verification and paused-growth guidance; switched overlays to colorblind-safe palettes; suppressed value flashes under reduced motion; replaced terse errors with plain language.
+- Improved presentation performance with squared-distance window culling, cached pedestrian heads and 20 Hz Low-tier updates, vehicle `Model` pooling and quality-tier caps, hoisted/tier-capped street furniture, Studio-only `StudioPerfHarness` (`RunService:IsStudio()`, never saved), default-OFF `FacadeStyle` 1×1 LOD budgets (`ENABLE_FACADE_STYLES = false`), and default-OFF Inspect/views rail layout (`ENABLE_HUD_LAYOUT = false`).
+- Removed dead `LegacyToolHosts` and added default-OFF `ReleaseAnalytics.luau` (`ENABLE_ANALYTICS = false`, zero personal or save data).
 
 ## Release status
 
-This project is not approved for public launch. See `PUBLISHING.md`, `TEST_PLAN.md`, and `release/LISTING.md` for blockers and Studio evidence still required (all Studio/device/DataStore/MicroProfiler checks remain **Not run**).
-
+**Not approved for public launch (No-Go until manual Studio checks pass).** All automated static, Rojo build, save-size (Lune dry-run: Large `626,922` B / `14.95%` of 4 MiB), and 8 Lune pure-logic suites pass on `0.2.0`; all 9 ordered manual Roblox Studio, DataStore, multiplayer, real-phone, and MicroProfiler checks in `TEST_PLAN.md` remain **Not run**. See `PUBLISHING.md`, `QUALITY_SCORECARD.md`, and `release/LISTING.md`.
 
 ### v1.1 ideas
 
-Scenarios, leaderboards, and additional progression systems are deferred until the core first-city experience has been playtested.
+Scenarios, leaderboards, virtual-cursor Gamepad grid placement, and additional progression systems are deferred until the core first-city experience has been playtested.

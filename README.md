@@ -1,8 +1,30 @@
-# City Simulator project
+# City Simulator project (`0.2.0` RC)
 
-Current source and release status are documented in `PHASE17.md`. Historical implementation notes remain in `PHASE10.md`–`PHASE16.md` and may describe older behavior; current code and the latest phase report are authoritative.
+Current source and release status are documented in **[QUALITY_SCORECARD.md](QUALITY_SCORECARD.md)**, **[PUBLISHING.md](PUBLISHING.md)**, **[TEST_PLAN.md](TEST_PLAN.md)**, and **[PHASE18.md](PHASE18.md)**. Historical implementation notes remain in `PHASE10.md`–`PHASE17.md` and may describe older behavior; current code and the latest RC docs are authoritative.
 
-Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), [UI style guide](UI_STYLE_GUIDE.md), [building variants](BUILDING_VARIANTS.md), and [remote security audit](REMOTE_AUDIT.md). Release blockers, the [scorecard](QUALITY_SCORECARD.md), [Studio test plan](TEST_PLAN.md), [publishing checklist](PUBLISHING.md), [listing & release test matrix](release/LISTING.md), [slot migration proposal](SLOT_MIGRATION_PLAN.md), [save-size plan](SAVE_SIZE_PLAN.md), and [tool lookup](TOOLING_LOOKUP.md) are documented separately.
+Developer guidance: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md), [architecture](ARCHITECTURE.md), [UI style guide](UI_STYLE_GUIDE.md), [building variants](BUILDING_VARIANTS.md), and [remote security audit](REMOTE_AUDIT.md). Release blockers, the [scorecard](QUALITY_SCORECARD.md), [Studio test plan](TEST_PLAN.md), [publishing checklist](PUBLISHING.md), [listing & release test matrix](release/LISTING.md), [slot migration plan](SLOT_MIGRATION_PLAN.md), [save-size plan](SAVE_SIZE_PLAN.md), [economy recovery proposal](ECONOMY_RECOVERY_PROPOSAL.md), and [tool lookup](TOOLING_LOOKUP.md) are documented separately.
+
+## Complete phase summary (Phases 1–18 & `0.2.0` RC)
+
+| Phase | Summary | Doc |
+|---|---|---|
+| **1–5** | Map, roads, zoning, buildings, money, camera, HUD, population/jobs/demand/taxes, power/water/sewage utilities, traffic & buses, DataStore persistence, session locks, milestones, tutorial, settings | Below |
+| **6** | Central sim scheduler, gradual occupancy & utility grace hysteresis, workforce model, city events, pooled pedestrians | Below |
+| **7** | Public services (fire/police/health/education/waste), emergency dispatch, districts & policies, service budgets, optional disasters | Below |
+| **8** | Multi-tier roads & bridges/elevation, terrain height sculpting, traffic lights & stop signs | `src/shared/RoadCatalog.luau` |
+| **9** | Economic specializations, supply chain resource stocks, import/export trade gates, tourism attractions | `src/shared/EconomyConfig.luau` |
+| **10** | Procedural seeded buildings & district themes, street furniture, day/night & weather, vehicle/pedestrian visual polish | [PHASE10.md](PHASE10.md) |
+| **11** | Playable Manager / Citizen / Drive / Fly modes, personal/city vehicles, aircraft, citizen inspector | [PHASE11.md](PHASE11.md) |
+| **12** | Congestion overlay, demand factor breakdowns, day-phase routines, business ops snapshot, analytics charts, district policy UI | [PHASE12.md](PHASE12.md) |
+| **13** | Session undo/redo (`Ctrl+Z`/`Ctrl+Y`), staged mega-projects (`G`), decorative tree landscaping, pollution view | [PHASE13.md](PHASE13.md) |
+| **14** | Event Center (`J`), condition-driven events, one-shot optional goals, city stages, happiness breakdown | [PHASE14.md](PHASE14.md) |
+| **15** | Responsive safe-area HUD, unified `Theme` & `Components`, modernized `ConstructionDock`, touch/accessibility foundations | [PHASE15.md](PHASE15.md) |
+| **16** | Road geometry/markings polish, destination-aware pedestrians, visual refinement | [PHASE16.md](PHASE16.md) |
+| **17** | Stability, remote validation & rate-limit audit, fail-closed `TextService` filtering, host-leave flow, verified tutorial | [PHASE17.md](PHASE17.md) |
+| **18** | 3-slot save menu (`CitySimulator_SlotIndex_v1`), retry-safe legacy `u_<UserId>` migration, soft delete with >=30-day backups, 2×2 office tower pilot with lazy **v5** saves (`ENABLE_LARGE_BUILDINGS = false`), bounded single-cell enterable interiors (`ENABLE_TOWER_INTERIORS = false`), first-10-minutes guide/onboarding | [PHASE18.md](PHASE18.md), [FIRST_CITY.md](FIRST_CITY.md) |
+| **`0.2.0` RC** | Touch targets `>= 44×44`, two-finger pan, colorblind overlays, vehicle pooling/LODs, `StudioPerfHarness`, default-OFF `FacadeStyle`/`HUD_LAYOUT`/`ReleaseAnalytics`, mobile first-run Low quality default, centralized `worldGate` & 10s manual-save cooldown, save/economy `Log.debug`, `ECONOMY_RECOVERY_PROPOSAL.md`, verified Rojo/StyLua/Selene/Lune gates | [RELEASE_NOTES.md](RELEASE_NOTES.md), [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) |
+
+---
 
 ## Phase 14 — Living metropolis & event center
 
@@ -133,10 +155,10 @@ Optional original/licensed art and audio needs are listed in [ASSETS_NEEDED.md](
 - **Session lock** (`CitySimulator_Lock_v1`) prevents two servers from overwriting the same host save. Locks refresh while online and expire after ~90s without refresh.
 - Failed loads **never** auto-save an empty city over existing data.
 
-### Save schema **v4** (`SaveBlobV1`)
-Stores city metadata (including the additive game version), progression/settings, economy, roads, zones, utility conduits/facilities, buildings, transit, services, districts, terrain, traffic controls, policy, resource/trade/tourism state, environment, mega-projects, and landscaping. Validation migrates older schemas additively; a failed or corrupt load must not overwrite the existing value.
+### Save schema **v4 / lazy v5** (`SaveBlobV1`)
+Stores city metadata (including additive `ReleaseConfig.VERSION = "0.2.0"`), progression/settings, economy, roads, zones, utility conduits/facilities, buildings, transit, services, districts, terrain, traffic controls, policy, resource/trade/tourism state, environment, mega-projects, and landscaping. Ordinary cities stay on schema **v4**; schema **v5** (`SaveConfig.SCHEMA_VERSION = 5`) is written lazily only when a 2×2 large building is present (`ENABLE_LARGE_BUILDINGS = true`). Validation migrates v1–v4 schemas additively; a failed, corrupt, or unsupported-v5 load never overwrites the slot.
 
-**Not saved:** vehicles, path caches, utility component graphs, budget breakdown (recomputed).
+**Not saved:** interiors, vehicles, pedestrians, street furniture, path caches, utility component graphs, budget breakdown, or presentation state (all recomputed at runtime).
 
 ### Save lifecycle
 1. Player joins → acquire lock → `GetAsync` → validate/migrate → clear world → restore → `worldReady` → sim starts  
