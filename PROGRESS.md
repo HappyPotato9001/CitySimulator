@@ -22,14 +22,14 @@
 - [x] 1.8 Run Lune on pure-logic tests; isolate/mark Roblox-API tests Studio-only; report bugs separately from style fixes.
 
 ### Stage 2: Land slots and migration
-- [ ] 2.1 Audit & harden slot delete (verified backup with <=50-char unique key per attempt, pure non-yielding conditional `UpdateAsync` tombstone, retry once on change, lease holder only, fresh reads `UseCache = false`, resumable & idempotent repeat, no purge, conditional restore only into matching tombstone, deleting slot 1 never re-triggers migration; fix blocker bugs in `SaveDataService.luau` occupied-slot `Load` and `New` over tombstone).
-- [ ] 2.2 Audit & harden staged migration (read legacy once, normalize, checksum, deterministic staging key + verify, index `"copying"`, markerless slot copy from staging + verify, conditional marker via `UpdateAsync` returning `nil` on mismatch + verify, index `"complete"` with `retained = true`, staging retained, retry resumes from staging without rereading legacy, missing/corrupt staging fails closed, markerless checksum check/conflict, slot 1 blocked from load/autosave while `"copying"` with menu text `"Finishing your city upgrade"`, legacy untouched, marker survives autosave, complete+staging present = no resume/rewrite).
-- [ ] 2.3 Confirm marker order fix in a new commit; document whether marked-but-unverified data could exist in a real DataStore and provide manual cleanup procedure (no auto-repair).
-- [ ] 2.4 Verify selective stash review (`stash@{0}`): confirm all 6 approved items are landed and bad `GetAsync` -> `RemoveAsync` stays excluded.
-- [ ] 2.5 Verify optional `retained` field per Decision 3; verify/document whether the committed index validator strips or rejects it and record in runbook.
-- [ ] 2.6 Expand interleaving mock DataStore tests covering every required delete & migration crash point, corrupt staging, legacy changing mid-migration (staging wins), double run, corrupt legacy never marked, v1-v4 sources, failed load never writes, slot 2 not writable while slot 1 active, lease expiry mid-delete, marker & `retained` surviving autosave/index rewrites, slot 1 blocked while `"copying"`, delete repeat idempotency, New over tombstone.
-- [ ] 2.7 Update `TEST_PLAN.md` (new cases `"Not run"`), `SLOT_MIGRATION_PLAN.md`, `PUBLISHING.md` runbook (conflict state, retained staging copies list/verify, manual restore, player-data deletion covering legacy/slot/backups/retained staging), `QUALITY_SCORECARD.md`; verify `PHASE18_PROPOSAL.md` in its own docs commit.
-- [ ] CHECKPOINT 1: Write report into `PROGRESS.md` (commit list, pasted tool outputs, condition-to-test mapping table, direct answers to the 3 safety questions).
+- [x] 2.1 Audit & harden slot delete (verified backup with <=50-char unique key per attempt, pure non-yielding conditional `UpdateAsync` tombstone, retry once on change, lease holder only, fresh reads `UseCache = false`, resumable & idempotent repeat, no purge, conditional restore only into matching tombstone, deleting slot 1 never re-triggers migration; fix blocker bugs in `SaveDataService.luau` occupied-slot `Load` and `New` over tombstone).
+- [x] 2.2 Audit & harden staged migration (read legacy once, normalize, checksum, deterministic staging key + verify, index `"copying"`, markerless slot copy from staging + verify, conditional marker via `UpdateAsync` returning `nil` on mismatch + verify, index `"complete"` with `retained = true`, staging retained, retry resumes from staging without rereading legacy, missing/corrupt staging fails closed, markerless checksum check/conflict, slot 1 blocked from load/autosave while `"copying"` with menu text `"Finishing your city upgrade"`, legacy untouched, marker survives autosave, complete+staging present = no resume/rewrite).
+- [x] 2.3 Confirm marker order fix in a new commit; document whether marked-but-unverified data could exist in a real DataStore and provide manual cleanup procedure (no auto-repair).
+- [x] 2.4 Verify selective stash review (`stash@{0}`): confirm all 6 approved items are landed and bad `GetAsync` -> `RemoveAsync` stays excluded.
+- [x] 2.5 Verify optional `retained` field per Decision 3; verify/document whether the committed index validator strips or rejects it and record in runbook.
+- [x] 2.6 Expand interleaving mock DataStore tests covering every required delete & migration crash point, corrupt staging, legacy changing mid-migration (staging wins), double run, corrupt legacy never marked, v1-v4 sources, failed load never writes, slot 2 not writable while slot 1 active, lease expiry mid-delete, marker & `retained` surviving autosave/index rewrites, slot 1 blocked while `"copying"`, delete repeat idempotency, New over tombstone.
+- [x] 2.7 Update `TEST_PLAN.md` (new cases `"Not run"`), `SLOT_MIGRATION_PLAN.md`, `PUBLISHING.md` runbook (conflict state, retained staging copies list/verify, manual restore, player-data deletion covering legacy/slot/backups/retained staging), `QUALITY_SCORECARD.md`; verify `PHASE18_PROPOSAL.md` in its own docs commit.
+- [x] CHECKPOINT 1: Write report into `PROGRESS.md` (commit list, pasted tool outputs, condition-to-test mapping table, direct answers to the 3 safety questions).
 
 ### Stage 3: Tower pilot and v5 saves (new branch from Stage 2 result)
 - [ ] 3.1 Verify how Phases 13/14 added optional v4 fields and prove why v5 bump is required (old v4 strips `largeBuilding` via field whitelist and rejects `schemaVersion > 4`).
@@ -215,3 +215,84 @@ Results:
   - `SlotMigrationCore.test.luau`: `25 pure migration checks passed` (exit 0)
   - `SlotStorageCore.test.luau`: `27 pure slot checks passed` (exit 0)
 - Studio-only Roblox-API test suites isolated as `"Not run"`: `tests/StudioFacadeHarness.server.luau`, `tests/StudioSaveSizeHarness.server.luau`, `tests/StudioSelfTests.server.luau`.
+
+### Stage 2: Land slots and migration (CHECKPOINT 1)
+
+#### 2.1–2.5 Summary of fixes & verifications
+- **`b9a4988` (`SlotStorageService.luau`)**: Selectively brought in `cloudIndexRead` Studio fallback guard & `freshRead` (`UseCache = false`) from `parked/codex-uncommitted-wip`, extended `freshRead` to `getIndex` & `getIndexState`, and updated `acquire`/`refresh`/`release` `UpdateAsync` callbacks to return `nil` when rejected so contending servers never write.
+- **`27d6263` (`SlotDeletionCore.luau`, `SaveDataService.luau`)**:
+  - Fixed blocker bug (`SaveDataService.luau:1003`) where `action == "Load" and slotProbe == nil` rejected loading ANY occupied slot.
+  - Fixed blocker bug (`SaveDataService.luau:1079-1109`) where `New` over a verified delete tombstone returned `nil` in `UpdateAsync` (canceling write); added pure `SlotDeletionCore.replaceTombstoneTransform` to atomically replace a matching verified tombstone with the new empty city blob and abort if concurrently restored.
+  - Added compact `SlotDeletionCore.backupKey` (`<= 50` chars even for 16-digit UserIds), `UseCache = false` (`freshRead`) across all slot/backup reads, non-writing `return nil` on backup collision & lock contention, idempotent `writeEmptySummary`, `retained` propagation, `activeSlot == 1 and activeMigrationState == "copying"` guard in `saveNow`, and prevented `getSlotIndexFor` from clearing `sessionEnded`.
+- **`1c002e9` (`LegacyMigrationService.luau`, `SaveDataService.luau`, `TitleMenuController.luau`)**:
+  - Fixed `LegacyMigrationService` `addMarker` `UpdateAsync` to return `nil` (no-op cancel) on mismatch/conflict instead of writing `current`, added `fresh` (`UseCache = false`) to `readLegacy`, and non-writing `nil` aborts in `acquireLegacyLock`/`releaseLegacyLock`.
+  - Updated `TitleMenuController.luau` and `SaveDataService.luau` so slot 1 while `"copying"` displays `"Finishing your city upgrade"` (blocking Load/Create/Delete) and removed redundant second `migratePlayer` call in `getSlotIndexFor`.
+  - **Stage 2.3 marker order & manual cleanup**: Pre-`300e743` (`86c0333`–`bf49803`) wrote `.migration` before verification; `300e743`/`6983ca3`/`f65f8be` + `1c002e9` enforce markerless-from-staging -> verify -> conditional `UpdateAsync` marker -> verify. No live/Studio run occurred from this workspace, so no marked-but-unverified production data is known; manual non-destructive inspection & cleanup runbook (no auto-repair) is recorded in `PUBLISHING.md` & `SLOT_MIGRATION_PLAN.md`.
+  - **Stage 2.4 selective stash review (`stash@{0}`)**: Verified all 6 approved items are landed (`SaveDataService.luau` lease retention after failed host-leave save, `init.server.luau` `SelectCitySlot` in `READ_ONLY_AFTER_HOST_LEAVE` + single `RequestSaveStatus` binding, `SlotStorageService.luau` index read-back verification + lease token check, `SaveDataService.luau` slot 1 migration tombstone preservation). Rejected `GetAsync`->`RemoveAsync` hunk stays excluded; `stash@{0}` remains unapplied.
+  - **Stage 2.5 `retained` field**: Committed older validator (`fb4a487`/`64cc764`) inspected known fields and returned `value` unchanged (neither stripping nor rejecting `retained = true`). Current `SlotStorageCore` explicitly allows `retained == nil or retained == true`, rejects `false`/non-boolean, and preserves `retained` + `stagingKey` + `copyChecksum` on every rewrite (`mergeSummary`). Recorded in `SLOT_MIGRATION_PLAN.md` & `PUBLISHING.md`.
+- **`51f6a13` (tests)**: Expanded `SlotDeletionCore.test.luau` (17 checks), `SlotMigrationCore.test.luau` (27 checks), and `SlotStorageCore.test.luau` (28 checks).
+- **`7f93dda` (docs)**: Updated `TEST_PLAN.md` (new cases `SLOT-10`, `MIG-7`, all `"Not run"`), `SLOT_MIGRATION_PLAN.md`, `PUBLISHING.md`, `QUALITY_SCORECARD.md`. (`PHASE18_PROPOSAL.md` already committed in its own docs commit `d74b774`.)
+
+#### CHECKPOINT 1 Report
+
+**Commits landed since base `0356a9f` (`safety/slots-migration-tooling`)**:
+- `a843ca9` docs: record Stage 0 orientation and Prompt A queue in PROGRESS.md
+- `4bdee1c` build: commit Selene Roblox stdlib generated from locked API dump
+- `f98185d` style: enforce LF line endings for Luau files to match stylua.toml
+- `ba27d35` fix: type zoneOffset map in FacadeStyle for strict luau-analyze
+- `38a841a` docs: record Stage 1 tooling verification and outputs in PROGRESS.md
+- `b9a4988` fix: enforce fresh index reads, cloud fallback lock, and non-writing lease aborts
+- `27d6263` fix: repair occupied slot loading, atomic New over tombstone, and delete safety
+- `1c002e9` fix: enforce non-writing marker aborts, fresh legacy reads, and copying menu state
+- `51f6a13` test: cover legacy mutation mid-migration, missing stage, key bounds, and tombstone replacement
+- `7f93dda` docs: update slot/migration plans, test ledger, runbook, and scorecard for Stage 2
+
+**Pasted tool output at CHECKPOINT 1**:
+```text
+rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CitySimulator.rbxlx (exit 0)
+.tools/stylua.exe --check src tests -> exit 0
+.tools/selene.exe --display-style quiet src -> 0 errors, 134 warnings, 0 parse errors
+.tools/luau-analyze.exe (8 pure shared modules) -> exit 0
+.tools/lune.exe run tests/*.test.luau:
+  FacadeStyle.test.luau: 90 fixed facade mappings passed
+  FirstCityRules.test.luau: 4/4 PASS
+  InteriorRules.test.luau: 22 interior checks passed
+  LargeBuildingRules.test.luau: 9 large-building rule checks passed
+  SlotDeletionCore.test.luau: 17 pure deletion checks passed
+  SlotMigrationCore.test.luau: 27 pure migration checks passed
+  SlotStorageCore.test.luau: 28 pure slot checks passed
+```
+
+**Condition-to-Test Mapping Table (Stage 2.6)**:
+| Condition | Proving Test (Lune) | Studio Integration |
+|---|---|---|
+| Delete crash after backup | `SlotDeletionCore.test.luau`: `interruption after backup leaves live city and retry completes` | `SLOT-7` (Not run) |
+| Delete crash after tombstone (before index) | `SlotDeletionCore.test.luau`: `interruption after tombstone finishes index on retry` | `SLOT-7` (Not run) |
+| Delete slot race (changed since backup) | `SlotDeletionCore.test.luau`: `slot race creates a newer verified backup before retry`, `newer backup is never overwritten by older data` | `SLOT-6` (Not run) |
+| Repeated completed delete changes nothing | `SlotDeletionCore.test.luau`: `repeated delete resumes without changing the tombstone` | `SLOT-3` (Not run) |
+| Lease expiry mid-delete | `SlotDeletionCore.test.luau`: `lease expiry mid-delete prevents tombstone` | `SLOT-4` (Not run) |
+| Conditional restore (matching tombstone only) | `SlotDeletionCore.test.luau`: `restore accepts the matching tombstone`, `restore refuses a live slot`, `restore refuses a mismatched tombstone`, `restore refuses a corrupt backup` | `SLOT-8` (Not run) |
+| New City over tombstone (atomic replace / concurrent restore cancel) | `SlotDeletionCore.test.luau`: `replaceTombstoneTransform atomically replaces matching tombstone`, `cancels if slot was restored concurrently`, `cancels on mismatched tombstone` | `SLOT-10` (Not run) |
+| Backup & stage keys `<= 50` chars (16-digit UserId) | `SlotDeletionCore.test.luau`: `backupKey fits within 50 chars for 16-digit UserId`; `SlotStorageCore.test.luau`: `migrationStageKey fits within 50 chars for 16-digit UserId` | N/A (pure) |
+| Deleting slot 1 preserves migration completion | `SlotDeletionCore.test.luau`: `deleting slot 1 requests preserving completed migration tombstone`; `SlotStorageCore.test.luau`: `delete preserves the retained staging reference` | `Retained staging` (Not run) |
+| Migration crash points (stage write, stage read, copying index, slot write, read-back, before/after marker, complete index) | `SlotMigrationCore.test.luau`: `bad initial staging read`, `crash after verified stage write`, `mid-migration failure resumes from stage`, `crash after markerless verification`, `crash after marker write`, `index failure retries`, `crash after completed index retains staging` | `MIG-5` (Not run) |
+| Corrupt or missing staging fails closed | `SlotMigrationCore.test.luau`: `corrupt stage fails closed during copying retry`, `missing staging during copying retry fails closed without rereading legacy` | `MIG-4` (Not run) |
+| Markerless slot checksum conflict | `SlotMigrationCore.test.luau`: `markerless slot checksum conflict stops without overwrite` | `MIG-4` (Not run) |
+| Legacy changing mid-migration (staging wins) | `SlotMigrationCore.test.luau`: `legacy changing mid-migration: staging wins and legacy is never reread` | `MIG-7` (Not run) |
+| Double run & rejoin after complete | `SlotMigrationCore.test.luau`: `migration double-run recognizes the same copy`, `retry/rejoin after complete ignores stage and performs no write` | `MIG-3`, `MIG-6` (Not run) |
+| Corrupt legacy never marked / untouched | `SlotMigrationCore.test.luau`: `corrupt legacy is preserved without slot write`, `migration never changes the legacy source` | `MIG-2` (Not run) |
+| v1–v4 legacy sources | `SlotMigrationCore.test.luau`: `legacy v1..v4 copies and verifies` & `updates index only after copy verification` | `MIG-2` (Not run) |
+| Failed load never writes | `SlotStorageCore.test.luau`: `failed load blocks all writes` | `SLOT-5` (Not run) |
+| Slot 2 not writable while slot 1 is active | `SlotStorageCore.test.luau`: `write cannot target an inactive slot`, `write can target the successfully loaded slot` | `SLOT-1` (Not run) |
+| Marker & `retained` flag survive autosave & index rewrites | `SlotMigrationCore.test.luau`: `migration marker survives autosave snapshot without aliasing`; `SlotStorageCore.test.luau`: `create/autosave/delete/restore preserves the retained staging reference` | `MIG-6` (Not run) |
+| Slot 1 blocked while `"copying"` | `SlotStorageCore.test.luau`: `copying migration slot blocks new city` (+ server guards in `SaveDataService.luau:752,955` & UI in `TitleMenuController.luau:226` — Studio UI/server path **Not run**) | `MIG-4`, `MIG-7` (Not run) |
+
+**Direct answers to CHECKPOINT 1 safety questions**:
+1. **Does any path do `GetAsync` then `SetAsync`/`RemoveAsync` on the same key?**
+   - **`RemoveAsync`**: None anywhere in `src/`.
+   - **Delete & migration**: None; every write (backup, tombstone, New-over-tombstone replace, staging, markerless slot, conditional marker, index updates, leases) uses conditional `UpdateAsync`.
+   - **Normal active-slot snapshot save (`SaveDataService.luau:833`)**: After loading the active slot via `getAsync(key)` under an acquired per-slot lease, `SaveDataService.saveNow` re-verifies lease ownership via `refreshLock()` (`UpdateAsync`) right before writing the full city snapshot with `cityStore:SetAsync(key, blob)`. There is no unguarded `GetAsync`->`SetAsync` read-modify-write and no `GetAsync`->`RemoveAsync`.
+2. **Does any path read the legacy key more than once?**
+   - **No.** `LegacyMigrationService.luau:132` (`cityStore:GetAsync(legacyKey, fresh)`) is invoked only at `SlotMigrationCore.luau:96` when `not resuming` (`migrationState` is neither `"copying"` nor `"complete"`). Once `"copying"` is recorded in the index, all retries resume exclusively from `stagingKey` (`legacyReads == 1`). Once `"complete"`, `migratePlayer` returns `"complete"` immediately before touching any lock or legacy key. (Only a crash before `"copying"` is persisted leaves no index state, starting a fresh attempt on the next login.)
+3. **Does anything write the legacy key?**
+   - **No.** Recursive search across `src/**/*.luau` confirms `legacyKey` (`u_<UserId>`) is passed only to `cityStore:GetAsync(legacyKey, fresh)` in `LegacyMigrationService.luau:132`. No `SetAsync`, `UpdateAsync`, or `RemoveAsync` targets the legacy key.
