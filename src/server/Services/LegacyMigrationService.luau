@@ -63,10 +63,7 @@ local function releaseLegacyLock(userId: number, token: string)
 	end
 	pcall(function()
 		lockStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(existing)
-			if typeof(existing) == "table" and existing.token == token then
-				return nil
-			end
-			return existing
+			return SlotStorageCore.releaseLease(existing, token)
 		end)
 	end)
 end

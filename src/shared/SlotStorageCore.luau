@@ -205,7 +205,10 @@ end
 
 function SlotStorageCore.releaseLease(existing: any, token: string): any
 	if typeof(existing) == "table" and existing.token == token then
-		return nil
+		-- Returning nil cancels UpdateAsync. An expired lease permits immediate reacquisition.
+		local released = table.clone(existing)
+		released.expiresAt = 0
+		return released
 	end
 	return existing
 end

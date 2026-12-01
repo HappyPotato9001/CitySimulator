@@ -710,10 +710,7 @@ local function releaseLock()
 	elseif lockStore and slot then
 		pcall(function()
 			lockStore:UpdateAsync(lockKey(userId, slot), function(current)
-				if typeof(current) == "table" and current.token == sessionToken then
-					return nil
-				end
-				return current
+				return SlotStorageCore.releaseLease(current, sessionToken)
 			end)
 		end)
 	end
