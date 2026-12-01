@@ -78,3 +78,7 @@ Run from the project root. “Not run” means no result is claimed.
 3. **Phone landscape emulator:** check top and bottom safe areas, camera cutouts, category scrolling, dock tiles, event actions, and all 44 px touch targets.
 4. **Phone portrait and resize:** open settings and Event Center, scroll to the end, and confirm panels remain inside the safe area without clipped controls.
 5. **Tablet touch:** inspect overlay colors and status labels, check tool descriptions and empty/loading/error feedback, then enable reduced motion and confirm transitions stop animating.
+
+## Tool help and responsive notifications
+
+Theme.Tooltip defines a 220 px tooltip width, a 0.3 second hold threshold, and a 2.5 second display limit. Construction trays also provide a Help button. Select a tool and activate Help to read its name, configured price when available, and placement hint. The tray actions use the minimum touch target token. Toasts grow vertically with wrapped text. Balance text stays steady when the amount changes.
