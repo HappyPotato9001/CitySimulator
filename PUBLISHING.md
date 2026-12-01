@@ -89,6 +89,13 @@ The local release pass built the place (`CitySimulator.rbxlx`), verified the fou
 
 
 
+### Tower pilot (v5 saves) rollback runbook
+
+- `ReleaseConfig.ENABLE_LARGE_BUILDINGS` defaults to `false`. Ordinary cities without a large building continue saving lazily at schema **v4**; only a save containing an `office_tower_2x2` writes schema **v5**.
+- **Back up before enabling the flag:** Before turning `ENABLE_LARGE_BUILDINGS = true` in the test experience, export or back up any pre-v5 test slot you want to preserve.
+- **Rollback after any v5 save requires the pre-v5 slot backup:** Older v4 server builds fail closed on schema v5 (`Save schema 5 is newer than supported 4`) instead of stripping `largeBuilding` and flattening the 2×2 tower into a 1×1 cell. If you roll back to a v4 build after saving a v5 city, restore the pre-v5 slot backup via conditional `UpdateAsync`.
+- **Flag-OFF preservation on v5 builds:** Setting `ENABLE_LARGE_BUILDINGS = false` on a v5-aware build refuses loading any city containing a tower with a plain-language message, releases the lease, and never clears or autosaves over the slot, preserving all tower data intact.
+
 ### Phase 18 interior release gate
 
 Before public release, run the [single-cell interior test matrix](TEST_PLAN.md#single-cell-interiors-phase-18), including emulator touch controls, gamepad, demolition evacuation, and the Normal/Low limits. Test host-leave Return to Menu in a private published experience. Studio cannot verify Roblox teleports. All interior runtime and release checks remain **Not run**.

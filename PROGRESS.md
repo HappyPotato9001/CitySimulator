@@ -32,11 +32,11 @@
 - [x] CHECKPOINT 1: Write report into `PROGRESS.md` (commit list, pasted tool outputs, condition-to-test mapping table, direct answers to the 3 safety questions).
 
 ### Stage 3: Tower pilot and v5 saves (new branch from Stage 2 result)
-- [ ] 3.1 Verify how Phases 13/14 added optional v4 fields and prove why v5 bump is required (old v4 strips `largeBuilding` via field whitelist and rejects `schemaVersion > 4`).
-- [ ] 3.2 Verify/harden `office_tower_2x2` behind `ReleaseConfig.ENABLE_LARGE_BUILDINGS = false`, footprint cell reservation blocking 1x1 zoned growth, demolish refund returning cells to Commercial.
-- [ ] 3.3 Verify/harden save per Decision 4 (anchor, templateId, rotation only; lazy v5; old v4 rejects v5; flag OFF preserves towers and never autosaves without them).
-- [ ] 3.4 Verify existing commercial job/occupancy reuse only, undo/redo cleanly disabled for large buildings, procedural visuals within Part budgets/quality tiers with stable seeds.
-- [ ] 3.5 Land & expand tests (`tests/SaveValidator.test.luau`, `tests/LargeBuildingRules.test.luau`) covering all Stage 3.5 cases; add v5 rollback/backup note to `PUBLISHING.md`.
+- [x] 3.1 Verify how Phases 13/14 added optional v4 fields and prove why v5 bump is required (old v4 strips `largeBuilding` via field whitelist and rejects `schemaVersion > 4`).
+- [x] 3.2 Verify/harden `office_tower_2x2` behind `ReleaseConfig.ENABLE_LARGE_BUILDINGS = false`, footprint cell reservation blocking 1x1 zoned growth, demolish refund returning cells to Commercial.
+- [x] 3.3 Verify/harden save per Decision 4 (anchor, templateId, rotation only; lazy v5; old v4 rejects v5; flag OFF preserves towers and never autosaves without them).
+- [x] 3.4 Verify existing commercial job/occupancy reuse only, undo/redo cleanly disabled for large buildings, procedural visuals within Part budgets/quality tiers with stable seeds.
+- [x] 3.5 Land & expand tests (`tests/SaveValidator.test.luau`, `tests/LargeBuildingRules.test.luau`) covering all Stage 3.5 cases; add v5 rollback/backup note to `PUBLISHING.md`.
 
 ### Stage 4: Entering buildings (character walks into buildings)
 - [ ] 4.1 Audit current enter/exit path (prompt placement, teleport, camera, controls, failsafes, remote validation) and record it.
@@ -296,3 +296,25 @@ rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CityS
    - **No.** `LegacyMigrationService.luau:132` (`cityStore:GetAsync(legacyKey, fresh)`) is invoked only at `SlotMigrationCore.luau:96` when `not resuming` (`migrationState` is neither `"copying"` nor `"complete"`). Once `"copying"` is recorded in the index, all retries resume exclusively from `stagingKey` (`legacyReads == 1`). Once `"complete"`, `migratePlayer` returns `"complete"` immediately before touching any lock or legacy key. (Only a crash before `"copying"` is persisted leaves no index state, starting a fresh attempt on the next login.)
 3. **Does anything write the legacy key?**
    - **No.** Recursive search across `src/**/*.luau` confirms `legacyKey` (`u_<UserId>`) is passed only to `cityStore:GetAsync(legacyKey, fresh)` in `LegacyMigrationService.luau:132`. No `SetAsync`, `UpdateAsync`, or `RemoveAsync` targets the legacy key.
+
+### Stage 3: Tower pilot and v5 saves (branch `safety/tower-pilot-v5` from Stage 2 tip `909fad6`)
+
+#### 3.1 Why a v5 schema bump is truly required
+- Phases 13/14 added optional top-level v4 fields (`megaProjects`, `megaNextId`, `landscaping`, `claimedGoals`).
+- By contrast, committed v4 `SaveValidator.validate` (`bf49803`, `64cc764`) reconstructs each building via an explicit field whitelist (`id, x, z, zoneType, level, capacity, occupied, status, upgradeProgress, abandonmentProgress, landValue, operational, styleSeed`), which **strips** `largeBuilding` and would flatten a 2×2 tower to a 1×1 building while allowing zoned growth to overwrite its other 3 cells.
+- Committed v4 `SaveValidator.migrate` explicitly rejects `version > 4` (`"Save schema 5 is newer than supported 4"`). Therefore, a lazy v5 bump is genuinely required so old v4 code fails closed (no hard stop).
+
+#### 3.2–3.5 Verification, fixes, tests, and runbook
+- **`17aaeb0` (`BuildingVisualFactory.luau`)**: Fixed `EntryFrame`, `EntryDoor`, and `OfficeSign` in `buildOfficeTower` to use `CFrame.lookAlong(..., faceDir)` (fixing 90°/270° rotation alignment) and terrain-relative `yBase + 2.65 - center.Y` for `OfficeSign`. Verified Part budget: 23 Parts `<= EXTERIOR_PART_BUDGET (24)`.
+- Verified `ReleaseConfig.ENABLE_LARGE_BUILDINGS = false` (default OFF), footprint reservation in `buildingsByCell`/`GridService`/`ZoningService` blocking 1×1 growth, demolish refund returning all 4 cells to Commercial without removing zones, `ConstructionHistoryService.clear()` disabling undo/redo for large buildings, existing Commercial L5 job/occupancy reuse only, lazy v5 save, v4 rejection, and flag-OFF load refusal preserving tower saves without overwriting.
+- **`5f08b8e` (`tests/SaveValidator.test.luau`, `tests/LargeBuildingRules.test.luau`)**: Added 23 production `SaveValidator` checks and expanded `LargeBuildingRules` to 14 checks (8 Lune suites / 225 checks total, all PASS).
+- Added v5 rollback/backup runbook note to `PUBLISHING.md` and `TWR-1`/`TWR-2`/`TWR-3` (`"Not run"`) rows to `TEST_PLAN.md`.
+- Pasted tool output:
+```text
+rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CitySimulator.rbxlx (exit 0)
+.tools/stylua.exe --check src tests -> exit 0
+.tools/selene.exe --display-style quiet src/server/Services/BuildingVisualFactory.luau -> 0 errors, 0 warnings
+.tools/lune.exe run tests/LargeBuildingRules.test.luau -> 14 large-building rule checks passed
+.tools/lune.exe run tests/SaveValidator.test.luau -> 23 SaveValidator v1-v5 checks passed
+(All 8 Lune suites: 225/225 checks PASS)
+```

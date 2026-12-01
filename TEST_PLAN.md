@@ -31,6 +31,9 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | MIG-5 | Migration crash recovery at each write/read/marker/index boundary | Not run | |
 | MIG-6 | Migration marker survives autosave; completed staging stays retained and untouched on rejoin | Not run | |
 | MIG-7 | Legacy modified mid-migration while copying: staging copy wins; menu shows "Finishing your city upgrade" | Not run | |
+| TWR-1 | Tower pilot (`ENABLE_LARGE_BUILDINGS = true`): 2×2 Commercial placement, rotation, frontage, footprint reservation, demolish refund, undo/redo disabled | Not run | |
+| TWR-2 | Tower pilot v5 save/load round trip & lazy v4 for ordinary cities | Not run | |
+| TWR-3 | Tower pilot flag OFF (`ENABLE_LARGE_BUILDINGS = false`) refuses load of v5 tower city without overwriting data | Not run | |
 | SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
