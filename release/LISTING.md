@@ -76,3 +76,24 @@ All Studio runtime, device emulator, DataStore, and MicroProfiler checks below r
 
 **Release command:**  
 Run `pwsh -File release/Test-Release.ps1` from the repo root to re-verify local builds and PNG assets, then complete the manual [publishing checklist](../PUBLISHING.md) and [TEST_PLAN.md](../TEST_PLAN.md) before public release.
+
+## Listing options
+
+- City Foundry
+- Borough Workshop
+- District by District
+
+**Short description**  
+Build a neighborhood from its first road, then walk through the city you created.
+
+**Long description**  
+Lay out streets and zone land for homes, shops and industry. Connect power and water, check what your neighborhood needs, and watch buildings grow as residents move in. Switch to Citizen mode to explore your streets and visit homes, shops and offices. Invite friends into your shared city when you want company.
+
+**Suggested tags**  
+City builder, management, sandbox, simulation, co-op.
+
+## Art brief and trailer
+
+- **Icon:** Make one intersection and its neighboring blocks recognizable at small sizes. Use simple building silhouettes, generous margins and readable contrast.
+- **Thumbnail:** Frame an original neighborhood from road level, with sidewalks, homes and visible city traffic. Use a verified gameplay capture for the supporting image and keep the HUD readable.
+- **30-second trailer:** 0–5 seconds place the first road. 5–12 seconds zone homes and connect utilities. 12–18 seconds show a block growing. 18–25 seconds switch to Citizen and step inside a shop. 25–30 seconds show the neighborhood at dusk and end on the approved title.
