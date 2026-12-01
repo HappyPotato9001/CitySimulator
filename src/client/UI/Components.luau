@@ -94,6 +94,30 @@ function Components.tooltip(target: GuiObject, text: string)
 	target.MouseLeave:Connect(function()
 		tip.Visible = false
 	end)
+	-- Touch alternative: holding briefly on a control shows its tooltip for 2.5s without blocking taps.
+	local touchSerial = 0
+	target.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch and target.Active then
+			touchSerial += 1
+			local serial = touchSerial
+			task.delay(0.3, function()
+				if touchSerial == serial and tip.Parent and target.Active then
+					tip.Visible = true
+					task.delay(2.5, function()
+						if touchSerial == serial and tip.Parent then
+							tip.Visible = false
+						end
+					end)
+				end
+			end)
+		end
+	end)
+	target.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch then
+			touchSerial += 1
+			tip.Visible = false
+		end
+	end)
 end
 
 local function applyButtonState(button: GuiButton)
@@ -842,17 +866,18 @@ end
 function Components.windowTitle(parent: Frame, title: string, onClose: (() -> ())?): TextLabel
 	local bar = Instance.new("Frame")
 	bar.Name = "TitleBar"
-	bar.Size = UDim2.new(1, 0, 0, 28)
+	bar.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
 	bar.BackgroundTransparency = 1
 	bar.Parent = parent
 
-	local t = Components.label(bar, "Title", title, UDim2.new(1, -36, 1, 0))
+	local t = Components.label(bar, "Title", title, UDim2.new(1, -52, 1, 0))
 	t.Font = Theme.Font.bold
 	t.TextSize = Theme.TextSize.md
 
 	if onClose then
-		local close = Components.button(bar, "Close", "✕", UDim2.fromOffset(28, 24))
-		close.Position = UDim2.new(1, -28, 0.5, -12)
+		local close =
+			Components.button(bar, "Close", "✕", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
+		close.Position = UDim2.new(1, -Theme.Target.minTouch, 0, 0)
 		close.TextSize = Theme.TextSize.sm
 		close.MouseButton1Click:Connect(onClose)
 	end
