@@ -20,6 +20,7 @@ local MegaProjectConfig = require(ReplicatedStorage.Shared.MegaProjectConfig)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 
 local Components = require(script.Parent.Components)
+local Notify = require(script.Parent.Notify)
 
 local ConstructionDock = {}
 
@@ -485,12 +486,42 @@ function ConstructionDock.mount(
 	contextHeader.BackgroundTransparency = 1
 	contextHeader.Parent = context
 
-	local contextTitle = Components.label(contextHeader, "Title", "Tools", UDim2.new(1, -80, 1, 0))
+	local helpWidth = Theme.Target.minTouch + Theme.Space.lg
+	local closeWidth = Theme.Target.minTouch + Theme.Space.xl
+	local headerActionsWidth = helpWidth + closeWidth + Theme.Space.sm
+	local contextTitle = Components.label(contextHeader, "Title", "Tools", UDim2.new(1, -headerActionsWidth, 1, 0))
 	contextTitle.Font = Theme.Font.bold
 	contextTitle.TextSize = Theme.TextSize.lg
+	contextTitle.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local cancelBtn = Components.button(contextHeader, "Cancel", "Close", UDim2.fromOffset(72, 44))
-	cancelBtn.Position = UDim2.new(1, -72, 0, 0)
+	local cancelBtn =
+		Components.button(contextHeader, "Cancel", "Close", UDim2.fromOffset(closeWidth, Theme.Target.minTouch))
+	cancelBtn.Position = UDim2.new(1, -closeWidth, 0, 0)
+	local help =
+		Components.button(contextHeader, "ToolHelp", "Help", UDim2.fromOffset(helpWidth, Theme.Target.minTouch))
+	help.Position = UDim2.new(1, -headerActionsWidth, 0, 0)
+	help.Activated:Connect(function()
+		local entries = activeCategory and catalog[activeCategory]
+		if not entries then
+			return
+		end
+		local tool, roadType = PlacementController.getTool(), PlacementController.getRoadType()
+		for _, entry in entries do
+			if entry.tool == tool and (not entry.roadType or entry.roadType == roadType) then
+				local cost = if entry.cost then FormatUtil.money(entry.cost) else nil
+				local details = { entry.title }
+				if cost then
+					table.insert(details, cost)
+				end
+				if entry.hint then
+					table.insert(details, entry.hint)
+				end
+				Notify.push(table.concat(details, " · "))
+				return
+			end
+		end
+		Notify.push("Select a tool in this tray, then tap Help for its details.")
+	end)
 
 	local rowOffset = Theme.Target.minTouch + Theme.Space.xs
 	local scroll = Components.scrollArea(context, "ToolRow", UDim2.new(1, 0, 1, -rowOffset))
