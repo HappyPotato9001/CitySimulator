@@ -30,11 +30,13 @@ local function exercise(enabled)
 				end,
 			},
 			script = {
-				Parent = { GridService = {
-					hasRoad = function(x, z)
-						return x == 4 and z == 5
-					end,
-				} },
+				Parent = {
+					GridService = {
+						hasRoad = function(x, z)
+							return x == 4 and z == 5
+						end,
+					},
+				},
 			},
 			require = function(module)
 				return assert(module)
