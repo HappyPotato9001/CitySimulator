@@ -23,11 +23,11 @@
 - [x] 3.4 Confirm server caps on Parts, vehicles, pedestrians, mega-projects, and interiors.
 
 ### Stage 4: Save and data checks
-- [ ] 4.1 List every DataStore key pattern and writer.
-- [ ] 4.2 Confirm no `GetAsync` then `SetAsync`/`RemoveAsync` split, legacy key never written, failed load never writes to slot, rejected oversize write never replaces last good save.
-- [ ] 4.3 Confirm `BindToClose` finishes within time limit and host-leave evacuates players, saves, and shows session-end screen.
-- [ ] 4.4 Confirm no interior or presentation state is written to saves.
-- [ ] 4.5 Re-run synthetic save-size measurement and paste per-section byte breakdown (small, medium, large); propose compaction only if large > ~50% of 4 MB.
+- [x] 4.1 List every DataStore key pattern and writer.
+- [x] 4.2 Confirm no `GetAsync` then `SetAsync`/`RemoveAsync` split, legacy key never written, failed load never writes to slot, rejected oversize write never replaces last good save.
+- [x] 4.3 Confirm `BindToClose` finishes within time limit and host-leave evacuates players, saves, and shows session-end screen.
+- [x] 4.4 Confirm no interior or presentation state is written to saves.
+- [x] 4.5 Re-run synthetic save-size measurement and paste per-section byte breakdown (small, medium, large); propose compaction only if large > ~50% of 4 MB.
 
 ### Stage 5: Release candidate verification
 - [ ] 5.1 Run `git diff --check`, `rojo build`, `stylua --check src tests`, `selene src`, `luau-analyze` (pure modules + client/server, noting which could not type-check), and every Lune suite; paste real output.
@@ -86,3 +86,31 @@
   - Pedestrians: `PED_MAX_LOW = 15`, `MED = 40`, `HIGH = 55`.
   - Mega-projects: `MAX_ACTIVE = 12`, total `<= 24`.
   - Interiors: `3` active rooms / `8` occupants (`1` room / `4` occupants on Low).
+
+### Stage 4: Save & Data Checks (Code Audit + Lune Save-Size Measurement)
+- **4.1 DataStore Key Patterns & Writers (3 DataStores):**
+  - `CitySimulator_City_v1`:
+    - `u_<UserId>` (legacy single-city): **Read-only** (`LegacyMigrationService:145` `GetAsync`); **0 writers**.
+    - `u_<UserId>_s<1..3>` (active slot): Written by `SaveDataService.saveNow` (`SetAsync`, exclusive lease refreshed immediately prior), `SaveDataService.beginSession` (`UpdateAsync` `replaceTombstoneTransform`), `SaveDataService.deleteCitySlot` (`UpdateAsync` conditional tombstone on fingerprint match), `LegacyMigrationService.migratePlayer` (`UpdateAsync` write-if-empty & conditional `addMarker`).
+    - `u_<UserId>_s<1..3>_stage_<checksum8(copyId)>_<sourceChecksum8>`: Written once via `UpdateAsync` write-if-empty by `LegacyMigrationService`; retained permanently.
+    - `u_<UserId>_s<1..3>_b<timeHex>_<attemptHex>_<checksum8>[_<token4>]` (<=50 chars): Written once via `UpdateAsync` write-if-empty by `SaveDataService.deleteCitySlot`; retained >=30 days.
+    - *(Note: `SlotStorageCore.deletedKey` is an unused helper with 0 callers.)*
+  - `CitySimulator_SlotIndex_v1`:
+    - `u_<UserId>`: Written exclusively via `SlotStorageService.writeSummary` (`UpdateAsync` + post-write `GetAsync` verify), called by `SaveDataService` and `LegacyMigrationService`.
+  - `CitySimulator_Lock_v1`:
+    - `u_<UserId>`: Written via `UpdateAsync` by `LegacyMigrationService` (`acquireLegacyLock` / `releaseLegacyLock`).
+    - `u_<UserId>_s<1..3>`: Written via `UpdateAsync` by `SaveDataService` (`tryAcquireLock`, `refreshLock`, `releaseLock`) and `SlotStorageService` (`acquire`, `refresh`, `release`).
+- **4.2 Safety Invariants Confirmed:**
+  - **Zero `GetAsync` → `SetAsync`/`RemoveAsync` split:** `RemoveAsync` has **0** call sites in `src/`. All read-modify-write paths use `UpdateAsync`. The sole `SetAsync` (`SaveDataService.luau:181,837`) writes the lease-holder's authoritative world state immediately after atomic `refreshLock()` (`UpdateAsync`); lock loss aborts write via `freezeAfterLockLoss()`.
+  - **Legacy key never written:** `u_<UserId>` in `CitySimulator_City_v1` is read-only (`LegacyMigrationService.luau:145`).
+  - **Failed load never writes to slot:** Every failure path in `SaveDataService.beginSession` (lock fail, index mismatch, tombstone conflict, `getAsync` fail, `SaveValidator.validate` fail, `canLoadLargeBuildings` fail, `applyBlob` pcall fail, host disconnect mid-load) keeps `loadSucceeded = false`, releases the lock, and returns `false`. All save paths (`saveNow`, `markDirty`, autosave, `endSession`, `BindToClose`) require `loadSucceeded == true`.
+  - **Oversize writes never replace last good save:** `SaveDataService.saveNow` encodes JSON and checks `saveBytes >= SaveConfig.MAX_SAVE_BYTES` (`4,194,304`) BEFORE `refreshLock()` or `setAsync()`, aborting with `"Save too large ... Last good save kept."` `SlotMigrationCore` similarly rejects `>= 4_194_304` before any write.
+- **4.3 `BindToClose` & Host-Leave Flow Confirmed:**
+  - `SaveDataService` `BindToClose` (`SaveDataService.luau:1633-1664`) caps wait for an in-flight save at `SaveConfig.BIND_TO_CLOSE_BUDGET = 8`s, then executes `saveNow("shutdown")` + `releaseLock()` (retry sleep ceiling `~3.5`s + `0.6`s -> fits well inside Roblox's 30s shutdown ceiling; note `saveNow` does not enforce `deadline` internally during severe RPC stalls). `InteriorService` `BindToClose` (`InteriorService.luau:482-485`) synchronously sets `closed = true` and runs `evacuateAll()`.
+  - Host leave (`SaveDataService.endSession` + `InteriorService.endSession` + `InteriorController`): saves via `saveNow("leave")` (releases lock on success, retains lease to expiry if final save failed), freezes simulation/traffic/environment, releases vehicles, evacuates all players from interiors, sets `CityFinalSaveSucceeded` and `InteriorCitySessionEnded = true` on remaining guests, and shows the `CitySessionEnded` modal (`InteriorController.luau:222-278`, mounted unconditionally regardless of `ENABLE_TOWER_INTERIORS`) with accurate save-status text and `"Return to Menu"` teleport button. Runtime Studio check → `Not run`.
+- **4.4 Zero Interior or Presentation State in Saves:** Inspected `captureBlob()` (`SaveDataService.luau:354-415`) and all 14 `export*` service functions. `InteriorService`, `TrafficSimulationService`, `PlayableVehicleService`, `CitizenPresentationService`, `StreetFurnitureService`, `BuildingVisualFactory`, `GameplayModeService`, `IncidentService`, `DisasterService`, `CityEventService`, `ConstructionHistoryService`, and `ReleaseAnalytics` write zero state to saves (only user preference flags in `progression.settings` and existing deterministic building `styleSeed`).
+- **4.5 Synthetic Save-Size Measurement (Lune `@lune/serde` compact JSON matching `tests/StudioSaveSizeHarness.server.luau` + `SaveValidator.validate`; Studio `HttpService:JSONEncode` `SIZE-1` remains `Not run`):**
+  - **Small** (200 roads, 120 zones, 80 buildings, 300 conduits, 100 trees, 80 terrain): **`36,738` B (`35.88` KiB, `0.88%` of 4 MiB)** — buildings `15,838`, roads `7,209`, zones `4,739`, utilities `4,597`, terrain `1,693`, landscaping `1,519`, progression `346`, meta `108`, services `83`, economy `77`, tradeState `46`, transit `24`, environment `4`, districts/attractions/megaProjects `2` each.
+  - **Medium** (1,200 roads, 700 zones, 500 buildings, 1,800 conduits, 900 trees, 700 terrain): **`231,784` B (`226.35` KiB, `5.53%` of 4 MiB)** — buildings `99,885`, roads `43,353`, utilities `29,117`, zones `28,253`, terrain `15,501`, landscaping `14,531`, progression `346`, meta `108`, services `83`, economy `77`, tradeState `46`, transit `24`, environment `4`, districts/attractions/megaProjects `2` each.
+  - **Large** (3,000 roads, 2,000 zones, 1,500 buildings, 3,000 conduits, 2,500 trees, 2,000 terrain): **`626,922` B (`612.23` KiB, `14.95%` of 4 MiB)** — buildings `300,371`, roads `110,125`, zones `80,958`, utilities `48,493`, terrain `45,489`, landscaping `40,343`, progression `346`, meta `108`, services `83`, economy `77`, tradeState `46`, transit `24`, environment `4`, districts/attractions/megaProjects `2` each.
+  - **Compaction decision:** Large is `14.95%` of 4 MiB (well below 50% / `2 MiB` threshold) → **No compaction needed or proposed.**
