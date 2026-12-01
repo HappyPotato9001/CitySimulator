@@ -39,16 +39,16 @@
 - [x] 3.5 Land & expand tests (`tests/SaveValidator.test.luau`, `tests/LargeBuildingRules.test.luau`) covering all Stage 3.5 cases; add v5 rollback/backup note to `PUBLISHING.md`.
 
 ### Stage 4: Entering buildings (character walks into buildings)
-- [ ] 4.1 Audit current enter/exit path (prompt placement, teleport, camera, controls, failsafes, remote validation) and record it.
-- [ ] 4.2 Verify/harden entry (ProximityPrompt, F key, 44x44 px touch button near door) and exit (exit pad, always-visible Exit button, key).
-- [ ] 4.3 Verify/harden server validation on every entry/exit remote (type, range, NaN/inf, building exists & enterable, distance to door, not already inside, per-player rate limit).
-- [ ] 4.4 Verify/harden no-trap failsafes (return to exterior door on error, cleanup, mode change, respawn, death, disconnect; failed entry leaves player outside with plain message).
-- [ ] 4.5 Verify/harden deterministic interiors from seed and type (residential, shop, office; tower lobby with elevator to instanced floors behind default-OFF flag) with bounded Part counts; fix upper-floor lift cleanup bug.
-- [ ] 4.6 Enforce Decision 5 hard caps (3 active interiors/server, 8 occupants each; Low tier 1/4; cap hit = `"too busy"`, stay outside; clean up when empty).
-- [ ] 4.7 Verify real data only in interiors (jobs, filled jobs, open/closed, occupancy).
-- [ ] 4.8 Verify multiplayer rules (demolish evacuates first; host leave evacuates + guest session-end screen with save outcome and Return to Menu; shutdown evacuates; saves write no interior state).
-- [ ] 4.9 Verify Interior HUD (name, floor, Exit) using Theme tokens and Studio-only counters (`RunService:IsStudio()`).
-- [ ] 4.10 Add/expand tests, update `TEST_PLAN.md` (all `"Not run"`), and write full trap-check list.
+- [x] 4.1 Audit current enter/exit path (prompt placement, teleport, camera, controls, failsafes, remote validation) and record it.
+- [x] 4.2 Verify/harden entry (ProximityPrompt, F key, 44x44 px touch button near door) and exit (exit pad, always-visible Exit button, key).
+- [x] 4.3 Verify/harden server validation on every entry/exit remote (type, range, NaN/inf, building exists & enterable, distance to door, not already inside, per-player rate limit).
+- [x] 4.4 Verify/harden no-trap failsafes (return to exterior door on error, cleanup, mode change, respawn, death, disconnect; failed entry leaves player outside with plain message).
+- [x] 4.5 Verify/harden deterministic interiors from seed and type (residential, shop, office; tower lobby with elevator to instanced floors behind default-OFF flag) with bounded Part counts; fix upper-floor lift cleanup bug.
+- [x] 4.6 Enforce Decision 5 hard caps (3 active interiors/server, 8 occupants each; Low tier 1/4; cap hit = `"too busy"`, stay outside; clean up when empty).
+- [x] 4.7 Verify real data only in interiors (jobs, filled jobs, open/closed, occupancy).
+- [x] 4.8 Verify multiplayer rules (demolish evacuates first; host leave evacuates + guest session-end screen with save outcome and Return to Menu; shutdown evacuates; saves write no interior state).
+- [x] 4.9 Verify Interior HUD (name, floor, Exit) using Theme tokens and Studio-only counters (`RunService:IsStudio()`).
+- [x] 4.10 Add/expand tests, update `TEST_PLAN.md` (all `"Not run"`), and write full trap-check list.
 
 ### Stage 5: Remote, DataStore, and save-size review
 - [ ] 5.1 Build complete Remote Audit Table for EVERY RemoteEvent/RemoteFunction (type, range, NaN/inf, bounds, permission, rate limit); fix gaps in small commits; confirm client can never set money/prices/population/save data; confirm server caps on Parts, vehicles, pedestrians, mega-projects.
@@ -317,4 +317,48 @@ rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CityS
 .tools/lune.exe run tests/LargeBuildingRules.test.luau -> 14 large-building rule checks passed
 .tools/lune.exe run tests/SaveValidator.test.luau -> 23 SaveValidator v1-v5 checks passed
 (All 8 Lune suites: 225/225 checks PASS)
+```
+
+### Stage 4: Entering buildings
+
+#### 4.1 Audit of enter/exit path
+- **Prompt placement (`BuildingVisualFactory.luau`)**: Single-cell Residential & Commercial buildings place `Entrance` + `InteriorDoor` attachment (`0.2` studs outside door facing `faceDir`) + `EnterInteriorPrompt` (`F` / `ButtonX`, `MaxActivationDistance = 12`, `RequiresLineOfSight = true`, `ClickablePrompt = true`). Tower `office_tower_2x2` places `Entrance` + `InteriorDoor` (`0.22` studs outside facing `faceDir`) + `EnterInteriorPrompt` ONLY when `ReleaseConfig.ENABLE_TOWER_INTERIORS == true` (default OFF).
+- **Entry/exit controls (`InteriorController.luau`, `GameplayModeController.luau`, `Keybinds.luau`, `InteriorRoom.luau`)**:
+  - Entry: ProximityPrompt, `F` key (`interact`), gamepad `ButtonX`, and touch button `EnterBuilding` (`136×48` >= `44×44` px) near door.
+  - Exit: Interior `Exit mat` (checked every 0.5s via `InteriorRules.onExitMat`), interior `ExitPrompt` (`F`/`ButtonX`), always-visible `Exit` button (`68×44` >= `44×44` px, `UIScale` removed so compact displays cannot shrink it), and `F` key (`InteriorController.tryInteract`).
+  - Tower lift (flag-gated): `LiftPrompt` (`L` key / `ButtonY`, 1s cooldown, `<= 6` studs).
+- **Camera & HUD**: Citizen mode uses custom 1st/3rd person camera (`V` toggles). Interior HUD uses `Theme` + `Components`, shows building name + `Floor <N>`, real stats (`Residents X / Y` or `Open/Closed · Jobs filled X / Y`), and `Exit`. Debug attributes (`ActiveInteriors`, `InteriorOccupants`, `InteriorParts`) are gated by `RunService:IsStudio()`.
+- **Remote validation (`init.server.luau:1162-1181`, `InteriorService.luau`, `InteriorRules.luau`)**:
+  - `EnterInterior`: rejects extra args (`select("#", ...) ~= 0`), non-string / empty / >128 char IDs, non-Citizen mode or seated in vehicle, inactive world, invalid/non-enterable zone or disabled tower flag, dead/anchored/seated character, `canReach` distance/frontage/NaN/inf bounds, already-inside, pending return, room/occupant caps, per-player token bucket (`3` burst, `2/s` refill).
+  - `ExitInterior`: rejects extra args, per-player token bucket (separate from `EnterInterior`), permitted in `READ_ONLY_AFTER_HOST_LEAVE` & `GUEST_PLAYER_ACTIONS`.
+
+#### 4.2–4.9 Fixes landed
+- **`18807be`**: Added `ReleaseConfig.ENABLE_TOWER_INTERIORS = false`, gated tower `EnterInteriorPrompt`, wired tower lobby + floor-2 elevator with cap accounting (`upper` counts as 1 active room), fixed upper-floor `room.upper` leak on descend move failure, added explicit `Residential`/`Commercial` guard, snapshotted `sessions`/`pendingReturns` keys before mutation loops, triggered immediate host-leave evacuation even if `SaveDataService.PlayerRemoving` ran first, added Open/Closed status to office stats, and wired dynamic floor HUD + `InteriorNotice` + `lift` keybind.
+- **`a11f2b0`**: Expanded `tests/InteriorRules.test.luau` to 25 passing checks (all 8 Lune suites / 228 checks PASS).
+
+#### 4.10 Trap-Check List (Every Way a Player Could Get Stuck & Failsafe)
+| Trap Scenario | Failsafe Implemented |
+|---|---|
+| Room generation throws an error mid-build | `pcall` around `InteriorRoom.build`; partial `Model` destroyed; player never teleported, remains outside with plain warning message. |
+| Teleport into room throws or fails | `pcall(move, ...)` fails -> `finish(player, false)` cleans up session/room and returns player to exterior `returnCFrame` with `"Could not enter this building"`. |
+| Teleport on tower lift fails (up or down) | `pcall(move, ...)` fails -> `finish(player, false)` destroys empty `room.upper` (`upstairs <= 0`) and returns player safely to exterior `returnCFrame`. |
+| Player resets or dies while inside | `humanoid.Died` and `player.CharacterRemoving` call `finish(player, true)`, storing `pendingReturns[player]`; `CharacterAdded` and 0.5s retry loop teleport replacement character to exterior `returnCFrame`. |
+| Exterior doorway is blocked on exit | `returnAt` probes `2.5, 4, 6` studs along outward door `LookVector` with collision overlap check, falling back to the player's exact pre-entry exterior `root.CFrame + Vector3.new(0, 0.5, 0)`. |
+| Player switches mode (Citizen -> Manager / Drive / Fly) while inside | `GameplayModeService.setMode` calls `InteriorService.exit(player)` before switching mode. |
+| Building demolished while occupied | `BuildingService.removeBuilding` invokes `beforeDemolish(id)` -> `evacuateBuilding(id)` BEFORE destroying the exterior model. |
+| Interior room/floor/folder deleted or player clips >24 studs out of bounds | 0.5s watchdog verifies `folder.Parent`, `room.model.Parent`, `Floor`, `upper.Floor` (on floor 2), building existence, and `(root.Position - origin).Magnitude <= 24`; any violation immediately calls `finish(player, false)`. |
+| Player walks onto exit mat or clicks Exit / presses F | `InteriorRules.onExitMat` (0.5s check), `ExitPrompt`, always-visible `Exit` button (44px min, no UIScale shrink), and `F` key all call `ExitInterior` (permitted even after host leave, separate rate-limit bucket from `EnterInterior`). |
+| Host disconnects while guests are inside | `Players.PlayerRemoving` + 0.5s `sessionEnded()` check immediately call `evacuateAll()`, close entries, and show guests the session-end screen (`"The host left. Their city was saved."` / `"could not be saved."`) with `"Return to Menu"`. |
+| Guest disconnects while inside | `Players.PlayerRemoving` calls `finish(player, false)`, clears `pendingReturns`, decrements `occupants`/`upstairs`, and destroys empty `upper`/`model`. |
+| Server shuts down (`BindToClose`) | `BindToClose` sets `closed = true` and calls `InteriorService.evacuateAll()`. |
+| Host switches Visual Quality to Low while rooms are occupied | `refreshQuality()` calls `InteriorService.evacuateAll()` before enforcing Low-tier caps (1 active / 4 occupants). |
+| Save runs while player is inside | `SaveDataService.captureBlob()` stores zero interior state; rejoining spawns everyone outside. |
+
+- Pasted tool output:
+```text
+rojo build default.project.json -o CitySimulator.rbxlx -> Built project to CitySimulator.rbxlx (exit 0)
+.tools/stylua.exe --check src tests -> exit 0
+.tools/selene.exe --display-style quiet src/server/Services/InteriorService.luau src/client/Controllers/InteriorController.luau src/server/Services/BuildingVisualFactory.luau src/shared/ReleaseConfig.luau -> 0 errors, 0 warnings
+.tools/lune.exe run tests/InteriorRules.test.luau -> 25 interior checks passed
+(All 8 Lune suites: 228/228 checks PASS)
 ```
