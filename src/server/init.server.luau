@@ -923,6 +923,16 @@ bindRF(remotes.SetPlayerSettings, "SetPlayerSettings", function(player, settings
 		ambientAudio = ambientAudio,
 	}
 	SaveDataService.setSettings(normalizedSettings)
+	if TrafficSimulationService and TrafficSimulationService.setQuality then
+		TrafficSimulationService.setQuality(normalizedSettings.visualQuality :: number)
+	end
+	if StreetFurnitureService and StreetFurnitureService.setQuality then
+		StreetFurnitureService.setQuality(normalizedSettings.visualQuality :: number)
+		StreetFurnitureService.ensureBuilt()
+	end
+	if CitizenPresentationService and CitizenPresentationService.setQuality then
+		CitizenPresentationService.setQuality(normalizedSettings.visualQuality :: number)
+	end
 	afterMutate()
 	return { ok = true, message = "Settings saved", settings = SaveDataService.getStatusFor(player).settings }
 end)
