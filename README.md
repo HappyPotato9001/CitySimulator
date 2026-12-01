@@ -83,9 +83,9 @@ Mark each test **Passed** in [TEST_PLAN.md](TEST_PLAN.md) as you finish it. Do n
 
 ## Part 3 — Decisions & Assets You Need to Choose
 
-1. **Pick a broke-player recovery option** in [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md):
-   - Right now, if a player spends down to `\$0` with no income and no refundable roads/assets, they get stuck.
-   - Choose **Option A** (`\$5k` 1× emergency bond), **Option B** (upkeep freeze + `75%` emergency bulldoze — requires zero new save data/remotes), or **Option C** (`\$1k` empty-map stipend) so it can be implemented (or deferred) before launch.
+1. **Verify the existing emergency bond.** Run ECO-1 with a disposable test city.
+
+
 2. **Pick your final game name & store art** ([ASSETS_NEEDED.md](ASSETS_NEEDED.md), [release/LISTING.md](release/LISTING.md)):
    - Replace the working name `"City Simulator"` / `"City Foundry"` with your final cleared public title, icon, and thumbnails.
 3. **Optional — Add UI sounds:**
@@ -141,3 +141,14 @@ Get-ChildItem tests\*.test.luau | ForEach-Object { .tools/lune.exe run $_.FullNa
 - [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) — 3 options for broke-with-no-income recovery
 - [RELEASE_NOTES.md](RELEASE_NOTES.md) — Complete `0.2.0` Release Candidate changelog
 - [PHASE18.md](PHASE18.md) / [FIRST_CITY.md](FIRST_CITY.md) / [ASSETS_NEEDED.md](ASSETS_NEEDED.md)
+
+### Project phases
+
+| Phase | Source features |
+|---|---|
+| 10–12 | Day/night visuals, travel modes, traffic and citizen presentation |
+| 13–14 | Terrain, major construction, city events, regional trade and goals |
+| 15–17 | Management HUD, vehicle and visual polish, release hardening |
+| 18 | Building interiors, optional tower pilot and first-city guidance |
+
+The current branch includes the emergency bond implementation. ECO-1 remains a private Studio check.
