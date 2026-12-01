@@ -348,7 +348,7 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 	return model
 end
 
-function BuildingVisualFactory.build(data: Types.BuildingData): Model
+function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: number?): Model
 	if data.largeBuilding then
 		return buildOfficeTower(data)
 	end
@@ -358,9 +358,6 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	local seed = data.styleSeed or (data.x * 73856093 + data.z * 19349663 + data.level * 83492791)
 	data.styleSeed = seed
 	local variant = BuildingDefs.variantIndex(seed)
-	local finish = if ReleaseConfig.ENABLE_FACADE_STYLES
-		then FacadeStyle.select(seed, data.zoneType, data.level)
-		else nil
 	local family = BuildingDefs.FAMILIES[data.zoneType]
 	local abandoned = data.status == "Abandoned"
 	local color = BuildingDefs.bodyColor(data.zoneType, seed, data.level, abandoned)
@@ -374,6 +371,10 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	if okDist and DistrictService and DistrictService.getArchThemeAt then
 		themeId = DistrictService.getArchThemeAt(data.x, data.z)
 	end
+	local variantSpec =
+		FacadeStyle.describe(ReleaseConfig.ENABLE_FACADE_STYLES, seed, data.zoneType, data.level, themeId, lodQuality)
+	local finish: number? = if variantSpec then variantSpec.bucket else nil
+	local ornamental = if variantSpec then variantSpec.includeOrnamentalDetails else true
 	local theme = VisualConfig.ARCH_THEMES[themeId] or VisualConfig.ARCH_THEMES.Traditional
 	color = Color3.new(
 		math.clamp(0.5 + (color.R - 0.5) * theme.saturation, 0, 1),
@@ -474,7 +475,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	local doorH = math.min(2.4, height * 0.35)
 
 	-- Floor ledge bands (visual floors)
-	if not abandoned and floors >= 2 then
+	if not abandoned and floors >= 2 and ornamental then
 		local ledgeColor = color:Lerp(Color3.new(0, 0, 0), 0.25)
 		for f = 1, floors - 1 do
 			local y = yBase + foundationH + (height / floors) * f
@@ -493,9 +494,17 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	-- Windows: strip panels on low buildings, grid panes on mid/high-rise
 	if not abandoned then
 		local winColor = if family then family.windowColor else Color3.fromRGB(180, 210, 230)
+		if variantSpec and variantSpec.windowToneShift > 0 then
+			winColor = winColor:Lerp(Color3.fromRGB(235, 245, 255), variantSpec.windowToneShift)
+		end
 		local rows = math.clamp(math.floor(floors * theme.windowDensity), 1, 8)
 		local faceCount = if data.level <= 2 then 2 else 4
 		local cols = if data.level >= 3 then math.clamp(math.floor(2 + theme.windowDensity), 2, 4) else 1
+		if variantSpec then
+			rows = math.min(rows, variantSpec.maxWindowRows)
+			faceCount = math.min(faceCount, variantSpec.maxWindowFaces)
+			cols = math.min(cols, variantSpec.maxWindowCols)
+		end
 		local faces = {
 			{ n = faceDir, u = faceRight },
 			{ n = -faceDir, u = faceRight },
@@ -610,7 +619,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	)
 
 	-- Residential balconies (road-facing)
-	if family and family.hasBalconies and data.level >= 2 and not abandoned and variant % 2 == 0 then
+	if family and family.hasBalconies and ornamental and data.level >= 2 and not abandoned and variant % 2 == 0 then
 		local balY = yBase + height * 0.45
 		local balPos = center
 			+ faceDir * (footprint / 2 + 0.35)
@@ -789,7 +798,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	end
 
 	-- Chimney (residential)
-	if family and family.hasChimney and variant % 3 ~= 0 and not abandoned then
+	if family and family.hasChimney and ornamental and variant % 3 ~= 0 and not abandoned then
 		part(
 			model,
 			"Chimney",
@@ -802,7 +811,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	end
 
 	-- Rooftop AC gear
-	if family and family.hasRooftopGear and data.level >= 3 and not abandoned then
+	if family and family.hasRooftopGear and ornamental and data.level >= 3 and not abandoned then
 		part(
 			model,
 			"HVAC",
@@ -849,6 +858,9 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 	model:SetAttribute("DisplayName", BuildingDefs.displayName(data.zoneType, seed, data.level))
 	model:SetAttribute("Stage", BuildingDefs.stageLabel(data.level, data.status, data.upgradeProgress))
 	model:SetAttribute("StyleSeed", seed)
+	if finish then
+		model:SetAttribute("FacadeBucket", finish)
+	end
 
 	BuildingVisualFactory.attachStatusIndicator(model, data.status)
 	return model
