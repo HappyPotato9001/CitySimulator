@@ -28,7 +28,7 @@ All checks begin **Not run**. Record build/commit, date, place ID, device, teste
 | MIG-3 | Migration double-run and injected mid-failure retry | Not run | |
 | MIG-4 | Copying state blocks slot 1; corrupt stage and mismatched markerless copy fail closed | Not run | |
 | MIG-5 | Migration crash recovery at each write/read/marker/index boundary | Not run | |
-| MIG-6 | Migration marker survives autosave; stage cleanup retries after completion | Not run | |
+| MIG-6 | Migration marker survives autosave; completed staging stays retained and untouched on rejoin | Not run | |
 | SIZE-1 | Studio-gated synthetic small/medium/large size breakdown | Not run | |
 | MOB-1 | Studio device emulator layout and touch | Not run | |
 | MOB-2 | Real phone/tablet touch and safe areas | Not run | |
@@ -149,7 +149,7 @@ Use a separate published test experience and disposable accounts. Keep each resu
 5. **Lock contention:** Hold one slot in server A, try it in server B, and confirm the lock is not stolen early; also try a different slot.
 6. **Failed-load-no-write:** Inject a load failure, retry/back out, then verify the stored slot is unchanged.
 7. **Legacy copy into slot 1:** Seed v1–v4 legacy fixtures and verify the source key stays unchanged.
-8. **Double run and crash recovery:** Repeat migration, then inject crashes after stage write, copying-index write, markerless slot write, markerless read-back, marker write, completion-index write, and stage cleanup. Retry each; copying state must block slot 1.
+8. **Double run and crash recovery:** Repeat migration, then inject crashes after stage write, copying-index write, markerless slot write, markerless read-back, marker write, and completion-index write. Retry each; copying state must block slot 1.
 9. **Host leave:** Test successful final save and failed final save with two clients; guests must see the correct session-end outcome and the failed-save lease must not be stolen before expiry.
 
 ## MIG-1 — Legacy save copy to slot 1
@@ -168,7 +168,7 @@ Use a separate published test experience and disposable accounts. Keep each resu
 2. In a separate published test experience, seed disposable legacy fixtures for schemas v1, v2, v3, v4, and one corrupt payload using a reviewed test-only tool. Record original legacy values/hashes.
 3. Join each account. Verify valid v1–v4 copies reach slot 1, corrupt data stays unchanged with a recovery message, and each legacy key remains exactly unchanged.
 4. Seed both an occupied slot 1 and a legacy value; confirm neither is replaced and the menu reports a conflict.
-5. Inject failure after stage write, after copying-index write, after markerless slot write, after markerless read-back, after marker write, after completion-index write, and during stage cleanup. Retry each and verify the markerless value only proceeds when its checksum matches the copying summary.
+5. Inject failure after stage write, after copying-index write, after markerless slot write, after markerless read-back, after marker write, and after completion-index write. Retry each and verify the markerless value only proceeds when its checksum matches the copying summary.
 6. Corrupt or remove the staging value while the index says copying; confirm migration stops with a plain-language message and never rereads legacy or overwrites the slot. Verify orphan stage values are never auto-removed.
 
 **Expected:** Migration is retry-safe, corrupt/ambiguous values are preserved, index completion follows data verification, and there is no write path to a legacy key.
@@ -226,3 +226,44 @@ Use a separate published test experience and disposable accounts. Keep each resu
 **Expected:** Invalid or unauthorized requests are rate-limited/rejected, make no state changes, and produce no unhandled server errors.
 
 
+
+## Single-cell interiors (Phase 18)
+
+Use the rebuilt place in a disposable city slot. All entries below remain **Not run**.
+
+| Check | Manual Studio procedure | Status |
+| --- | --- | --- |
+| Desktop walk-up, supported types, views | Play Solo, load or create a city, find a low-level home, Level 3+ apartments, low-level shop, and single-cell Level 4+ office. Switch to Citizen with M. At each lit door, trigger the prompt once and use F on another entry. Walk and look in first and third person. Verify the name, Floor 1 and real stats, then exit using the street prompt and the persistent Exit button. Confirm the character returns in front of the same building. Check that a 2×2 tower has no new prompt. | Not run |
+| Range, invalid requests, spam | In a disposable test session, exercise type, length, extra arguments, NaN/inf, behind-door, over-12-stud, no vehicle access, and repeated enter/exit cases using the test client. Inspect the three counters on the Interiors folder and confirm no duplicate sessions or leftover room Parts. | Not run |
+| Recovery on desktop | Reset the character indoors and verify the next character returns at the exterior. Re-enter, switch to Manager, then re-enter and remove the room or floor from Explorer. Verify return and cleanup. Test blocked doorway approach and fail-safe return. | Not run |
+| Phone and tablet | Use Studio Device Emulator with a landscape phone preset and touch simulation, then a tablet preset. In Citizen mode, approach a lit door. Tap Enter building, walk and look using touch, move away from the street door, and tap Exit. Verify both controls are reachable inside the safe area. Test Reduced Motion enabled. | Not run |
+| Gamepad | Connect a gamepad. As a Citizen, approach the door, enter with X, walk/look, exit with X from away from the pad, and repeat with the native prompt. | Not run |
+| Two clients and demolition | Start Server with two clients. Both enter the same home and see each other. One exits, switches to Manager, and demolishes the occupied building. Verify the other player is outside before the exterior disappears and the counters return to zero. Repeat with an exterior upgrade while both are inside to check room stability. | Not run |
+| Spawn reuse and delayed return | Start with three clients in one room. Have the second player leave and re-enter while the first and third stay at their entry positions. Confirm the returning player uses the free position. Reset a player indoors and verify the return applies to the replacement character. | Not run |
+| Low and normal caps | Start a multi-client server. Leave one player in each of three distinct rooms and attempt a fourth room. Fill a room with eight players and try a ninth. With host Visual Quality Low, repeat for one room and four occupants. Verify a refused player remains outside and cleanup frees a room or spot. Switch to Low with rooms occupied and verify return before lower-tier admission. | Not run |
+| Save while inside | In a private test experience, have the host save via the existing/manual save path while a guest is inside. Rejoin after stopping the server. Confirm the building persists, a new interior is generated only on entry, and no character spawns inside on load. | Not run |
+| Host leave, disconnect, shutdown | With a guest inside, disconnect the host. Confirm the guest is evacuated before the session-end screen. Use Return to Menu in a private published test experience because TeleportService cannot be verified through Studio play. Repeat with guest disconnect and server shutdown and inspect cleanup/server output. | Not run |
+
+## First ten minutes
+
+For the release candidate, check the slot picker at desktop and phone widths before creating a city. Open City growth and inspect a fully developed building on both sizes. Verify details scroll while action buttons stay visible. In a two-client test, use Drive near an aircraft and Fly near a car, then repeat with the requested vehicle occupied. Only an eligible available vehicle should board, or the player should return to Citizen with a message. These checks are **Not run**.
+
+| Check | Procedure | Status |
+| --- | --- | --- |
+| Fresh Slot 1 desktop | Play Solo with a disposable empty Slot 1 at speed 1. Time the first road, adjacent zone, milestone, home, power, water, 25 residents and 100 residents. Record whether the first home appears in 60–90 seconds from HUD ready. | Not run |
+| Fresh phone emulator | Repeat in landscape touch emulation. Use Select to pan with one finger, then draw with construction tools. Confirm a road and utility line, cancel a zone, and verify cancel costs nothing. Place a power plant and water tower using Confirm build. | Not run |
+| Skip and replay | Skip the guide, reopen it from Settings, and verify steps follow current world state. Try completing without supplying water and confirm the server rejects completion. | Not run |
+| Broke and no income | Use a disposable city with zero revenue and a refundable road or eligible Undo action. Follow Next move and verify the actual refund without doubling the balance. Test the no-assets case and record it as unresolved if it occurs. | Not run |
+| Rejections and markers | Attempt insufficient funds, blocked road, blocked facility footprint, blocked pipe, invalid zone, outside map, and empty demolition. Check text and actual blocking tile when available. | Not run |
+| Hint and goals | Use Next move on desktop and phone. Verify plant vs line, tower vs pipe, busy roads, and affordable recovery. Open Goals and confirm first unearned milestone and stage. Verify an earned reward is only issued once. | Not run |
+| Early disaster and visual feedback | At speed 1, verify disaster rolls are suspended through day 120. Verify first-home feedback, treasury readout, night windows, weather, pedestrians and traffic under Low and Normal quality. Repeat with Reduced Motion and confirm silence with empty sound slots. | Not run |
+| Uncoached first session | Follow the observer sheet with a player unfamiliar with the game. | Not run |
+
+## Retained staging integration
+
+| Private test experience | Expected | Result |
+|---|---|---|
+| Complete migration, rejoin twice, open the menu and autosave | Only the slot loads. The stage version stays fixed. The index preserves its retention metadata. | Not run |
+| Delete and conditionally restore slot 1 | Retained key and checksum survive both index writes. Migration never restarts. | Not run |
+| Old summary with missing flag, then wrong-type flag | Missing loads. False or wrong type fails validation before a write. | Not run |
+| Marked value from a pre-verification build | Preserve originals and follow the conflict runbook. | Not run |

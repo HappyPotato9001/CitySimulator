@@ -22,12 +22,12 @@ Implemented in source; the procedures in `TEST_PLAN.md` still need Roblox Studio
 
 ## Legacy copy protocol
 
-1. If the index says complete, do not recopy. If a completed summary still names a stage, retry its conditional cleanup first. Otherwise acquire the legacy lock `u_<UserId>` and slot-1 lock. If either is held, return a retry message; never bypass the lease.
+1. If the index says complete, do not recopy. A completed summary immediately returns without accessing the stage. Otherwise acquire the legacy lock `u_<UserId>` and slot-1 lock. If either is held, return a retry message; never bypass the lease.
 2. Before reading the legacy value, check the index and slot 1. If slot 1 contains data without an active `copying` record, stop with a conflict and change neither value.
 3. Read and validate the legacy value, normalize it in memory, and compute deterministic `copyId` from the source key, source schema version, and canonical checksum. Check actual Roblox JSON byte size for both the stage and marked slot values; reject values at or above 4 MiB.
 4. Write the normalized markerless value to the deterministic staging key, then read it back and verify canonical byte size plus checksum. Next, write and verify index state `migrationState = "copying"` with copyId, stage key, checksum, canonical byte size, and source schema version. Slot 1 remains unavailable while this state is present.
 5. Conditionally write the markerless stage value into empty slot 1. Read it back and verify byte size plus checksum before adding `{migration = {sourceKey, sourceSchemaVersion, copyId}}` with conditional `UpdateAsync`. Read back and verify the marked value.
-6. Write and read-verify the occupied completion summary. Only after it verifies, conditionally remove the stage if its key still contains the verified checksum. Cleanup failure is logged and retried on the next load. Never load, display, or autosave a stage.
+6. Write and read-verify the occupied completion summary. Step g is **retained, cleanup deferred**. Record optional `retained = true` alongside the staging key and checksum. An absent flag means retention is unknown. Never load, display, or autosave a stage.
 7. If the index says `copying`, retry only from the recorded stage. Missing/corrupt stage data or a slot value whose markerless checksum differs from the recorded checksum fails closed, asks the player to retry/contact support, and never rereads legacy or overwrites either value.
 8. The legacy key is never written or deleted. A crash before `copying` may leave an unreferenced stage; these orphan keys are not auto-deleted and require the manual runbook below.
 
@@ -38,6 +38,8 @@ Implemented in source; the procedures in `TEST_PLAN.md` still need Roblox Studio
 - Slot locks are per player and slot. A held lease returns a plain message and is never stolen before expiry.
 - Failed load presents Retry and Back and cannot save to that slot.
 - The title screen shows only index summaries and does not load full city blobs.
+
+The committed older validator accepts and returns unknown fields, including retained. An older writer rebuilding a summary can drop that field. Use the deterministic-key fallback in PUBLISHING.md before manual cleanup. New validators reject false and nonboolean retained values. Missing remains valid. Other unknown fields retain the historical read behavior.
 
 The user approved the marker shape. The pure retry-safe protocol and server DataStore adapter are implemented and invoked before the title menu displays. The legacy source key is read-only. The server still needs the separate published-experience migration checks in `TEST_PLAN.md`.
 

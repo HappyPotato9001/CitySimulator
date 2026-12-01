@@ -2,6 +2,8 @@
 
 ## Build the place file
 
+The [release folder](release/LISTING.md) includes an original icon, cover thumbnail, and draft description under the working title City Foundry. Run `pwsh -File release/Test-Release.ps1` to compile the source, run the local suites, rebuild the place, and verify the listing PNGs.
+
 From this folder, run:
 
 ```powershell
@@ -45,6 +47,8 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 
 ## Current release blockers
 
+The local release pass built the place, compiled all 90 Luau source files, and passed six Lune test suites. Roblox Studio device, live multiplayer, DataStore, and published listing verification remain open. The build has not been published.
+
 - **Do not publish publicly yet.** Blockers are ordered by dependency:
   1. Run slot create/load/isolation, delete backup retention/recovery, locks, and failure safety in a separate published test experience.
   2. Test the legacy-copy integration against v1/v2/v3/v4/corrupt saves with disposable test accounts and verify the original legacy key is unchanged.
@@ -84,3 +88,22 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 - Tool versions and approved-source digests are recorded in [TOOLING_LOOKUP.md](TOOLING_LOOKUP.md). The approved tool binaries are installed locally under the ignored `tools/bin/` folder; they are not bundled into the Roblox place.
 
 
+
+### Phase 18 interior release gate
+
+Before public release, run the [single-cell interior test matrix](TEST_PLAN.md#single-cell-interiors-phase-18), including emulator touch controls, gamepad, demolition evacuation, and the Normal/Low limits. Test host-leave Return to Menu in a private published experience. Studio cannot verify Roblox teleports. All interior runtime and release checks remain **Not run**.
+
+### First-city release gate
+
+Complete the [first ten minutes matrix](TEST_PLAN.md#first-ten-minutes) before public launch. Record a fresh desktop run, a phone emulator run, and an uncoached player run using the [observer sheet](FIRST_CITY_OBSERVER.md).
+
+## Retained migration staging copies
+
+Step g is **retained, cleanup deferred**. The game leaves the original normalized migration snapshot in the city store after the slot index records completion. Rejoining, retrying, and autosaving ignore that snapshot. Gameplay never purges it.
+
+1. Open the owner’s index row in CitySimulator_SlotIndex_v1 under u_<UserId>. For each completed migration record the slot, copyId, stagingKey, copyChecksum, copySizeBytes and optional retained flag. Missing means unknown. Older writers can drop the flag. Recompute SlotStorageCore.migrationStageKey(UserId, slot, copyId, copyChecksum) and compare the exact key name even if the flag is absent. Stop if identifiers are missing or disagree.
+2. Read the stage at that exact key in CitySimulator_City_v1. Use SlotDataIntegrity.fingerprint on its value to compare canonical byte size and checksum to the index. Verify the owner, source version and destination marker. A played city can legitimately differ from the original snapshot. Verify the current slot loads, saves and rejoins in an isolated recovery copy. Preserve the current slot version and a record of the checks.
+3. For manual maintenance only, take all writers for this owner offline, confirm the slot owner has verified the migration is healthy, re-read the complete index and confirm the same stage key, fingerprint and version. If anything changed or the key has another reference, stop. Only then may the operator remove that exact staging copy and verify absence before reopening. Keep the maintenance record. The legacy key u_<UserId> is separate and is never deleted by migration or staging maintenance.
+4. A player-data deletion request is a separate process. Inventory the legacy city, every slot, deleted-slot backups, the index, and retained or orphan staging copies for that UserId. Reconcile the deterministic keys and owner-prefixed records before removing the index that locates them. Record completion through the operator’s deletion process.
+
+The stage and marked slot each undergo a separate JSON size check below 4,194,304 bytes. Retention consumes another key. It adds zero bytes to the city blob and does not change the per-city warning or synthetic size measurement. Actual DataStore round trips remain outstanding.
