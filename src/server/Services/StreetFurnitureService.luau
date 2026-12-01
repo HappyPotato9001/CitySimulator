@@ -211,6 +211,7 @@ function StreetFurnitureService.rebuild()
 				Enum.Material.Neon
 			)
 			head:SetAttribute("StreetLight", true)
+			head:AddTag("CityStreetLight")
 			head.Transparency = 0.35
 			table.insert(lightParts, head)
 			lights += 1

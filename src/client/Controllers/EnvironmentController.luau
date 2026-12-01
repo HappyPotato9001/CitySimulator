@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
+local CollectionService = game:GetService("CollectionService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -139,45 +140,66 @@ local function applyRain(snap: Types.EnvironmentSnapshot)
 	end
 end
 
-local function applyNightGlow(streetlightsOn: boolean)
-	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
-	if not city then
+local glowDirty = true
+local lastGlowPosition: Vector3? = nil
+local lastGlowNight: boolean? = nil
+local lit: { [BasePart]: { color: Color3, material: Enum.Material, transparency: number } } = {}
+
+local function restoreGlow(part: BasePart)
+	local original = lit[part]
+	if original then
+		part.Color = original.color
+		part.Material = original.material
+		part.Transparency = original.transparency
+		lit[part] = nil
+	end
+end
+
+local function applyNightGlow(night: boolean)
+	local camera = Workspace.CurrentCamera
+	if not camera then
 		return
 	end
-	-- Streetlights (server furniture heads)
-	local furn = city:FindFirstChild(VisualConfig.FOLDER_FURNITURE)
-	if furn then
-		for _, p in furn:GetDescendants() do
-			if p:IsA("BasePart") and p:GetAttribute("StreetLight") then
-				p.Color = if streetlightsOn then VisualConfig.LAMP_GLOW else Color3.fromRGB(80, 80, 85)
-				p.Transparency = if streetlightsOn then 0.05 else 0.55
-				p.Material = Enum.Material.Neon
+	local position = camera.CFrame.Position
+	if
+		not glowDirty
+		and night == lastGlowNight
+		and (not night or (lastGlowPosition and (lastGlowPosition - position).Magnitude < 24))
+	then
+		return
+	end
+	glowDirty = false
+	lastGlowPosition = position
+	lastGlowNight = night
+	local wanted: { [BasePart]: boolean } = {}
+	if night then
+		local radius = ({ 180, 300, 480 })[quality]
+		for _, tag in { "CityStreetLight", "CityNightSign", "CityWindowGlow" } do
+			local left = if tag == "CityWindowGlow" then ({ 0, 200, 400 })[quality] else ({ 40, 80, 160 })[quality]
+			for _, part in CollectionService:GetTagged(tag) do
+				if left == 0 then
+					break
+				end
+				if part:IsA("BasePart") and (part.Position - position).Magnitude <= radius then
+					left -= 1
+					wanted[part] = true
+					if not lit[part] then
+						lit[part] = { color = part.Color, material = part.Material, transparency = part.Transparency }
+						if tag ~= "CityNightSign" then
+							part.Material = Enum.Material.Neon
+							part.Color = if tag == "CityStreetLight"
+								then VisualConfig.LAMP_GLOW
+								else Color3.fromRGB(255, 230, 160)
+						end
+						part.Transparency = if tag == "CityWindowGlow" then 0.25 else 0.05
+					end
+				end
 			end
 		end
 	end
-	-- Building windows (sample for performance)
-	local buildings = city:FindFirstChild(Config.FOLDER_BUILDINGS)
-	if buildings and quality >= 2 then
-		local count = 0
-		local maxWin = if quality >= 3 then 400 else 200
-		for _, p in buildings:GetDescendants() do
-			if count >= maxWin then
-				break
-			end
-			if p:IsA("BasePart") and p:GetAttribute("WindowGlow") then
-				if streetlightsOn then
-					p.Material = Enum.Material.Neon
-					p.Color = Color3.fromRGB(255, 230, 160)
-					p.Transparency = 0.25
-				else
-					p.Material = Enum.Material.Glass
-					p.Color = Color3.fromRGB(180, 210, 230)
-					p.Transparency = 0.32
-				end
-				count += 1
-			elseif p:IsA("BasePart") and p:GetAttribute("NightSign") then
-				p.Transparency = if streetlightsOn then 0.05 else 0.35
-			end
+	for part in lit do
+		if not wanted[part] then
+			restoreGlow(part)
 		end
 	end
 end
@@ -186,6 +208,17 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 	remotes = remoteMap
 	ensureAtmosphere()
 	ensureRain()
+	for _, tag in { "CityWindowGlow", "CityStreetLight", "CityNightSign" } do
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function()
+			glowDirty = true
+		end)
+		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(instance)
+			if instance:IsA("BasePart") then
+				restoreGlow(instance)
+			end
+			glowDirty = true
+		end)
+	end
 	Lighting.GlobalShadows = true
 
 	if remotes.EnvironmentUpdated then
@@ -205,6 +238,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 		updateAccum = 0
 		if lastSnap then
 			applyRain(lastSnap)
+			applyNightGlow(lastSnap.streetlightsOn)
 		end
 	end)
 
@@ -212,6 +246,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 end
 
 function EnvironmentController.applySettings(settings: Types.PlayerSettings)
+	glowDirty = true
 	quality = math.clamp(settings.visualQuality or VisualConfig.DEFAULT_QUALITY, 1, 3)
 	dayNightEnabled = settings.dayNightEnabled ~= false
 	weatherEnabled = settings.weatherEnabled ~= false
