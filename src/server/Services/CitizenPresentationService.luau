@@ -17,13 +17,20 @@ local MapService = require(script.Parent.MapService)
 local RoadService = require(script.Parent.RoadService)
 local BuildingService = require(script.Parent.BuildingService)
 
+local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local CitizenPresentationService = {}
 
 local qualityCapOverride: number? = nil
+local lowQualityMode = false
+local moveAccum = 0
+local cachedDests: { { x: number, z: number, purpose: string } } = {}
+local destDirty = true
+local lastDestRebuild = 0
 
 type PedRecord = {
 	id: string,
 	part: Part,
+	head: BasePart?,
 	from: Vector3,
 	to: Vector3,
 	t: number,
@@ -158,10 +165,17 @@ local function acquire(): PedRecord?
 	local scale = 0.9 + ((nextId % 5) * 0.04)
 	local part = createFigure(folder(), scale, hues[(nextId % #hues) + 1])
 	part.Transparency = 1
+	part.CanQuery = false
+	local headInst = part:FindFirstChild("Head")
+	local head = if headInst and headInst:IsA("BasePart") then headInst else nil
+	if head then
+		head.Transparency = 1
+	end
 
 	local ped: PedRecord = {
 		id = string.format("p%d", nextId),
 		part = part,
+		head = head,
 		from = Vector3.zero,
 		to = Vector3.zero,
 		t = 0,
@@ -184,15 +198,25 @@ local function release(ped: PedRecord)
 	ped.inUse = false
 	ped.part.Transparency = 1
 	ped.part.CanCollide = false
-	local head = ped.part:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		head.Transparency = 1
+	ped.part.CanQuery = false
+	if ped.head then
+		ped.head.Transparency = 1
 	end
 end
 
 type Dest = { x: number, z: number, purpose: string }
 
+function CitizenPresentationService.markDestinationsDirty()
+	destDirty = true
+end
+
 local function collectDestinations(): { Dest }
+	local now = os.clock()
+	if not destDirty and (now - lastDestRebuild) < 2.0 then
+		return cachedDests
+	end
+	destDirty = false
+	lastDestRebuild = now
 	local dests: { Dest } = {}
 	for _, b in BuildingService.getBuildings() do
 		if b.operational and b.occupied > 0 then
@@ -216,6 +240,7 @@ local function collectDestinations(): { Dest }
 			table.insert(dests, { x = c.x, z = c.z, purpose = "Transit" })
 		end
 	end
+	cachedDests = dests
 	return dests
 end
 
@@ -292,11 +317,11 @@ local function spawnOne()
 	ped.aliveUntil = os.clock() + SimulationConfig.PEDESTRIAN_LIFETIME_SECONDS
 	ped.part.CFrame = CFrame.lookAt(from, Vector3.new(to.X, from.Y, to.Z))
 	ped.part.Transparency = 0
+	ped.part.CanQuery = true
 	syncAttributes(ped)
-	local head = ped.part:FindFirstChild("Head")
-	if head and head:IsA("BasePart") then
-		head.Transparency = 0
-		head.CFrame = ped.part.CFrame * CFrame.new(0, ped.part.Size.Y * 0.55, 0)
+	if ped.head then
+		ped.head.Transparency = 0
+		ped.head.CFrame = ped.part.CFrame * CFrame.new(0, ped.part.Size.Y * 0.55, 0)
 	end
 	activeCount += 1
 end
@@ -306,9 +331,19 @@ function CitizenPresentationService.init()
 	if connection then
 		return
 	end
+	moveAccum = 0
 	connection = RunService.Heartbeat:Connect(function(dt)
 		if paused then
 			return
+		end
+		local stepDt = dt
+		if lowQualityMode then
+			moveAccum += dt
+			if moveAccum < 0.05 then
+				return
+			end
+			stepDt = moveAccum
+			moveAccum = 0
 		end
 		local now = os.clock()
 		for _, ped in pool do
@@ -318,7 +353,7 @@ function CitizenPresentationService.init()
 					continue
 				end
 				local dist = (ped.to - ped.from).Magnitude
-				local step = if dist > 0.01 then (ped.speed * dt) / dist else 1
+				local step = if dist > 0.01 then (ped.speed * stepDt) / dist else 1
 				ped.t = math.min(1, ped.t + step)
 				local pos = ped.from:Lerp(ped.to, ped.t)
 				local look = Vector3.new(ped.to.X, pos.Y, ped.to.Z)
@@ -327,9 +362,8 @@ function CitizenPresentationService.init()
 				else
 					ped.part.Position = pos
 				end
-				local head = ped.part:FindFirstChild("Head")
-				if head and head:IsA("BasePart") then
-					head.CFrame = ped.part.CFrame * CFrame.new(0, ped.part.Size.Y * 0.55, 0)
+				if ped.head then
+					ped.head.CFrame = ped.part.CFrame * CFrame.new(0, ped.part.Size.Y * 0.55, 0)
 				end
 				if ped.t >= 1 then
 					local nextDest = pickDest(nil)
@@ -354,8 +388,8 @@ function CitizenPresentationService.setPaused(p: boolean)
 end
 
 function CitizenPresentationService.setQuality(quality: number)
-	local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 	local q = math.clamp(math.floor(quality), 1, 3)
+	lowQualityMode = q <= 1
 	if q <= 1 then
 		qualityCapOverride = VisualConfig.PED_MAX_LOW
 	elseif q >= 3 then
@@ -366,6 +400,7 @@ function CitizenPresentationService.setQuality(quality: number)
 end
 
 function CitizenPresentationService.syncFromAggregates(agg: Types.CityAggregates)
+	destDirty = true
 	local okH, HappinessService = pcall(function()
 		return require(script.Parent.HappinessService)
 	end)
@@ -380,7 +415,6 @@ function CitizenPresentationService.syncFromAggregates(agg: Types.CityAggregates
 		end
 		return
 	end
-	local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 	local qualityCap = qualityCapOverride or VisualConfig.PED_MAX_MED
 	local target =
 		math.clamp(math.floor(agg.population / 12), 0, math.min(SimulationConfig.PEDESTRIAN_MAX_ACTIVE, qualityCap))
