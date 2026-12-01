@@ -18,6 +18,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Log = require(ReplicatedStorage.Shared.Log)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -519,7 +520,7 @@ function SimulationService.init(remoteMap: any)
 		end
 	end)
 
-	print(
+	Log.debug(
 		string.format(
 			"[SimulationService] Phase 6 ticker armed (interval=%ds) — waiting for worldReady",
 			Config.SIM_TICK_INTERVAL
@@ -530,10 +531,10 @@ end
 function SimulationService.setWorldReady(ready: boolean)
 	worldReady = ready
 	if ready then
-		print("[SimulationService] World ready — simulation active")
+		Log.debug("[SimulationService] World ready — simulation active")
 		broadcastState()
 	else
-		print("[SimulationService] World not ready — simulation paused")
+		Log.debug("[SimulationService] World not ready — simulation paused")
 	end
 end
 
@@ -553,7 +554,7 @@ function SimulationService.setSpeed(speed: number)
 	simSpeed = speed
 	TrafficSimulationService.setPaused(speed <= 0)
 	CitizenPresentationService.setPaused(speed <= 0)
-	print("[SimulationService] Speed set to", simSpeed)
+	Log.debug("[SimulationService] Speed set to", simSpeed)
 	if worldReady then
 		broadcastState()
 	end
