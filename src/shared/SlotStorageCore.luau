@@ -21,6 +21,7 @@ export type SlotSummary = {
 	copySizeBytes: number?,
 	sourceSchemaVersion: number?,
 	stagingKey: string?,
+	retained: boolean?,
 }
 
 export type SlotIndex = {
@@ -98,6 +99,9 @@ function SlotStorageCore.validateIndex(value: any, userId: number): (SlotIndex?,
 		then
 			return nil, "Slot list is unavailable"
 		end
+		if summary.retained ~= nil and summary.retained ~= true then
+			return nil, "Slot list is unavailable"
+		end
 		if summary.migrationState == "copying" then
 			if
 				summary.occupied
@@ -138,6 +142,9 @@ function SlotStorageCore.validateSummary(summary: SlotSummary): boolean
 	then
 		return false
 	end
+	if summary.retained ~= nil and summary.retained ~= true then
+		return false
+	end
 	if typeof(summary.occupied) ~= "boolean" then
 		return false
 	end
@@ -173,6 +180,20 @@ function SlotStorageCore.validateSummary(summary: SlotSummary): boolean
 			and typeof(summary.schemaVersion) == "number"
 			and typeof(summary.gameVersion) == "string"
 		)
+end
+
+function SlotStorageCore.mergeSummary(previous: SlotSummary, incoming: SlotSummary): SlotSummary
+	local summary = table.clone(incoming)
+	if previous.migrationState == "complete" then
+		summary.migrationState = previous.migrationState
+		summary.copyId = previous.copyId
+		summary.copyChecksum = previous.copyChecksum
+		summary.copySizeBytes = previous.copySizeBytes
+		summary.sourceSchemaVersion = previous.sourceSchemaVersion
+		summary.stagingKey = previous.stagingKey
+		summary.retained = previous.retained
+	end
+	return summary
 end
 
 function SlotStorageCore.acquireLease(existing: any, candidate: Lease, now: number): (Lease?, boolean)

@@ -22,7 +22,6 @@ export type Adapter = {
 	writeSlotIfEmpty: (any) -> (boolean, any, string?),
 	addMarker: (any, string, Fingerprint) -> boolean,
 	markComplete: (any, string, Fingerprint) -> boolean,
-	cleanupStage: (string, Fingerprint) -> boolean,
 	validate: (any) -> (any?, string?),
 	clone: (any) -> any,
 	fingerprint: (any) -> Fingerprint,
@@ -55,17 +54,10 @@ end
 function SlotMigrationCore.run(userId: number, sourceKey: string, adapter: Adapter): (string, string?)
 	local index = adapter.readIndexState()
 	local summary = if typeof(index) == "table" and typeof(index.slots) == "table" then index.slots[1] else nil
+	if typeof(summary) ~= "table" then
+		return "retry", "City slots could not be verified. Please retry."
+	end
 	if typeof(summary) == "table" and summary.migrationState == "complete" then
-		if
-			typeof(summary.stagingKey) == "string"
-			and typeof(summary.copyChecksum) == "string"
-			and typeof(summary.copySizeBytes) == "number"
-		then
-			adapter.cleanupStage(summary.stagingKey, {
-				byteSize = summary.copySizeBytes,
-				checksum = summary.copyChecksum,
-			})
-		end
 		return "complete", nil
 	end
 	local resuming = typeof(summary) == "table" and summary.migrationState == "copying"
@@ -131,6 +123,11 @@ function SlotMigrationCore.run(userId: number, sourceKey: string, adapter: Adapt
 		if not sameFingerprint(adapter.fingerprint(staged), expectedFingerprint) then
 			return "retry", "The migration recovery copy did not verify. Nothing was changed."
 		end
+		local readOk, stored, readError = adapter.readStage(stageKey)
+		if not readOk or stored == nil or not sameFingerprint(adapter.fingerprint(stored), expectedFingerprint) then
+			return "retry", readError or "The stored recovery copy did not verify. Slot 1 was left unchanged."
+		end
+		source = stored
 		local state: CopyState = {
 			migrationState = "copying",
 			copyId = copyId,
@@ -200,7 +197,6 @@ function SlotMigrationCore.run(userId: number, sourceKey: string, adapter: Adapt
 	if not adapter.markComplete(markedExpected, stageKey, expectedFingerprint) then
 		return "retry", "City copy is verified; its slot summary will retry"
 	end
-	adapter.cleanupStage(stageKey, expectedFingerprint)
 	return "migrated", nil
 end
 

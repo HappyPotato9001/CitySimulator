@@ -35,27 +35,6 @@ else
 	warn("[LegacyMigrationService] Lock DataStore unavailable:", lockStoreResult)
 end
 
-local function cleanupVerifiedStage(stageKey: string, fingerprint: { byteSize: number, checksum: string }): boolean
-	if not cityStore then
-		return false
-	end
-	local ok = pcall(function()
-		cityStore:UpdateAsync(stageKey, function(current)
-			if SlotDataIntegrity.matches(current, fingerprint) then
-				return nil
-			end
-			return current
-		end)
-	end)
-	if not ok then
-		return false
-	end
-	local verifyOk, remaining = pcall(function()
-		return cityStore:GetAsync(stageKey)
-	end)
-	return verifyOk and remaining == nil
-end
-
 local function acquireLegacyLock(userId: number, token: string): boolean
 	if not lockStore then
 		return false
@@ -107,21 +86,6 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 		return "retry", "City storage is unavailable. Please retry later."
 	end
 	if existingIndex.slots[1].migrationState == "complete" then
-		local completed = existingIndex.slots[1]
-		if
-			typeof(completed.stagingKey) == "string"
-			and typeof(completed.copyChecksum) == "string"
-			and typeof(completed.copySizeBytes) == "number"
-		then
-			if
-				not cleanupVerifiedStage(completed.stagingKey, {
-					byteSize = completed.copySizeBytes,
-					checksum = completed.copyChecksum,
-				})
-			then
-				warn("[LegacyMigrationService] Verified staging copy cleanup will retry later")
-			end
-		end
 		return "complete", nil
 	end
 	if existingIndex.slots[1].migrationState == "conflict" and existingIndex.slots[1].copyId then
@@ -283,6 +247,7 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 				copySizeBytes = expectedFingerprint.byteSize,
 				sourceSchemaVersion = value.migration.sourceSchemaVersion,
 				stagingKey = stageKey,
+				retained = true,
 			})
 			if not completed then
 				return false
@@ -293,19 +258,13 @@ function LegacyMigrationService.migratePlayer(player: Player): (string, string?)
 				not summary
 				or summary.migrationState ~= "complete"
 				or summary.copyId ~= value.migration.copyId
+				or summary.retained ~= true
 				or summary.stagingKey ~= stageKey
 				or summary.copyChecksum ~= expectedFingerprint.checksum
 			then
 				return false
 			end
 			return true
-		end,
-		cleanupStage = function(stageKey, fingerprint)
-			local cleaned = cleanupVerifiedStage(stageKey, fingerprint)
-			if not cleaned then
-				warn("[LegacyMigrationService] Verified staging copy cleanup will retry later")
-			end
-			return cleaned
 		end,
 		validate = function(value)
 			local ok, copy = pcall(function()

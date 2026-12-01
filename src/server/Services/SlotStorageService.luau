@@ -40,7 +40,7 @@ local function writeMemorySummary(userId: number, summary: SlotStorageCore.SlotS
 	local index = readMemoryIndex(userId)
 	local copy = table.clone(index)
 	copy.slots = table.clone(index.slots)
-	copy.slots[summary.slot] = table.clone(summary)
+	copy.slots[summary.slot] = SlotStorageCore.mergeSummary(index.slots[summary.slot], summary)
 	memoryIndexes[userId] = copy
 	return true
 end
@@ -143,6 +143,7 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 	end
 	for attempt = 1, 3 do
 		local validIndex = true
+		local expected = safeSummary
 		local ok = pcall(function()
 			local updated = indexStore:UpdateAsync(SlotStorageCore.indexKey(userId), function(value)
 				local index = if value == nil
@@ -154,7 +155,8 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 				end
 				local copy = table.clone(index)
 				copy.slots = table.clone(index.slots)
-				copy.slots[safeSummary.slot] = safeSummary
+				expected = SlotStorageCore.mergeSummary(index.slots[safeSummary.slot], safeSummary)
+				copy.slots[safeSummary.slot] = expected
 				return copy
 			end)
 			local verifiedIndex = SlotStorageCore.validateIndex(updated, userId)
@@ -173,12 +175,13 @@ function SlotStorageService.writeSummary(player: Player, summary: SlotStorageCor
 				and verified.slots[safeSummary.slot].lastSavedAt == safeSummary.lastSavedAt
 				and verified.slots[safeSummary.slot].schemaVersion == safeSummary.schemaVersion
 				and verified.slots[safeSummary.slot].gameVersion == safeSummary.gameVersion
-				and verified.slots[safeSummary.slot].migrationState == safeSummary.migrationState
-				and verified.slots[safeSummary.slot].copyId == safeSummary.copyId
-				and verified.slots[safeSummary.slot].copyChecksum == safeSummary.copyChecksum
-				and verified.slots[safeSummary.slot].copySizeBytes == safeSummary.copySizeBytes
-				and verified.slots[safeSummary.slot].sourceSchemaVersion == safeSummary.sourceSchemaVersion
-				and verified.slots[safeSummary.slot].stagingKey == safeSummary.stagingKey
+				and verified.slots[safeSummary.slot].retained == expected.retained
+				and verified.slots[safeSummary.slot].migrationState == expected.migrationState
+				and verified.slots[safeSummary.slot].copyId == expected.copyId
+				and verified.slots[safeSummary.slot].copyChecksum == expected.copyChecksum
+				and verified.slots[safeSummary.slot].copySizeBytes == expected.copySizeBytes
+				and verified.slots[safeSummary.slot].sourceSchemaVersion == expected.sourceSchemaVersion
+				and verified.slots[safeSummary.slot].stagingKey == expected.stagingKey
 			then
 				return true
 			end
