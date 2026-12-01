@@ -164,7 +164,7 @@ function SaveValidator.migrate(raw: any, maxSupportedVersion: number?): (Types.S
 	if version > supportedVersion then
 		return nil, string.format("Save schema %d is newer than supported %d", version, supportedVersion)
 	end
-	if version < 1 then
+	if version < 1 or version % 1 ~= 0 then
 		return nil, "Unsupported schema version"
 	end
 	if version < 5 then
