@@ -49,3 +49,18 @@ Note: Structural/gameplay-adjacent elements (`Foundation`, `Body`, `TowerTop`, `
 
 - `tests/FacadeStyle.test.luau` verifies fixed `styleSeed` mappings (`90` base checks + extended checks), `describe(false, ...)` returning `nil`, monotonic LOD budgets (`Low <= Medium <= High`), and functional equivalence (`zone`, `level` unchanged across buckets).
 - Studio visual review across buckets `1..6` and Low/Medium/High quality tiers remains **Not run** until tested in Roblox Studio.
+
+## Shared building details pilot
+
+ENABLE_BUILDING_REMAKE defaults to false. When enabled, the kit uses the existing body color, saved building seed or stable tile coordinates, level, and road orientation. It adds non-colliding base courses, canopies, glazed bays, cornices, factory roof details and building signs. Completed mega-projects receive the kit through their resulting civic or attraction model. The scaffold and 2×2 office tower use their existing factories.
+
+| Kit category | Added Low | Added Medium/High |
+|---|---:|---:|
+| Residential levels 1–2 | 2 | 4 |
+| Residential levels 3–5 | 3 | 5 |
+| Commercial levels 1–3 and offices levels 4–5 | 4 | 6 |
+| Industrial levels 1–5 | 6 | 8 |
+| Indoor civic and attractions | 4 | 6 |
+| Parks | 1 | 1 |
+
+These are additional Part counts. Civic and attraction calls currently use Medium. The existing FacadeStyle table documents the separate zoned-model budgets. Studio counts and silhouette review are pending. Studio exposes RemakeDetailParts on decorated models. Windows use the existing night-glow tag.

@@ -34,3 +34,7 @@ Scenarios, leaderboards, virtual-cursor Gamepad grid placement, and additional p
 - Construction tray Help gives touch players a direct way to read tool details.
 - Wrapped toast text can grow with its content. The treasury balance no longer flashes.
 - Deferred v1.1 idea: optional larger HUD text and high-contrast overlay labels.
+
+## Building remake pilot
+
+Added default-off architectural details for zoned, civic and tourism buildings and a factory office entry path. Studio checks are pending.

@@ -21,3 +21,7 @@ Choose original or properly licensed short clips for interface click, placement,
 ## Asset handoff
 
 The original listing icon and cover are in release/. Capture gameplay screenshots from the approved private build and keep a record of authorship or license for each uploaded icon, thumbnail and audio clip. Empty sound slots remain silent. Category icons currently use Frames or glyphs.
+
+## Building kit assets
+
+The pilot uses original Parts and built-in materials. Optional future meshes require approval for each asset and a record of the source, author, license and permitted Roblox use.

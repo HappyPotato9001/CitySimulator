@@ -137,3 +137,7 @@ Step g is **retained, cleanup deferred**. The game leaves the original normalize
 4. A player-data deletion request is a separate process. Inventory the legacy city, every slot, deleted-slot backups, the index, and retained or orphan staging copies for that UserId. Reconcile the deterministic keys and owner-prefixed records before removing the index that locates them. Record completion through the operator’s deletion process.
 
 The stage and marked slot each undergo a separate JSON size check below 4,194,304 bytes. Retention consumes another key. It adds zero bytes to the city blob and does not change the per-city warning or synthetic size measurement. Actual DataStore round trips remain outstanding.
+
+## Building remake pilot
+
+Keep ENABLE_BUILDING_REMAKE off until the Studio matrix in TEST_PLAN.md passes. Factory offices share the existing zoned-building interior lifecycle. Civic and attraction interiors require their own demolition and removal coverage before enabling entry.

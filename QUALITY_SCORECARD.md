@@ -72,3 +72,7 @@ Provisional source-only scores: first-minute clarity **3/5**, core loop **3/5**,
 ## Low-risk polish evidence
 
 The local release check rebuilt the place, validated both PNG sizes and ran nine Lune suites. Lint reported zero errors and zero parse errors. The Studio desktop, emulator, real-phone, gamepad and first-player checks remain **Not run**. Keep device and first-session scores provisional until those observations exist.
+
+## Building remake verification
+
+Lune verified 330 combinations for the detail kit's determinism, added-Part ceilings and flag-off behavior. Source comparison against d265883 showed identical catalog and core simulation files. Live simulation equivalence, geometry review and interior evacuation remain **Not run**.

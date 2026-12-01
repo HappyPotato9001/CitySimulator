@@ -332,3 +332,13 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 | UI-P2 Emulator | Test landscape at small phone, large phone and tablet sizes. Open a tool tray, scroll horizontally, select a tool and tap Help. Check for clipping, 44 px action targets, visible Close, and a readable multiline toast. | Not run |
 | UI-P3 Real phone | On both landscape orientations, test safe areas, hold and tap help, overlays and labels, reduced motion, and the construction confirm/cancel path. Changing funds should keep the balance readable without flashing. | Not run |
 | UI-P4 First player | Use a disposable city on a real phone. Start the timer when the HUD is ready and follow FIRST_CITY_OBSERVER.md. Record first road, first adjacent residential zone, home, supplied power and water, and 100 residents or “unreached.” | Not run |
+
+## Building remake pilot — Not run
+
+1. Build two disposable local copies from the same commit. Keep ENABLE_BUILDING_REMAKE false in one and set it true in the other. Use the same visual quality, district theme, and city layout. Check the coverage matrix in PROGRESS_F.md, record model Parts and RemakeDetailParts, and compare entrance alignment from all four road sides.
+2. Desktop Play Solo. In Citizen mode, enter and exit a home, apartment, shop, office and factory office using the prompt, F, the mat and HUD Exit. Try from behind the door, try again while already inside, and repeat after demolishing the building. Force a respawn and switch to Manager while inside. Verify the character returns outside.
+3. Device Emulator. Repeat the available entries on a small landscape phone. Check the touch target, view and movement controls, Reduced Motion, and visible Exit.
+4. Local Server with two clients. Enter one room together. Demolish the occupied building, repeat with host departure, repeat with a guest leaving, and test mixed-room capacity. Verify evacuation, room cleanup, and a normal return to the menu.
+5. Switch host quality to Low. Verify the one-room, four-occupant limits, rejection message, and counts on the Interiors folder. Toggle all relevant flags independently. Use copies of an older disposable save to verify identical city values when comparing builds.
+
+Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
