@@ -30,11 +30,11 @@
 - [x] 4.5 Re-run synthetic save-size measurement and paste per-section byte breakdown (small, medium, large); propose compaction only if large > ~50% of 4 MB.
 
 ### Stage 5: Release candidate verification
-- [ ] 5.1 Run `git diff --check`, `rojo build`, `stylua --check src tests`, `selene src`, `luau-analyze` (pure modules + client/server, noting which could not type-check), and every Lune suite; paste real output.
-- [ ] 5.2 Report Selene warnings grouped by rule; fix any real bugs and list the rest.
-- [ ] 5.3 Confirm every `ReleaseConfig` flag and default (`false` for all new features).
-- [ ] 5.4 Search for leftover debug code, TODO/FIXME, placeholder text, empty-asset references shown to players, and no-op buttons.
-- [ ] 5.5 Confirm `VERSION` consistency across `ReleaseConfig`, Credits, save metadata, and docs (do not bump unless asked).
+- [x] 5.1 Run `git diff --check`, `rojo build`, `stylua --check src tests`, `selene src`, `luau-analyze` (pure modules + client/server, noting which could not type-check), and every Lune suite; paste real output.
+- [x] 5.2 Report Selene warnings grouped by rule; fix any real bugs and list the rest.
+- [x] 5.3 Confirm every `ReleaseConfig` flag and default (`false` for all new features).
+- [x] 5.4 Search for leftover debug code, TODO/FIXME, placeholder text, empty-asset references shown to players, and no-op buttons.
+- [x] 5.5 Confirm `VERSION` consistency across `ReleaseConfig`, Credits, save metadata, and docs (do not bump unless asked).
 
 ### Stage 6: Docs and handoff
 - [ ] 6.1 Update `TEST_PLAN.md` with consolidated, ordered Studio test list (all `"Not run"`).
@@ -114,3 +114,39 @@
   - **Medium** (1,200 roads, 700 zones, 500 buildings, 1,800 conduits, 900 trees, 700 terrain): **`231,784` B (`226.35` KiB, `5.53%` of 4 MiB)** — buildings `99,885`, roads `43,353`, utilities `29,117`, zones `28,253`, terrain `15,501`, landscaping `14,531`, progression `346`, meta `108`, services `83`, economy `77`, tradeState `46`, transit `24`, environment `4`, districts/attractions/megaProjects `2` each.
   - **Large** (3,000 roads, 2,000 zones, 1,500 buildings, 3,000 conduits, 2,500 trees, 2,000 terrain): **`626,922` B (`612.23` KiB, `14.95%` of 4 MiB)** — buildings `300,371`, roads `110,125`, zones `80,958`, utilities `48,493`, terrain `45,489`, landscaping `40,343`, progression `346`, meta `108`, services `83`, economy `77`, tradeState `46`, transit `24`, environment `4`, districts/attractions/megaProjects `2` each.
   - **Compaction decision:** Large is `14.95%` of 4 MiB (well below 50% / `2 MiB` threshold) → **No compaction needed or proposed.**
+
+### Stage 5: Release Candidate Verification
+- **5.1 Tool Outputs (real observed runs on `rc/closeout`):**
+  - `git diff --check`: exit `0` (clean).
+  - `rojo build default.project.json -o CitySimulator.rbxlx`: `Building project 'CitySimulator' / Built project to CitySimulator.rbxlx` — exit `0`.
+  - `.tools/stylua.exe --check src tests`: exit `0`.
+  - `.tools/selene.exe src`: `0 errors`, `126 warnings`, `0 parse errors` (`SELENE_EXIT=1`).
+  - `.tools/luau-analyze.exe` across all `94` files in `src/`:
+    - **15 pure shared modules PASSED (exit 0):** `FacadeStyle`, `FeedbackSounds`, `FirstCityRules`, `FormatUtil`, `GoalConfig`, `InteriorRules`, `LargeBuildingRules`, `ProgressionConfig`, `ReleaseConfig`, `SaveConfig`, `SlotDataIntegrity`, `SlotDeletionCore`, `SlotMigrationCore`, `SlotStorageCore`, `Types`.
+    - **79 files COULD NOT TYPE-CHECK standalone** (all `14` client modules, all `47` server modules, and `18` Roblox-API/require-dependent shared modules: `BuildingDefs`, `Config`, `EconomyConfig`, `GameplayModeConfig`, `GridUtil`, `IconConfig`, `Log`, `MegaProjectConfig`, `PlacementRules`, `Remotes`, `RoadCatalog`, `SaveValidator`, `ServiceConfig`, `SimulationConfig`, `Theme`, `TrafficConfig`, `UtilityConfig`, `VisualConfig`) due to missing Roblox global type definitions (`game`, `Color3`, `Vector3`, `Enum`) and standalone `require(ReplicatedStorage.Shared.*)` / `require(script.Parent.*)` Rojo path resolution.
+  - **All 8 Lune suites (`tests/*.test.luau`) PASSED (exit 0):**
+    - `FacadeStyle.test.luau`: 90 fixed facade mappings + flag OFF baseline + LOD budgets + variant determinism — exit `0`.
+    - `FirstCityRules.test.luau`: 5 check groups (guide, first-home boost, advice, placement messages, mobile default `visualQuality`) — exit `0`.
+    - `InteriorRules.test.luau`: **25** checks passed — exit `0`.
+    - `LargeBuildingRules.test.luau`: **14** checks passed — exit `0`.
+    - `SaveValidator.test.luau`: **28** checks passed — exit `0`.
+    - `SlotDeletionCore.test.luau`: **17** checks passed — exit `0`.
+    - `SlotMigrationCore.test.luau`: **27** checks passed — exit `0`.
+    - `SlotStorageCore.test.luau`: **28** checks passed — exit `0`.
+- **5.2 Selene Warnings Grouped by Rule (126 total, 0 errors, 0 real bugs):**
+  - `roblox_manual_fromscale_or_fromoffset`: **62** (`UIController`: 54, `Components`: 6, `GameplayModeController`: 2) — style only.
+  - `unused_variable`: **45** (unused handler `player` params, unused local refs for parented UI buttons, unused loop indices/helpers, `lockThread` reference, unused audio placeholders) — inspected all 45; 0 real bugs.
+  - `shadowing`: **9** (`PlacementRules`, `SimulationService` ×2, `init.server` ×2, `SaveValidator` ×2, `UIController` ×2) — inspected all 9; narrow inner-scope locals only, 0 clobbering bugs.
+  - `deprecated`: **4** (`Keybinds.luau` ×3, `KeybindEditor.luau` ×1: `Enum.KeyCode.Unknown` → `Enum.KeyCode.None`) — deprecation warning, still functional in Roblox; 0 runtime bugs.
+  - `empty_if`: **4** (`IncidentService:150`, `RoadService:430`, `UtilityService:506,779`) — all 4 are intentional documented comment-only branches; 0 bugs.
+  - `manual_table_clone`: **2** (`SupplyChainService:48`, `UtilityService:657`) — style only.
+- **5.3 `ReleaseConfig.luau` Flags Verified (7/7 default `false`):**
+  - `VERSION = "0.2.0"`
+  - `ENABLE_ANALYTICS = false`, `ENABLE_MONETIZATION = false`, `ENABLE_EXTERNAL_ASSET_LOADING = false`, `ENABLE_LARGE_BUILDINGS = false`, `ENABLE_FACADE_STYLES = false`, `ENABLE_TOWER_INTERIORS = false`, `ENABLE_HUD_LAYOUT = false`.
+- **5.4 Debug, TODO/FIXME, Placeholder, Empty-Asset, and No-Op Button Audit:**
+  - Zero `DEBUG = true` or per-tick `print()` calls in `src/` (only one-time init banners, Studio-gated `StudioPerfHarness.luau`, and `Log.luau` internals).
+  - Zero `TODO`, `FIXME`, `HACK`, `lorem`, or placeholder UI strings (`PlaceholderText` at `TitleMenuController.luau:157` is the delete-confirmation `TextBox` property).
+  - Zero broken/empty assets rendered to players: `IconConfig` leaves `imageId = nil` and `Components.luau:691-716` falls back cleanly to `Components.vectorIcon()`/glyphs; `FeedbackSounds.luau` leaves all 5 sound IDs `""` and `Feedback.luau:30` short-circuits silently when `id == ""`. *(UX note: `"UI sounds: On"` persists cleanly with zero errors but stays silent until licensed audio IDs are populated.)*
+  - Zero no-op buttons across all client UI controllers (`TitleMenuController`, `UIController`, `GameplayModeController`, `InteriorController`, `ConstructionDock`, `KeybindEditor`, `Components`).
+- **5.5 `VERSION` Consistency Confirmed (`"0.2.0"` everywhere, unbumped):**
+  - `ReleaseConfig.VERSION = "0.2.0"` is the single source of truth used by Credits (`TitleMenuController.luau:85`), Settings (`UIController.luau:3312`), save metadata (`SaveValidator.luau:93,271,278`, `SaveDataService.luau:369`), slot summaries (`SaveDataService.luau:432`, `LegacyMigrationService.luau:287`), `ReleaseAnalytics.luau:38,55`, and docs (`PUBLISHING.md`, `QUALITY_SCORECARD.md`, `SLOT_MIGRATION_PLAN.md`, `release/LISTING.md`). Zero stale `0.1.0` strings found.
