@@ -1160,7 +1160,7 @@ end
 
 local function landValueColor(v: number): Color3
 	local t = math.clamp(v / 100, 0, 1)
-	return Color3.fromRGB(40, 80, 160):Lerp(Color3.fromRGB(80, 200, 120), t)
+	return Theme.Colors.overlayLow:Lerp(Theme.Colors.overlayHigh, t)
 end
 
 local function occupancyColor(occ: number, cap: number): Color3
@@ -1168,7 +1168,7 @@ local function occupancyColor(occ: number, cap: number): Color3
 		return Theme.Colors.textMuted
 	end
 	local t = math.clamp(occ / cap, 0, 1)
-	return Color3.fromRGB(200, 80, 60):Lerp(Color3.fromRGB(70, 190, 110), t)
+	return Theme.Colors.overlayAlert:Lerp(Theme.Colors.overlayHigh, t)
 end
 
 setCityView = function(view: string?)
@@ -1196,22 +1196,22 @@ setCityView = function(view: string?)
 	end
 
 	local legends = {
-		Occupancy = "Occupancy — red empty → green full (buildings)",
-		LandValue = "Land value — blue low → green high",
+		Occupancy = "Occupancy — orange empty → teal full (buildings)",
+		LandValue = "Land value — blue low → teal high",
 		Status = "Building status — colors match problem indicators",
-		Zoning = "Zoning — green R / blue C / amber I",
-		Density = "Population density — occupied residents on residential lots",
-		Happiness = "City happiness tint (same score city-wide — approximate)",
-		Fire = "Fire coverage — green covered buildings, red uncovered",
-		Police = "Police coverage",
-		Healthcare = "Healthcare coverage",
-		Education = "Education coverage",
-		Waste = "Waste collection coverage",
-		Crime = "Crime risk (city-wide tint from services.crimeRisk)",
+		Zoning = "Zoning — teal R / blue C / amber I",
+		Density = "Population density — blue low → orange high residential",
+		Happiness = "City happiness tint — orange low → teal high",
+		Fire = "Fire coverage — teal covered buildings, orange uncovered",
+		Police = "Police coverage — teal covered, orange uncovered",
+		Healthcare = "Healthcare coverage — teal covered, orange uncovered",
+		Education = "Education coverage — teal covered, orange uncovered",
+		Waste = "Waste collection coverage — teal covered, orange uncovered",
+		Crime = "Crime risk — teal low → orange high",
 		Districts = "District boundaries (existing district plates highlighted)",
 		RoadTypes = "Road hierarchy — color by road type (asphalt catalog)",
-		Slope = "Terrain slope — raised cells from height map",
-		Pollution = "Pollution — green clean → brown/red industrial & policy pressure (from building samples)",
+		Slope = "Terrain slope — raised cells highlighted in amber",
+		Pollution = "Pollution — teal clean → orange industrial & policy pressure",
 	}
 	if cityViewLegend then
 		cityViewLegend.Text = legends[view] or view
@@ -1301,7 +1301,7 @@ setCityView = function(view: string?)
 				if p:IsA("BasePart") then
 					local plate = p:Clone()
 					plate.Material = Enum.Material.Neon
-					plate.Color = Color3.fromRGB(160, 120, 60)
+					plate.Color = Theme.Colors.overlayMid
 					plate.Transparency = 0.35
 					plate.Parent = cityViewFolder
 				end
@@ -1357,7 +1357,7 @@ setCityView = function(view: string?)
 					plate.CanQuery = false
 					plate.CastShadow = false
 					plate.Material = Enum.Material.Neon
-					plate.Color = if covered then Theme.Colors.success else Theme.Colors.danger
+					plate.Color = if covered then Theme.Colors.overlayHigh else Theme.Colors.overlayAlert
 					plate.Transparency = 0.5
 					plate.Size = Vector3.new(Config.GRID_SIZE * 0.85, 0.22, Config.GRID_SIZE * 0.85)
 					plate.Position = GridUtil.gridToWorld(gx, gz, Config.MAP_HEIGHT + 0.58)
@@ -1371,7 +1371,7 @@ setCityView = function(view: string?)
 	if view == "Crime" then
 		local risk = if lastState and lastState.services then lastState.services.crimeRisk else 40
 		local t = math.clamp(risk / 100, 0, 1)
-		local color = Color3.fromRGB(70, 190, 120):Lerp(Color3.fromRGB(200, 60, 60), t)
+		local color = Theme.Colors.overlayHigh:Lerp(Theme.Colors.overlayAlert, t)
 		local buildings = city:FindFirstChild(Config.FOLDER_BUILDINGS)
 		if buildings then
 			for _, model in buildings:GetChildren() do
@@ -1429,14 +1429,14 @@ setCityView = function(view: string?)
 				local occ = model:GetAttribute("Occupied")
 				if zt == "Residential" and typeof(occ) == "number" then
 					local t = math.clamp(occ / 34, 0, 1) -- max L5 capacity
-					color = Color3.fromRGB(60, 80, 140):Lerp(Color3.fromRGB(220, 90, 60), t)
+					color = Theme.Colors.overlayLow:Lerp(Theme.Colors.overlayAlert, t)
 				else
 					color = Theme.Colors.bgAlt
 				end
 			elseif view == "Happiness" then
 				local h = if lastState then lastState.happiness else 55
 				local t = math.clamp(h / 100, 0, 1)
-				color = Color3.fromRGB(200, 70, 70):Lerp(Color3.fromRGB(70, 190, 120), t)
+				color = Theme.Colors.overlayAlert:Lerp(Theme.Colors.overlayHigh, t)
 			elseif view == "LandValue" then
 				local lv = model:GetAttribute("LandValue")
 				if typeof(lv) == "number" then
@@ -1447,7 +1447,7 @@ setCityView = function(view: string?)
 				local zt = model:GetAttribute("ZoneType")
 				local score = if typeof(ps) == "number" then ps else (if zt == "Industrial" then 0.4 else 0.05)
 				local t = math.clamp(score / 1.2, 0, 1)
-				color = Color3.fromRGB(70, 160, 90):Lerp(Color3.fromRGB(160, 80, 40), t)
+				color = Theme.Colors.overlayHigh:Lerp(Theme.Colors.overlayAlert, t)
 			elseif view == "Status" then
 				local st = model:GetAttribute("Status")
 				if typeof(st) == "string" then
@@ -2497,14 +2497,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"TrafficLight",
 		"Lights",
 		FormatUtil.money(RoadCatalog.TRAFFIC_LIGHT_COST),
-		Color3.fromRGB(40, 200, 60),
+		Theme.Colors.toolTrafficLight,
 		infraToolbar
 	)
-	addTool("StopSign", "Stop", FormatUtil.money(RoadCatalog.STOP_SIGN_COST), Color3.fromRGB(220, 60, 50), infraToolbar)
-	addTool("TerrainRaise", "Raise", "+/- brush", Color3.fromRGB(90, 140, 70), infraToolbar)
-	addTool("TerrainLower", "Lower", "+/- brush", Color3.fromRGB(110, 90, 60), infraToolbar)
-	addTool("TerrainFlatten", "Flatten", "level", Color3.fromRGB(120, 120, 80), infraToolbar)
-	addTool("TerrainSmooth", "Smooth", "avg", Color3.fromRGB(100, 120, 100), infraToolbar)
+	addTool("StopSign", "Stop", FormatUtil.money(RoadCatalog.STOP_SIGN_COST), Theme.Colors.toolStopSign, infraToolbar)
+	addTool("TerrainRaise", "Raise", "+/- brush", Theme.Colors.toolTerrainRaise, infraToolbar)
+	addTool("TerrainLower", "Lower", "+/- brush", Theme.Colors.toolTerrainLower, infraToolbar)
+	addTool("TerrainFlatten", "Flatten", "level", Theme.Colors.toolTerrainFlatten, infraToolbar)
+	addTool("TerrainSmooth", "Smooth", "avg", Theme.Colors.toolTerrainSmooth, infraToolbar)
 	local cycleType = button(infraToolbar, "CycleRoadType", "Type [ ]\nStandard", UDim2.fromOffset(88, 56))
 	cycleType.TextSize = Theme.TextSize.xs
 	cycleType.MouseButton1Click:Connect(function()
@@ -2557,7 +2557,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"RegionalGate",
 		"Region\nGate",
 		FormatUtil.money(EconomyConfig.CONNECTION_COST),
-		Color3.fromRGB(80, 90, 110),
+		Theme.Colors.toolRegionalGate,
 		tourismToolbar
 	)
 
@@ -2589,7 +2589,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			)
 		end
 	end
-	addTool("PlantTree", "Tree", "$75", Color3.fromRGB(50, 130, 60), megaToolbar)
+	addTool("PlantTree", "Tree", "$75", Theme.Colors.toolTree, megaToolbar)
 
 	-- Construction history in the city menu
 	constructionPanel = panel(
@@ -3298,7 +3298,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	loadingOverlay = Instance.new("Frame")
 	loadingOverlay.Name = "LoadingOverlay"
 	loadingOverlay.Size = UDim2.fromScale(1, 1)
-	loadingOverlay.BackgroundColor3 = Color3.fromRGB(12, 14, 18)
+	loadingOverlay.BackgroundColor3 = Theme.Colors.scrim
 	loadingOverlay.BackgroundTransparency = 0.25
 	loadingOverlay.BorderSizePixel = 0
 	loadingOverlay.ZIndex = 50
