@@ -156,4 +156,46 @@ do
 	check("nonintegral schema version rejected", validator.validate(nonIntegral, 42) == nil)
 end
 
+-- Visual quality default preservation (Stage 2.1: no schema bump, existing saved values preserved)
+do
+	local fresh = validator.createEmpty(42, "Fresh")
+	check(
+		"createEmpty stays v4 with unset visualQuality",
+		fresh.schemaVersion == 4 and fresh.progression.settings.visualQuality == nil
+	)
+
+	local savedMed = validator.createEmpty(42, "Saved Med")
+	savedMed.progression.settings.visualQuality = 2
+	local outMed = validator.validate(savedMed, 42)
+	check(
+		"existing save with visualQuality=2 stays 2",
+		outMed ~= nil and outMed.progression.settings.visualQuality == 2
+	)
+
+	local savedLow = validator.createEmpty(42, "Saved Low")
+	savedLow.progression.settings.visualQuality = 1
+	local outLow = validator.validate(savedLow, 42)
+	check(
+		"existing save with visualQuality=1 stays 1",
+		outLow ~= nil and outLow.progression.settings.visualQuality == 1
+	)
+
+	local savedHigh = validator.createEmpty(42, "Saved High")
+	savedHigh.progression.settings.visualQuality = 3
+	local outHigh = validator.validate(savedHigh, 42)
+	check(
+		"existing save with visualQuality=3 stays 3",
+		outHigh ~= nil and outHigh.progression.settings.visualQuality == 3
+	)
+
+	local missingField = validator.createEmpty(42, "Legacy Missing")
+	missingField.schemaVersion = 3
+	missingField.progression.settings.visualQuality = nil
+	local outMissing = validator.validate(missingField, 42)
+	check(
+		"legacy v3 save missing visualQuality stays nil (runtime defaults to 2)",
+		outMissing ~= nil and outMissing.schemaVersion == 4 and outMissing.progression.settings.visualQuality == nil
+	)
+end
+
 print(string.format("%d SaveValidator v1-v5 checks passed", checks))
