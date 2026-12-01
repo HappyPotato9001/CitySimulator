@@ -79,7 +79,12 @@ check("active lease contention never steals lock", not acquired and retained.tok
 local replacement, expiredAcquired = SlotStorageCore.acquireLease(oldLease, competingLease, 500)
 check("expired lease can be replaced", expiredAcquired and replacement.token == "second")
 check("wrong token cannot release lease", SlotStorageCore.releaseLease(oldLease, "second").token == "first")
-check("owner token releases lease", SlotStorageCore.releaseLease(oldLease, "first") == nil)
+local released = SlotStorageCore.releaseLease(oldLease, "first")
+local _, afterRelease = SlotStorageCore.acquireLease(released, competingLease, 400)
+check(
+	"release writes an expired lease and permits immediate reacquisition",
+	released.expiresAt == 0 and afterRelease and oldLease.expiresAt == 500
+)
 local renewed, renewedOk = SlotStorageCore.refreshLease(oldLease, "first", 450, 90)
 check("lease owner can renew only their lease", renewedOk and renewed.expiresAt == 540)
 local unchanged, renewalDenied = SlotStorageCore.refreshLease(oldLease, "second", 450, 90)
