@@ -187,7 +187,14 @@ safeInit("PlayableVehicle", function()
 	PlayableVehicleService.init()
 end)
 safeInit("Interior", function()
-	InteriorService.init()
+	InteriorService.init(SaveDataService.getOwner, function()
+		local owner = SaveDataService.getOwner()
+		if not owner then
+			return false
+		end
+		local settings = SaveDataService.getStatusFor(owner).settings
+		return settings ~= nil and settings.visualQuality == 1
+	end, SaveDataService.isSessionEnded)
 end)
 safeInit("GameplayMode", function()
 	GameplayModeService.init(remotes)
@@ -269,17 +276,6 @@ safeInit("StreetFurniture.build", function()
 	StreetFurnitureService.ensureBuilt()
 end)
 
-task.defer(function()
-	task.wait(2)
-	pcall(function()
-		PlayableVehicleService.spawnFleet()
-	end)
-	pcall(function()
-		InteriorService.buildRooms()
-		InteriorService.attachEntrancePrompts()
-	end)
-end)
-
 ----------------------------------------------------------------------
 -- Per-player, per-remote token buckets. This covers every inbound endpoint,
 -- including read requests, while allowing short UI bursts.
@@ -323,6 +319,14 @@ local function rateOk(player: Player, remoteName: string): boolean
 	local bucket = playerBuckets[remoteName]
 	local capacity = if remoteName == "AircraftInput" then 24 else REMOTE_BUCKET_CAPACITY
 	local refill = if remoteName == "AircraftInput" then 20 else REMOTE_BUCKET_REFILL_PER_SECOND
+	if remoteName == "EnterInterior" or remoteName == "ExitInterior" then
+		local rules = require(ReplicatedStorage.Shared.InteriorRules)
+		if not bucket then
+			bucket = { tokens = rules.BURST, updatedAt = now }
+			playerBuckets[remoteName] = bucket
+		end
+		return rules.consume(bucket, now)
+	end
 	if not bucket then
 		bucket = { tokens = capacity, updatedAt = now }
 		playerBuckets[remoteName] = bucket
@@ -459,6 +463,7 @@ local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
 	PlaceAttraction = true,
 	PlaceRegionalGate = true,
 	PlaceMegaProject = true,
+	PlaceOfficeTower = true,
 	PlaceTree = true,
 }
 
@@ -911,14 +916,28 @@ bindRF(remotes.SetTutorialProgress, "SetTutorialProgress", function(player, step
 	if typeof(step) ~= "number" or step ~= math.floor(step) or step < 0 or step > #ProgressionConfig.TUTORIAL_STEPS then
 		return { ok = false, message = "Invalid tutorial step" }
 	end
-	if typeof(complete) ~= "boolean" or typeof(skipped) ~= "boolean" then
+	if typeof(complete) ~= "boolean" or typeof(skipped) ~= "boolean" or (skipped and not complete) then
 		return { ok = false, message = "Invalid tutorial state" }
 	end
-	SaveDataService.setTutorialStep(step)
-	if complete == true then
-		SaveDataService.setTutorialComplete(skipped == true)
+	if not complete and step ~= 0 then
+		return { ok = false, message = "The guide advances as you build your city." }
 	end
-	afterMutate()
+	if complete and not skipped then
+		local rules = require(ReplicatedStorage.Shared.FirstCityRules)
+		local state = SimulationService.getState()
+		local utilities = state.utilities
+		local verified = rules.step(
+			state.roadCount or 0,
+			state.residentialZoneCount or 0,
+			state.aggregates.residentialBuildings,
+			if utilities then utilities.power.supplied else 0,
+			if utilities then utilities.water.supplied else 0
+		)
+		if verified ~= rules.COMPLETE_STEP or step ~= rules.COMPLETE_STEP then
+			return { ok = false, message = "Build a home and connect power and water to finish the guide." }
+		end
+	end
+	SaveDataService.setTutorialProgress(step, complete, skipped)
 	return { ok = true, message = "Tutorial updated", status = SaveDataService.getStatusFor(player) }
 end)
 
@@ -1109,6 +1128,9 @@ bindRF(remotes.SetGameplayMode, "SetGameplayMode", function(player, mode)
 end)
 
 bindRF(remotes.EnterVehicle, "EnterVehicle", function(player, vehicleId)
+	if typeof(vehicleId) ~= "string" or #vehicleId == 0 or #vehicleId > 64 then
+		return { ok = false, message = "Invalid vehicle" }
+	end
 	return PlayableVehicleService.enterVehicle(player, vehicleId)
 end)
 
@@ -1137,16 +1159,29 @@ remotes.AircraftInput.OnServerEvent:Connect(
 	end
 )
 
-bindRF(remotes.EnterInterior, "EnterInterior", function(player, buildingId)
+bindRF(remotes.EnterInterior, "EnterInterior", function(player, buildingId, ...)
+	if select("#", ...) ~= 0 or typeof(buildingId) ~= "string" or #buildingId == 0 or #buildingId > 128 then
+		return { ok = false, message = "Invalid building" }
+	end
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if GameplayModeService.getMode(player) ~= "Citizen" or PlayableVehicleService.getOccupancy(player) then
+		return { ok = false, message = "Switch to Citizen mode and walk up to the door" }
+	end
 	return InteriorService.enter(player, buildingId)
 end)
 
-bindRF(remotes.ExitInterior, "ExitInterior", function(player)
+bindRF(remotes.ExitInterior, "ExitInterior", function(player, ...)
+	if select("#", ...) ~= 0 then
+		return { ok = false, message = "Invalid exit request" }
+	end
 	return InteriorService.exit(player)
 end)
 
-bindRF(remotes.RequestNearestVehicle, "RequestNearestVehicle", function(player)
-	return PlayableVehicleService.getNearestVehicleInfo(player)
+bindRF(remotes.RequestNearestVehicle, "RequestNearestVehicle", function(player, target)
+	return PlayableVehicleService.getNearestVehicleInfo(player, target)
 end)
 
 bindRF(remotes.QueryCitizen, "QueryCitizen", function(player, citizenId)
@@ -1226,6 +1261,31 @@ bindRF(remotes.PlaceMegaProject, "PlaceMegaProject", function(player, kind, x, z
 		return { ok = false, message = "Invalid mega-project arguments" }
 	end
 	local result = MegaProjectService.place(player, kind, x, z)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceOfficeTower, "PlaceOfficeTower", function(player, x, z, rotation)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if
+		typeof(x) ~= "number"
+		or typeof(z) ~= "number"
+		or typeof(rotation) ~= "number"
+		or x % 1 ~= 0
+		or z % 1 ~= 0
+		or x < 0
+		or z < 0
+		or x >= Config.MAP_CELLS
+		or z >= Config.MAP_CELLS
+	then
+		return { ok = false, message = "Choose a valid tower position" }
+	end
+	local result = BuildingService.placeOfficeTower(player, x, z, rotation)
 	if result and result.ok then
 		afterMutate()
 	end

@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Keybinds = require(script.Parent.Keybinds)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -37,6 +38,11 @@ local bound = halfMap + Config.CAMERA_BOUNDS_PADDING
 local speedMult = 1
 local reducedMotion = false
 local userInteracted = false
+local touchPanEnabled = true
+
+function CameraController.setTouchPanEnabled(value: boolean)
+	touchPanEnabled = value
+end
 
 local function isTyping(): boolean
 	return UserInputService:GetFocusedTextBox() ~= nil
@@ -66,7 +72,7 @@ function CameraController.init()
 	applyCamera()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or isTyping() then
+		if processed or isTyping() or Keybinds.isCapturing() then
 			return
 		end
 		if
@@ -77,15 +83,7 @@ function CameraController.init()
 			lastMousePos = UserInputService:GetMouseLocation()
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = true
-			if
-				input.KeyCode == Enum.KeyCode.W
-				or input.KeyCode == Enum.KeyCode.A
-				or input.KeyCode == Enum.KeyCode.S
-				or input.KeyCode == Enum.KeyCode.D
-				or input.KeyCode == Enum.KeyCode.Up
-				or input.KeyCode == Enum.KeyCode.Down
-				or input.KeyCode == Enum.KeyCode.Left
-				or input.KeyCode == Enum.KeyCode.Right
+			if Keybinds.matches("forward", input.KeyCode) or Keybinds.matches("back", input.KeyCode) or Keybinds.matches("left", input.KeyCode) or Keybinds.matches("right", input.KeyCode)
 			then
 				userInteracted = true
 			end
@@ -104,6 +102,9 @@ function CameraController.init()
 		end
 	end)
 
+	UserInputService.WindowFocusReleased:Connect(function()
+		table.clear(keysDown)
+	end)
 	UserInputService.InputChanged:Connect(function(input, processed)
 		if isTyping() then
 			return
@@ -132,7 +133,7 @@ function CameraController.init()
 	end)
 
 	UserInputService.TouchPinch:Connect(function(_positions, scale, _velocity, state, processed)
-		if processed or isTyping() then
+		if processed or isTyping() or Keybinds.isCapturing() then
 			return
 		end
 		if state == Enum.UserInputState.Change then
@@ -145,6 +146,24 @@ function CameraController.init()
 		end
 	end)
 
+	local lastPan = Vector2.zero
+	UserInputService.TouchPan:Connect(function(positions, translation, _velocity, state, processed)
+		if state == Enum.UserInputState.Begin then
+			lastPan = Vector2.zero
+		end
+		local delta = translation - lastPan
+		lastPan = translation
+		if not enabled or not touchPanEnabled or processed or isTyping() or #positions ~= 1
+			or state ~= Enum.UserInputState.Change then
+			return
+		end
+		local forward = Vector3.new(-math.sin(targetYaw), 0, -math.cos(targetYaw))
+		local right = Vector3.new(math.cos(targetYaw), 0, -math.sin(targetYaw))
+		local scale = targetDistance / math.max(camera.ViewportSize.Y, 1)
+		targetFocus = clampFocusVec(targetFocus - (right * delta.X - forward * delta.Y) * scale)
+		userInteracted = true
+	end)
+
 	RunService.RenderStepped:Connect(function(dt)
 		if not enabled then
 			return
@@ -155,16 +174,16 @@ function CameraController.init()
 			local forward = Vector3.new(-math.sin(targetYaw), 0, -math.cos(targetYaw))
 			local right = Vector3.new(math.cos(targetYaw), 0, -math.sin(targetYaw))
 
-			if keysDown[Enum.KeyCode.W] or keysDown[Enum.KeyCode.Up] then
+			if Keybinds.held("forward", keysDown) then
 				move += forward
 			end
-			if keysDown[Enum.KeyCode.S] or keysDown[Enum.KeyCode.Down] then
+			if Keybinds.held("back", keysDown) then
 				move -= forward
 			end
-			if keysDown[Enum.KeyCode.A] or keysDown[Enum.KeyCode.Left] then
+			if Keybinds.held("left", keysDown) then
 				move -= right
 			end
-			if keysDown[Enum.KeyCode.D] or keysDown[Enum.KeyCode.Right] then
+			if Keybinds.held("right", keysDown) then
 				move += right
 			end
 

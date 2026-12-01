@@ -17,6 +17,7 @@ local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local MegaProjectConfig = require(ReplicatedStorage.Shared.MegaProjectConfig)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 
 local Components = require(script.Parent.Components)
 
@@ -156,6 +157,16 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				glyph = "★",
 			})
 		end
+	end
+	if ReleaseConfig.ENABLE_LARGE_BUILDINGS then
+		table.insert(buildings, {
+			tool = "OfficeTower2x2",
+			title = "Office Tower (2×2)",
+			cost = Config.ZONE_COST_PER_CELL * 4,
+			hint = "Commercial zoning · road frontage · [ ] rotate",
+			swatch = Color3.fromRGB(80, 155, 205),
+			glyph = "▥",
+		})
 	end
 
 	local transit: { ToolEntry } = {
@@ -411,7 +422,6 @@ function ConstructionDock.mount(
 	parent: Instance,
 	PlacementController: any,
 	opts: {
-		onToolButtons: ((tool: Types.ToolId, btn: TextButton) -> ())?,
 		onBusRouteCreate: (() -> ())?,
 		onDistrictCreate: (() -> ())?,
 	}?
@@ -446,7 +456,8 @@ function ConstructionDock.mount(
 	categoryScroll.Size = UDim2.fromScale(1, 1)
 	categoryScroll.BackgroundTransparency = 1
 	categoryScroll.BorderSizePixel = 0
-	categoryScroll.ScrollBarThickness = 0
+	categoryScroll.ScrollBarThickness = 3
+	categoryScroll.ScrollBarImageColor3 = Theme.Colors.textMuted
 	categoryScroll.ScrollingDirection = Enum.ScrollingDirection.X
 	categoryScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	categoryScroll.CanvasSize = UDim2.new()
@@ -462,12 +473,7 @@ function ConstructionDock.mount(
 		root,
 		"ContextPanel",
 		UDim2.new(1, 0, 0, Theme.Layout.contextPanelHeight),
-		UDim2.new(
-			0,
-			0,
-			0,
-			-(Theme.Layout.contextPanelHeight + Theme.Layout.toolbarHeight + Theme.Space.md + Theme.Space.sm)
-		),
+		UDim2.fromOffset(0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
 		true
 	)
 	context.Visible = false
@@ -481,14 +487,36 @@ function ConstructionDock.mount(
 
 	local contextTitle = Components.label(contextHeader, "Title", "Tools", UDim2.new(1, -80, 1, 0))
 	contextTitle.Font = Theme.Font.bold
-	contextTitle.TextSize = Theme.TextSize.sm
+	contextTitle.TextSize = Theme.TextSize.lg
 
-	local cancelBtn = Components.button(contextHeader, "Cancel", "Cancel", UDim2.fromOffset(64, 22))
-	cancelBtn.Position = UDim2.new(1, -68, 0, 1)
-	cancelBtn.TextSize = Theme.TextSize.xs
+	local cancelBtn = Components.button(contextHeader, "Cancel", "Close", UDim2.fromOffset(72, 44))
+	cancelBtn.Position = UDim2.new(1, -72, 0, 0)
 
-	local scroll = Components.scrollGrid(context, "ToolGrid", UDim2.new(1, 0, 1, -52), Vector2.new(132, 76))
-	scroll.Position = UDim2.fromOffset(0, Theme.Target.minTouch + Theme.Space.xs)
+	local rowOffset = Theme.Target.minTouch + Theme.Space.xs
+	local scroll = Components.scrollArea(context, "ToolRow", UDim2.new(1, 0, 1, -rowOffset))
+	scroll.Position = UDim2.fromOffset(0, rowOffset)
+	scroll.ScrollingDirection = Enum.ScrollingDirection.X
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	scroll.ScrollBarThickness = 3
+	local toolLayout = Instance.new("UIListLayout")
+	toolLayout.FillDirection = Enum.FillDirection.Horizontal
+	toolLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	toolLayout.Padding = UDim.new(0, Theme.Space.sm)
+	toolLayout.Parent = scroll
+
+	local function syncToolSelection(tool: Types.ToolId)
+		local roadType = PlacementController.getRoadType()
+		for _, tile in toolTiles do
+			local selected = tile:GetAttribute("Tool") == tool
+			local tileRoadType = tile:GetAttribute("RoadType")
+			if tileRoadType then
+				selected = selected and tileRoadType == roadType
+			end
+			if (tile:GetAttribute("Selected") == true) ~= selected then
+				Components.setSelected(tile, selected)
+			end
+		end
+	end
 
 	local function notifyCategory(cat: CategoryId?)
 		for _, cb in categoryListeners do
@@ -514,11 +542,12 @@ function ConstructionDock.mount(
 
 	local function populate(cat: CategoryId)
 		clearTiles()
+		scroll.CanvasPosition = Vector2.zero
 		local list = catalog[cat]
 		if not list then
 			return
 		end
-		contextTitle.Text = cat
+		contextTitle.Text = IconConfig.getCategory(cat).label or cat
 		local order = 0
 		for _, entry in list do
 			order += 1
@@ -540,13 +569,12 @@ function ConstructionDock.mount(
 				end,
 			})
 			tile.LayoutOrder = order
+			tile:SetAttribute("Tool", entry.tool)
+			tile:SetAttribute("RoadType", entry.roadType)
 			if entry.cost then
 				tile:SetAttribute("CostAmount", entry.cost)
 			end
 			table.insert(toolTiles, tile)
-			if opts and opts.onToolButtons then
-				opts.onToolButtons(entry.tool, tile)
-			end
 		end
 
 		if cat == "Transit" and opts and opts.onBusRouteCreate then
@@ -569,6 +597,7 @@ function ConstructionDock.mount(
 			create.MouseButton1Click:Connect(opts.onDistrictCreate)
 			table.insert(toolTiles, create)
 		end
+		syncToolSelection(PlacementController.getTool())
 	end
 
 	local function setActiveCategory(cat: CategoryId?)
@@ -592,9 +621,8 @@ function ConstructionDock.mount(
 		notifyCategory(cat)
 	end
 
-	cancelBtn.MouseButton1Click:Connect(function()
+	cancelBtn.Activated:Connect(function()
 		setActiveCategory(nil)
-		PlacementController.setTool("None")
 	end)
 
 	for _, catId in CATEGORY_ORDER do
@@ -617,30 +645,16 @@ function ConstructionDock.mount(
 		categoryButtons[catId] = btn
 	end
 
-	local viewportConnection: RBXScriptConnection? = nil
-	local cameraChangedConnection: RBXScriptConnection? = nil
+	local dockBounds = Instance.new("UISizeConstraint")
+	dockBounds.MaxSize = Vector2.new(920, Theme.Layout.toolbarHeight)
+	dockBounds.Parent = root
 	local function updateResponsiveWidth()
-		if viewportConnection then
-			viewportConnection:Disconnect()
-			viewportConnection = nil
-		end
-		local camera = workspace.CurrentCamera
-		if camera then
-			root.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Layout.toolbarHeight)
-			root.Position = UDim2.new(0.5, 0, 1, -math.max(Theme.Layout.dockBottomPad, Theme.Space.lg))
-			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveWidth)
-		end
+		local fits = dockLayout.AbsoluteContentSize.X <= categoryScroll.AbsoluteWindowSize.X
+		dockLayout.HorizontalAlignment = if fits then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
 	end
+	categoryScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateResponsiveWidth)
+	dockLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateResponsiveWidth)
 	updateResponsiveWidth()
-	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateResponsiveWidth)
-	root.Destroying:Connect(function()
-		if viewportConnection then
-			viewportConnection:Disconnect()
-		end
-		if cameraChangedConnection then
-			cameraChangedConnection:Disconnect()
-		end
-	end)
 
 	local api: DockApi = {
 		root = root,
@@ -653,12 +667,7 @@ function ConstructionDock.mount(
 		getActiveCategory = function()
 			return activeCategory
 		end,
-		syncToolSelection = function(tool: Types.ToolId)
-			for _, tile in toolTiles do
-				local selected = tile.Name == tool or string.find(tile.Name, tool .. "_", 1, true) == 1
-				Components.setSelected(tile, selected == true)
-			end
-		end,
+		syncToolSelection = syncToolSelection,
 		openCategoryForTool = function(tool: Types.ToolId)
 			local cat = TOOL_TO_CATEGORY[tool]
 			if cat then

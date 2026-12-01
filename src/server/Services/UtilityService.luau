@@ -441,7 +441,7 @@ function UtilityService.placeConduitLine(
 			then
 				table.insert(newCells, cell)
 			else
-				return { ok = false, message = reason or "Cannot place conduit" }
+				return { ok = false, message = reason or "Cannot place conduit", blockedX = cell.x, blockedZ = cell.z }
 			end
 		else
 			table.insert(newCells, cell)
@@ -512,7 +512,7 @@ function UtilityService.placeFacility(
 			then
 				-- ok clear zone
 			else
-				return { ok = false, message = reason or "Cannot place facility" }
+				return { ok = false, message = reason or "Cannot place facility", blockedX = cell.x, blockedZ = cell.z }
 			end
 		end
 	end

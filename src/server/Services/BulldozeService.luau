@@ -78,7 +78,12 @@ function BulldozeService.bulldoze(player: Player, x: number, z: number): Types.A
 	end
 
 	if occ.buildingId then
+		local building = BuildingService.getBuildingAt(x, z)
+		local isLargeBuilding = building ~= nil and building.largeBuilding ~= nil
 		BuildingService.removeBuilding(x, z, true)
+		if isLargeBuilding then
+			return { ok = true, message = "Office tower demolished; all four Commercial zones are available again." }
+		end
 		ZoningService.removeZone(x, z, true)
 		return { ok = true, message = "Building and zone removed" }
 	end

@@ -285,17 +285,11 @@ function SaveDataService.getProgressionState(): {
 	}
 end
 
-function SaveDataService.setTutorialStep(step: number)
-	tutorialStep = math.max(0, math.floor(step))
+function SaveDataService.setTutorialProgress(step: number, complete: boolean, skipped: boolean)
+	tutorialStep = step
+	tutorialComplete = complete
+	tutorialSkipped = skipped
 	SaveDataService.markDirty("tutorial")
-end
-
-function SaveDataService.setTutorialComplete(skipped: boolean?)
-	tutorialComplete = true
-	if skipped then
-		tutorialSkipped = true
-	end
-	SaveDataService.markDirty("tutorial_done")
 end
 
 function SaveDataService.setSettings(settings: Types.PlayerSettings)
@@ -376,8 +370,9 @@ local function captureBlob(): Types.SaveBlobV1
 	local transit = TransitService.exportState()
 	local now = os.time()
 	local play = playtimeSeconds + math.max(0, now - sessionStartedAt)
+	local buildings = BuildingService.exportBuildings()
 	local blob: Types.SaveBlobV1 = {
-		schemaVersion = SaveConfig.SCHEMA_VERSION,
+		schemaVersion = SaveValidator.schemaVersionForBuildings(buildings),
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else 0,
 		createdAt = if createdAt > 0 then createdAt else now,
@@ -409,7 +404,7 @@ local function captureBlob(): Types.SaveBlobV1
 		roads = RoadService.exportRoads(),
 		zones = ZoningService.exportZones(),
 		utilities = util,
-		buildings = BuildingService.exportBuildings(),
+		buildings = buildings,
 		transit = transit,
 		services = {
 			budgets = PublicServiceService.getBudgets(),
@@ -535,7 +530,10 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	end
 
 	for _, b in blob.buildings do
-		BuildingService.restoreBuilding(b)
+		local restored = BuildingService.restoreBuilding(b)
+		if b.largeBuilding and not restored then
+			error("Large building restore failed")
+		end
 	end
 
 	RoadNetworkService.notifyGraphChanged()
@@ -1204,6 +1202,20 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 			warn("[SaveDataService] Validation notes:", table.concat(issues, "; "))
 		end
 		blob = validated
+		if not SaveValidator.canLoadLargeBuildings(blob.buildings, ReleaseConfig.ENABLE_LARGE_BUILDINGS) then
+			loading = false
+			loadSucceeded = false
+			releaseLock()
+			ownerPlayer = nil
+			EconomyService.setOwnerPlayer(nil)
+			lastMessage = "This city has a large office tower, but large buildings are disabled in this version. No data was changed."
+			broadcastStatus(nil)
+			EconomyService.notify(player, lastMessage, "error")
+			loadingPlayer = nil
+			activeSlot = nil
+			lobbyPlayer = nil
+			return false, lastMessage
+		end
 		filterStoredNames(blob, player)
 		lastMessage = "City loaded"
 	end

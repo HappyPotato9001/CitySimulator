@@ -128,6 +128,7 @@ Config.ABANDON_LOW_HAPPINESS = 25
 -- New building growth: chance scaled by demand (demand/100)
 Config.GROW_BASE_CHANCE = 0.35
 Config.GROW_MIN_DEMAND = 25
+Config.FIRST_HOME_MIN_DEMAND = 25
 
 Config.STATUS_INDICATOR_SIZE = UDim2.fromOffset(28, 28)
 Config.STATUS_COLORS = {

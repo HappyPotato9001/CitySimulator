@@ -126,6 +126,16 @@ function GridService.hasRoadAccess(x: number, z: number): boolean
 	return false
 end
 
+function GridService.hasEligibleZoningRoad(x: number, z: number): boolean
+	if not GridUtil.inBounds(x, z) or not GridService.hasRoad(x, z) then
+		return false
+	end
+	local RoadService = require(script.Parent.RoadService)
+	local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
+	local def = RoadCatalog.get(RoadService.getRoadType(x, z))
+	return def.allowsZoning
+end
+
 function GridService.canPlaceRoad(x: number, z: number): (boolean, string?)
 	if not GridUtil.inBounds(x, z) then
 		return false, "Out of map bounds"

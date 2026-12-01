@@ -624,7 +624,7 @@ function RoadService.placeRoad(
 		if can then
 			table.insert(newCells, cell)
 		elseif not GridService.hasRoad(cell.x, cell.z) then
-			return { ok = false, message = reason or "Cannot place road" }
+			return { ok = false, message = reason or "Cannot place road", blockedX = cell.x, blockedZ = cell.z }
 		end
 	end
 

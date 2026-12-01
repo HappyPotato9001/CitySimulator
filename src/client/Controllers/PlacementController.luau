@@ -9,15 +9,18 @@
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local Keybinds = require(script.Parent.Keybinds)
 local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local PlacementRules = require(ReplicatedStorage.Shared.PlacementRules)
+local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -46,6 +49,11 @@ local placementEnabled = true
 
 local currentTool: Types.ToolId = "None"
 local dragging = false
+local touchDrag: InputObject? = nil
+local touchDraft = false
+local placementEffects = true
+local onTouchDraft: ((boolean) -> ())? = nil
+local FirstCityRules = require(ReplicatedStorage.Shared.FirstCityRules)
 local dragStartX = 0
 local dragStartZ = 0
 local hoverX = 0
@@ -58,6 +66,7 @@ local selectionAdornee: BasePart? = nil
 local selectedCell: Types.GridCoord? = nil
 
 local selectedRoadType: string = RoadCatalog.DEFAULT
+local officeTowerRotation = 0
 local roadWaypoints: { { x: number, z: number } } = {}
 local multiSegmentMode = false
 local terrainBrushRadius = RoadCatalog.TERRAIN_DEFAULT_BRUSH
@@ -142,6 +151,24 @@ local function makePreviewPart(x: number, z: number, color: Color3, height: numb
 	return part
 end
 
+function PlacementController.setPlacementEffects(enabled: boolean)
+	placementEffects = enabled
+end
+
+local function showPlacementEffect(x: number, z: number)
+	if not placementEffects or not GridUtil.inBounds(x, z) then
+		return
+	end
+	local marker = makePreviewPart(x, z, Theme.Colors.previewValid, 0.12)
+	marker.Name = "BuildConfirmed"
+	marker.Parent = Workspace
+	local tween = TweenService:Create(marker, Theme.getTween("slow"), { Transparency = 1 })
+	tween.Completed:Once(function()
+		marker:Destroy()
+	end)
+	tween:Play()
+end
+
 local function showCostBillboard(x: number, z: number, text: string, valid: boolean)
 	if costLabel then
 		costLabel:Destroy()
@@ -180,7 +207,7 @@ local function showCostBillboard(x: number, z: number, text: string, valid: bool
 	end
 end
 
-local function highlightCell(x: number, z: number)
+local function highlightCell(x: number, z: number, rejected: boolean?)
 	clearSelectionHighlight()
 	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
 	if not city then
@@ -210,7 +237,7 @@ local function highlightCell(x: number, z: number)
 		plate.CanCollide = false
 		plate.CanQuery = false
 		plate.Material = Enum.Material.Neon
-		plate.Color = Theme.Colors.selection
+		plate.Color = if rejected then Theme.Colors.previewInvalid else Theme.Colors.selection
 		plate.Transparency = 0.55
 		plate.Size = Vector3.new(Config.GRID_SIZE * 0.95, 0.2, Config.GRID_SIZE * 0.95)
 		plate.Position = GridUtil.gridToWorld(x, z, Config.MAP_HEIGHT + 0.5)
@@ -220,16 +247,19 @@ local function highlightCell(x: number, z: number)
 	selectionAdornee = adornee
 	local box = Instance.new("SelectionBox")
 	box.Adornee = adornee
-	box.Color3 = Theme.Colors.selection
+	box.Color3 = if rejected then Theme.Colors.previewInvalid else Theme.Colors.selection
 	box.LineThickness = 0.06
 	box.SurfaceTransparency = 0.85
 	box.Parent = adornee
 	selectionBox = box
 end
 
-local function raycastMouse(): (number?, number?)
+local function raycastMouse(touch: (InputObject | Vector2)?): (number?, number?)
 	local camera = Workspace.CurrentCamera
-	local location = UserInputService:GetMouseLocation()
+	local location = if typeof(touch) == "Vector2"
+		then touch
+		elseif touch then Vector2.new(touch.Position.X, touch.Position.Y)
+		else UserInputService:GetMouseLocation()
 	local ray = camera:ViewportPointToRay(location.X, location.Y)
 
 	local params = RaycastParams.new()
@@ -514,7 +544,7 @@ local function refreshPreview()
 		clearPreview()
 		ensurePreviewFolder()
 		makePreviewPart(hoverX, hoverZ, Theme.Colors.accent, 0.7)
-		showCostBillboard(hoverX, hoverZ, "Click road to upgrade (cycle type with [ ])", true)
+			showCostBillboard(hoverX, hoverZ, "Click a road to upgrade it", true)
 	elseif currentTool == "TrafficLight" or currentTool == "StopSign" then
 		clearPreview()
 		ensurePreviewFolder()
@@ -560,6 +590,31 @@ local function refreshPreview()
 		local fk = facilityKindFromTool(currentTool)
 		if fk then
 			updateFacilityPreview(fk)
+			return
+		end
+		if currentTool == "OfficeTower2x2" then
+			clearPreview()
+			ensurePreviewFolder()
+			local valid = PlacementRules.canPreviewOfficeTower(hoverX, hoverZ, officeTowerRotation)
+			local color = if valid then Color3.fromRGB(75, 170, 220) else Theme.Colors.previewInvalid
+			for dx = 0, 1 do
+				for dz = 0, 1 do
+					local x, z = hoverX + dx, hoverZ + dz
+					if GridUtil.inBounds(x, z) then
+						makePreviewPart(x, z, color, 0.55)
+					end
+				end
+			end
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				string.format(
+					"Office Tower · %s · %d° · [ ] rotate",
+					FormatUtil.money(LargeBuildingRules.constructionCost(Config.ZONE_COST_PER_CELL)),
+					officeTowerRotation
+				),
+				valid
+			)
 			return
 		end
 		local civicDef = ServiceConfig.CIVIC[currentTool]
@@ -652,10 +707,20 @@ local function finishDrag()
 		return
 	end
 	dragging = false
+	touchDraft = false
+	if onTouchDraft then
+		onTouchDraft(false)
+	end
 	busy = true
+	local targetX, targetZ = hoverX, hoverZ
+	local submittedTool = currentTool
 
 	task.spawn(function()
 		local okInvoke, result = pcall(function()
+			local facility = facilityKindFromTool(submittedTool)
+			if facility then
+				return remotes.PlaceUtilityFacility:InvokeServer(facility, dragStartX, dragStartZ)
+			end
 			if currentTool == "Road" then
 				return remotes.PlaceRoad:InvokeServer(dragStartX, dragStartZ, hoverX, hoverZ, selectedRoadType, nil)
 			end
@@ -701,13 +766,35 @@ local function finishDrag()
 		local action = result :: Types.ActionResult
 		if action and action.ok then
 			Feedback.success()
+			showPlacementEffect(targetX, targetZ)
 		else
 			Feedback.fail()
+			highlightCell(if action and action.blockedX then action.blockedX else targetX, if action and action.blockedZ then action.blockedZ else targetZ, true)
 		end
 		if action and action.message and onNotify then
-			onNotify(action.message, if action.ok then "success" else "error")
+			onNotify(if action.ok then action.message else FirstCityRules.placementMessage(action.message), if action.ok then "success" else "error")
 		end
 	end)
+end
+
+function PlacementController.onTouchDraft(callback: (boolean) -> ())
+	onTouchDraft = callback
+end
+
+function PlacementController.confirmTouchDraft()
+	if touchDraft then
+		finishDrag()
+	end
+end
+
+function PlacementController.cancelTouchDraft()
+	touchDrag = nil
+	touchDraft = false
+	dragging = false
+	clearPreview()
+	if onTouchDraft then
+		onTouchDraft(false)
+	end
 end
 
 function PlacementController.setPlacementEnabled(value: boolean)
@@ -718,12 +805,47 @@ function PlacementController.setPlacementEnabled(value: boolean)
 	end
 end
 
+local function inspectCell(x: number, z: number)
+	selectedCell = { x = x, z = z }
+	highlightCell(x, z)
+	Feedback.select()
+	task.spawn(function()
+		local ok, info = pcall(function()
+			return remotes.QuerySelection:InvokeServer(x, z)
+		end)
+		if ok and info and onSelection then
+			onSelection(info)
+		end
+	end)
+end
+
+local function notifyPlacementResult(result: Types.ActionResult, x: number, z: number)
+	if result.ok then
+		showPlacementEffect(x, z)
+	else
+		highlightCell(result.blockedX or x, result.blockedZ or z, true)
+	end
+	if onNotify then
+		local message = result.message or "That build could not be placed."
+		onNotify(if result.ok then message else FirstCityRules.placementMessage(message), if result.ok then "success" else "error")
+	end
+end
+
 function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	remotes = remoteMap
 	ensurePreviewFolder()
+	UserInputService.TouchTapInWorld:Connect(function(position, processed)
+		if processed or busy or not placementEnabled or currentTool ~= "None" then
+			return
+		end
+		local x, z = raycastMouse(position)
+		if x ~= nil and z ~= nil then
+			inspectCell(x, z)
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or busy or isTyping() or not placementEnabled then
+		if processed or busy or touchDraft or touchDrag or isTyping() or not placementEnabled then
 			return
 		end
 		if
@@ -736,23 +858,16 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 
-		local gx, gz = raycastMouse()
+		local isTouch = input.UserInputType == Enum.UserInputType.Touch
+		local gx, gz = raycastMouse(if isTouch then input else nil)
 		if gx == nil or gz == nil then
 			return
 		end
 
 		if currentTool == "None" then
-			selectedCell = { x = gx, z = gz }
-			highlightCell(gx, gz)
-			Feedback.select()
-			task.spawn(function()
-				local ok, info = pcall(function()
-					return remotes.QuerySelection:InvokeServer(gx, gz)
-				end)
-				if ok and info and onSelection then
-					onSelection(info)
-				end
-			end)
+			if not isTouch then
+				inspectCell(gx, gz)
+			end
 			return
 		end
 
@@ -763,6 +878,11 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 		dragging = true
 
 		local facilityKind = facilityKindFromTool(currentTool)
+		if isTouch and (facilityKind or currentTool == "Road" or zoneTypeFromTool(currentTool) or conduitKindFromTool(currentTool)) then
+			touchDrag = input
+			refreshPreview()
+			return
+		end
 		if facilityKind then
 			dragging = false
 			busy = true
@@ -775,11 +895,12 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 				if ok and result then
 					if result.ok then
 						Feedback.success()
+						officeTowerRotation = 0
 					else
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -802,7 +923,30 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
+					end
+				end
+			end)
+			return
+		end
+
+		if currentTool == "OfficeTower2x2" then
+			dragging = false
+			busy = true
+			task.spawn(function()
+				local ok, result = pcall(function()
+					return remotes.PlaceOfficeTower:InvokeServer(gx, gz, officeTowerRotation)
+				end)
+				busy = false
+				clearPreview()
+				if ok and result then
+					if result.ok then
+						Feedback.success()
+					else
+						Feedback.fail()
+					end
+					if onNotify then
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -825,7 +969,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -849,7 +993,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -872,7 +1016,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -895,7 +1039,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -918,7 +1062,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -963,7 +1107,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 
-		if currentTool == "Road" and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+		if currentTool == "Road" and Keybinds.held("waypoint") then
 			dragging = false
 			multiSegmentMode = true
 			table.insert(roadWaypoints, { x = gx, z = gz })
@@ -991,7 +1135,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -1014,7 +1158,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -1043,7 +1187,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -1072,7 +1216,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						Feedback.fail()
 					end
 					if onNotify then
-						onNotify(result.message or "", if result.ok then "success" else "error")
+						notifyPlacementResult(result, gx, gz)
 					end
 				end
 			end)
@@ -1082,6 +1226,23 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
+		if input == touchDrag then
+			local gx, gz = raycastMouse(input)
+			if gx ~= nil and gz ~= nil and not facilityKindFromTool(currentTool) then
+				hoverX, hoverZ = gx, gz
+			end
+			touchDrag = nil
+			if input.UserInputState == Enum.UserInputState.Cancel then
+				PlacementController.cancelTouchDraft()
+				return
+			end
+			touchDraft = true
+			refreshPreview()
+			if onTouchDraft then
+				onTouchDraft(true)
+			end
+			return
+		end
 		if
 			input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch
@@ -1093,11 +1254,11 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	RunService.RenderStepped:Connect(function()
-		if currentTool == "None" then
+		if currentTool == "None" or touchDraft or (touchDrag and facilityKindFromTool(currentTool)) then
 			return
 		end
 		ensurePreviewFolder()
-		local gx, gz = raycastMouse()
+		local gx, gz = raycastMouse(touchDrag)
 		if gx == nil or gz == nil then
 			return
 		end
@@ -1109,10 +1270,10 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or isTyping() then
+		if processed or isTyping() or not placementEnabled or Keybinds.isCapturing() or input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+		if Keybinds.matches("commit", input.KeyCode) then
 			if multiSegmentMode and #roadWaypoints >= 2 and not busy then
 				busy = true
 				local pts = table.clone(roadWaypoints)
@@ -1137,7 +1298,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 					end
 				end)
 			end
-		elseif input.KeyCode == Enum.KeyCode.Escape then
+		elseif Keybinds.matches("cancel", input.KeyCode) then
 			if multiSegmentMode then
 				multiSegmentMode = false
 				table.clear(roadWaypoints)
@@ -1146,7 +1307,14 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 					onNotify("Road draft cancelled", "info")
 				end
 			end
-		elseif input.KeyCode == Enum.KeyCode.LeftBracket or input.KeyCode == Enum.KeyCode.RightBracket then
+		elseif
+			currentTool == "OfficeTower2x2"
+			and (Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode))
+		then
+			officeTowerRotation = (officeTowerRotation + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270)
+				% 360
+			refreshPreview()
+		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
 			local order = RoadCatalog.ORDER
 			local idx = 1
 			for i, id in order do
@@ -1155,16 +1323,16 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 					break
 				end
 			end
-			if input.KeyCode == Enum.KeyCode.RightBracket then
+			if Keybinds.matches("rotateRight", input.KeyCode) then
 				idx = idx % #order + 1
 			else
 				idx = if idx <= 1 then #order else idx - 1
 			end
 			PlacementController.setRoadType(order[idx])
-		elseif input.KeyCode == Enum.KeyCode.Equals or input.KeyCode == Enum.KeyCode.Plus then
+		elseif Keybinds.matches("brushUp", input.KeyCode) then
 			terrainBrushRadius = math.min(RoadCatalog.TERRAIN_MAX_BRUSH, terrainBrushRadius + 1)
 			refreshPreview()
-		elseif input.KeyCode == Enum.KeyCode.Minus then
+		elseif Keybinds.matches("brushDown", input.KeyCode) then
 			terrainBrushRadius = math.max(0, terrainBrushRadius - 1)
 			refreshPreview()
 		end
@@ -1184,6 +1352,9 @@ function PlacementController.setRoadType(id: string)
 	if onNotify then
 		onNotify("Road type: " .. RoadCatalog.get(id).displayName, "info")
 	end
+	if currentTool == "Road" and onToolChanged then
+		onToolChanged(currentTool)
+	end
 	refreshPreview()
 end
 
@@ -1192,6 +1363,9 @@ function PlacementController.getRoadType(): string
 end
 
 function PlacementController.setTool(tool: Types.ToolId)
+	if touchDraft or touchDrag then
+		PlacementController.cancelTouchDraft()
+	end
 	currentTool = tool
 	dragging = false
 	if tool ~= "Road" then

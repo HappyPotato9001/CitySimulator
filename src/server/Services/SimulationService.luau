@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
+local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local BuildingService = require(script.Parent.BuildingService)
@@ -72,7 +73,7 @@ local function buildSnapshot(): Types.CityStateSnapshot
 
 	local ZoningService = require(script.Parent.ZoningService)
 	local roadCount = RoadService.getRoadCount()
-	local zoneCount = ZoningService.getZoneCount()
+	local zoneCount, residentialZoneCount = ZoningService.getZoneCount()
 	agg.roadCount = roadCount
 	agg.zoneCount = zoneCount
 
@@ -101,6 +102,7 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		tickIntervalSeconds = Config.SIM_TICK_INTERVAL,
 		roadCount = roadCount,
 		zoneCount = zoneCount,
+		residentialZoneCount = residentialZoneCount,
 		utilities = UtilityService.getStats(),
 		traffic = nil,
 		busRoutes = nil,
@@ -263,7 +265,9 @@ function SimulationService.runTick()
 
 		-- 3c. Incidents + disasters (before services metrics need crime/fire counts)
 		IncidentService.simulationTick()
-		DisasterService.simulationTick()
+		if day > ServiceConfig.EARLY_DISASTER_GRACE_DAYS then
+			DisasterService.simulationTick()
+		end
 
 		-- 3d. Public services (coverage, waste, education, healthcare)
 		local svcStats = PublicServiceService.simulationTick(
@@ -693,7 +697,7 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 
 	local bld = BuildingService.getBuildingAt(x, z)
 	if bld then
-		local roadAccess = GridService.hasRoadAccess(bld.x, bld.z)
+		local roadAccess = BuildingService.hasRoadAccess(bld)
 		local occPct = if bld.capacity > 0 then math.floor(100 * bld.occupied / bld.capacity + 0.5) else 0
 		local maint = Config.BUILDING_MAINTENANCE[bld.level] or 0
 		local estTax = 0
@@ -706,7 +710,8 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		end
 		local BuildingDefs = require(ReplicatedStorage.Shared.BuildingDefs)
 		local seed = bld.styleSeed or (bld.x * 73856093 + bld.z * 19349663)
-		local niceName = BuildingDefs.displayName(bld.zoneType, seed, bld.level)
+		local niceName = if bld.largeBuilding then "Office Tower"
+			else BuildingDefs.displayName(bld.zoneType, seed, bld.level)
 		local stage = BuildingDefs.stageLabel(bld.level, bld.status, bld.upgradeProgress)
 		local statusHelp = BuildingDefs.statusExplanation(bld.status)
 		local utilMsg = ""

@@ -115,7 +115,7 @@ function DisasterService.simulationTick()
 		activeTicksLeft = ServiceConfig.STORM_DURATION_TICKS
 		cooldown = ServiceConfig.DISASTER_COOLDOWN_TICKS
 		stats.storms += 1
-		notify("Severe storm warning — expect disruptions", "warning")
+		notify("A severe storm may disrupt services. Open Utilities to check coverage.", "warning")
 		if math.random() < ServiceConfig.STORM_POWER_OUTAGE_CHANCE then
 			stats.outages += 1
 			notify("Storm damaged the power grid — check utilities", "error")
@@ -140,7 +140,7 @@ function DisasterService.simulationTick()
 		if #list > 0 then
 			local b = list[math.random(1, #list)]
 			spawnFloodMarkers(b.x, b.z, ServiceConfig.FLOOD_RADIUS)
-			notify(string.format("Flooding near (%d, %d)", b.x, b.z), "warning")
+			notify(string.format("Flooding near (%d, %d). Wait for the water to recede before expanding there.", b.x, b.z), "warning")
 			-- Mild occupancy / attractiveness hit nearby
 			for _, ob in buildings do
 				if math.max(math.abs(ob.x - b.x), math.abs(ob.z - b.z)) <= ServiceConfig.FLOOD_RADIUS then
@@ -158,7 +158,7 @@ function DisasterService.simulationTick()
 		activeTicksLeft = 2
 		cooldown = ServiceConfig.DISASTER_COOLDOWN_TICKS
 		stats.majorFires += 1
-		notify("Major fire outbreak!", "critical")
+		notify("A major fire has started. Check fire coverage and add a station near unprotected buildings.", "critical")
 		IncidentService.forceMajorFire()
 		IncidentService.forceMajorFire()
 	end

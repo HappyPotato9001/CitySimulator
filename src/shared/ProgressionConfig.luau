@@ -36,9 +36,9 @@ ProgressionConfig.MILESTONES = {
 	{
 		id = "growing_neighborhood",
 		title = "Growing Neighborhood",
-		description = "Reach 50 residents.",
+		description = "Welcome 25 residents by zoning homes along connected roads.",
 		rewardMoney = 2_000,
-		requirePopulation = 50,
+		requirePopulation = 25,
 	},
 	{
 		id = "local_business",
@@ -96,22 +96,22 @@ ProgressionConfig.TUTORIAL_STEPS = {
 	{
 		id = "camera",
 		title = "Look around",
-		description = "Drag the map to look around. Use two fingers to zoom, or scroll on computer.",
+		description = "Move with WASD, hold right mouse to rotate, and scroll to zoom.",
 	},
 	{
 		id = "roads",
-		title = "Connect a road",
-		description = "Choose Roads from the bottom Build menu, then drag across the open plot.",
+		title = "Build a road",
+		description = "Select the road tool, then drag across open land to build a street.",
 	},
 	{
 		id = "zoning",
-		title = "Choose a home area",
-		description = "Choose Zones from Build, select Residential, and drag beside your road.",
+		title = "Zone for homes",
+		description = "Select Residential, then drag over empty lots directly beside a road.",
 	},
 	{
 		id = "buildings",
 		title = "Watch your town grow",
-		description = "Keep residential lots beside a road. Your first home and residents arrive as the city updates.",
+		description = "Leave residential lots beside a road. Buildings appear as the city grows.",
 	},
 	{
 		id = "budget",

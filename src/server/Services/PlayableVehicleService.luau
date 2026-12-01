@@ -322,7 +322,7 @@ local function buildPlane(id: string, pos: Vector3): Model
 	body.Material = Enum.Material.Metal
 	body.Anchored = true
 	body.CanCollide = true
-	body.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.rad(90), 0)
+	body.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.rad(-90), 0)
 	body.Parent = model
 
 	local wing = Instance.new("Part")
@@ -340,7 +340,8 @@ local function buildPlane(id: string, pos: Vector3): Model
 	seat.Size = Vector3.new(2, 0.5, 2)
 	seat.Anchored = true
 	seat.CanCollide = false
-	seat.CFrame = body.CFrame * CFrame.new(0, 0.8, 4)
+	seat.CanTouch = false
+	seat.CFrame = body.CFrame * CFrame.new(0, body.Size.Y / 2 + seat.Size.Y / 2, -4)
 	seat.Parent = model
 
 	local prompt = Instance.new("ProximityPrompt")
@@ -496,7 +497,7 @@ function PlayableVehicleService.getGarageInfo(player: Player): {
 	}
 end
 
-local function getSeat(model: Model): BasePart?
+local function getSeat(model: Model): (VehicleSeat | Seat)?
 	local vs = model:FindFirstChild("DriveSeat")
 	if vs and vs:IsA("VehicleSeat") then
 		return vs
@@ -539,6 +540,12 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 	if not seat then
 		return { ok = false, message = "No seat" }
 	end
+	if humanoid.Health <= 0
+		or (humanoid.SeatPart and humanoid.SeatPart ~= seat)
+		or (seat.Occupant and seat.Occupant ~= humanoid)
+	then
+		return { ok = false, message = "The seat is unavailable" }
+	end
 
 	local kind = model:GetAttribute("VehicleKind") :: string
 	vehicleDriver[vehicleId] = player.UserId
@@ -556,7 +563,7 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 		end)
 	end
 
-	if seat:IsA("VehicleSeat") or seat:IsA("Seat") then
+	if seat.Occupant ~= humanoid then
 		seat:Sit(humanoid)
 	end
 
@@ -654,7 +661,8 @@ function PlayableVehicleService.getNearestVehicleInfo(player: Player, target: an
 			or target == "Any"
 			or target == "Drive" and kind == "Car"
 			or target == "Fly" and (kind == "Heli" or kind == "Plane")
-		if kindMatches and model.PrimaryPart and not vehicleDriver[id] then
+		local seat = if kindMatches then getSeat(model) else nil
+		if seat and not seat.Occupant and model.Parent and model.PrimaryPart and not vehicleDriver[id] then
 			local distance = (model.PrimaryPart.Position - root.Position).Magnitude
 			if distance <= bestDistance then
 				bestDistance = distance
@@ -719,23 +727,26 @@ function PlayableVehicleService.init()
 					seat.CFrame = body.CFrame * CFrame.new(0, 0.4, 1)
 				end
 			else
+				local player = Players:GetPlayerByUserId(userId)
+				local character = if player then player.Character else nil
+				local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+				local seat = getSeat(model)
+				if not humanoid or humanoid.Health <= 0 or not seat or seat.Occupant ~= humanoid then
+					vehicleDriver[occ.vehicleId] = nil
+					occupants[userId] = nil
+					aircraftInput[userId] = nil
+					continue
+				end
 				local cfg = GameplayModeConfig.PLANE
-				local speed = math.max(0, (inp.throttle + 1) * 0.5) * cfg.maxSpeed
+				local speed = math.max(0, inp.throttle) * cfg.maxSpeed
 				local pitchA = -inp.pitch * cfg.pitchSpeed * dt
 				local yawA = -inp.yaw * cfg.yawSpeed * dt
 				local rollA = inp.roll * cfg.rollSpeed * dt
 				local orient = (cf - cf.Position) * CFrame.Angles(pitchA, yawA, rollA)
 				local newPos = body.Position + orient.LookVector * speed * dt
 				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
-				body.CFrame = CFrame.new(newPos) * orient
-				local wing = model:FindFirstChild("Wing")
-				if wing and wing:IsA("BasePart") then
-					wing.CFrame = body.CFrame
-				end
-				local seat = model:FindFirstChild("PilotSeat")
-				if seat and seat:IsA("BasePart") then
-					seat.CFrame = body.CFrame * CFrame.new(0, 0.8, 4)
-				end
+				model:PivotTo(CFrame.new(newPos) * orient)
+				continue
 			end
 			-- Keep character with aircraft
 			local plr = Players:GetPlayerByUserId(userId)

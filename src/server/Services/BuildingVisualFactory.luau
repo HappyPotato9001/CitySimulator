@@ -8,8 +8,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local BuildingDefs = require(ReplicatedStorage.Shared.BuildingDefs)
+local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
+local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
 
 local BuildingVisualFactory = {}
 
@@ -68,6 +70,9 @@ end
 
 function BuildingVisualFactory.attachStatusIndicator(model: Model, status: Types.BuildingStatus)
 	local old = model:FindFirstChild("StatusBillboard")
+	if old and old:GetAttribute("Status") == status then
+		return
+	end
 	if old then
 		old:Destroy()
 	end
@@ -80,6 +85,8 @@ function BuildingVisualFactory.attachStatusIndicator(model: Model, status: Types
 	end
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "StatusBillboard"
+	bb:SetAttribute("Status", status)
+	bb.MaxDistance = 110
 	bb.Size = Config.STATUS_INDICATOR_SIZE
 	bb.StudsOffset = Vector3.new(0, adornee.Size.Y * 0.55 + 2, 0)
 	bb.AlwaysOnTop = true
@@ -118,7 +125,159 @@ local function roadFacing(x: number, z: number): Vector3
 	return Vector3.new(0, 0, 1)
 end
 
+local function buildOfficeTower(data: Types.BuildingData): Model
+	local seed = data.styleSeed or (data.x * 73856093 + data.z * 19349663)
+	data.styleSeed = seed
+	local abandoned = data.status == "Abandoned"
+	local baseColor = BuildingDefs.bodyColor(data.zoneType, seed, data.level, abandoned)
+	local faceDir = if data.largeBuilding and data.largeBuilding.rotation == 90
+		then Vector3.new(1, 0, 0)
+		elseif data.largeBuilding and data.largeBuilding.rotation == 180 then Vector3.new(0, 0, 1)
+		elseif data.largeBuilding and data.largeBuilding.rotation == 270 then Vector3.new(-1, 0, 0)
+		else Vector3.new(0, 0, -1)
+	local faceRight = Vector3.new(-faceDir.Z, 0, faceDir.X)
+	local anchor = GridUtil.gridToWorld(data.x, data.z, Config.MAP_HEIGHT)
+	local center = anchor + Vector3.new(Config.GRID_SIZE / 2, 0, Config.GRID_SIZE / 2)
+	local yBase = Config.MAP_HEIGHT + Config.BUILDING_Y_OFFSET
+	local okTerrain, TerrainService = pcall(function()
+		return require(script.Parent.TerrainService)
+	end)
+	if okTerrain and TerrainService and TerrainService.getWorldY then
+		yBase = TerrainService.getWorldY(data.x, data.z) + Config.BUILDING_Y_OFFSET
+	end
+	local model = Instance.new("Model")
+	model.Name = "Bldg_OfficeTower_L5_" .. data.id
+	model:SetAttribute("BuildingId", data.id)
+	model:SetAttribute("BuildingTemplate", LargeBuildingRules.TEMPLATE_ID)
+	model:SetAttribute("Rotation", data.largeBuilding and data.largeBuilding.rotation or 0)
+	model:SetAttribute("ZoneType", data.zoneType)
+	model:SetAttribute("Level", data.level)
+	model:SetAttribute("Capacity", data.capacity)
+	model:SetAttribute("Occupied", data.occupied)
+	model:SetAttribute("Status", data.status)
+	model:SetAttribute("DisplayName", "Office Tower")
+	model:SetAttribute("StyleSeed", seed)
+	local baseHeight = 0.35
+	local podiumHeight = 3.2
+	local towerHeight = 25
+	local totalWidth = Config.GRID_SIZE * LargeBuildingRules.SIZE * 0.94
+	local towerWidth = totalWidth * 0.72
+	local basePosition = Vector3.new(center.X, yBase + baseHeight / 2, center.Z)
+	part(model, "Foundation", Vector3.new(totalWidth, baseHeight, totalWidth), CFrame.new(basePosition), Color3.fromRGB(85, 90, 98), Enum.Material.Concrete, { castShadow = false })
+	part(
+		model,
+		"Podium",
+		Vector3.new(totalWidth * 0.94, podiumHeight, totalWidth * 0.94),
+		CFrame.new(center.X, yBase + baseHeight + podiumHeight / 2, center.Z),
+		baseColor:Lerp(Color3.fromRGB(30, 40, 54), 0.2),
+		Enum.Material.Concrete,
+		{ collide = true, query = false }
+	)
+	local shaftCenterY = yBase + baseHeight + podiumHeight + towerHeight / 2
+	local shaftColor = if abandoned then Config.ABANDONED_COLOR else baseColor
+	local shaft = part(
+		model,
+		"Body",
+		Vector3.new(towerWidth, towerHeight, towerWidth),
+		CFrame.new(center.X, shaftCenterY, center.Z),
+		shaftColor,
+		Enum.Material.SmoothPlastic,
+		{ collide = true, query = true }
+	)
+	shaft:SetAttribute("BuildingId", data.id)
+	shaft:SetAttribute("ArchitecturalColor", shaftColor)
+	shaft:SetAttribute("GridX", data.x)
+	shaft:SetAttribute("GridZ", data.z)
+	part(
+		model,
+		"Crown",
+		Vector3.new(towerWidth * 1.12, 1.2, towerWidth * 1.12),
+		CFrame.new(center.X, yBase + baseHeight + podiumHeight + towerHeight + 0.6, center.Z),
+		Color3.fromRGB(105, 170, 205),
+		Enum.Material.Metal,
+		{ castShadow = false }
+	)
+	for _, bandY in { yBase + baseHeight + podiumHeight, yBase + baseHeight + podiumHeight + towerHeight * 0.5 } do
+		part(
+			model,
+			"FloorBand",
+			Vector3.new(towerWidth * 1.03, 0.18, towerWidth * 1.03),
+			CFrame.new(center.X, bandY, center.Z),
+			Color3.fromRGB(175, 190, 200),
+			Enum.Material.Metal,
+			{ castShadow = false }
+		)
+	end
+	if not abandoned then
+		local faces = {
+			{ n = faceDir, u = faceRight },
+			{ n = -faceDir, u = faceRight },
+			{ n = faceRight, u = faceDir },
+			{ n = -faceRight, u = faceDir },
+		}
+		for _, face in faces do
+			for row = 1, 3 do
+				for column = 1, 1 do
+					local y = yBase + baseHeight + podiumHeight + (row * towerHeight / 4)
+					local sideOffset = if column == 1 then 0 else towerWidth * 0.19
+					local window = part(
+						model,
+						"Window",
+						if math.abs(face.n.Z) > 0.5 then Vector3.new(towerWidth * 0.32, 2.4, 0.1)
+						else Vector3.new(0.1, 2.4, towerWidth * 0.32),
+						CFrame.new(center + face.n * (towerWidth / 2 + 0.06) + face.u * sideOffset + Vector3.new(0, y - center.Y, 0)),
+						Color3.fromRGB(125, 195, 225),
+						Enum.Material.Glass,
+						{ transparency = 0.3, castShadow = false }
+					)
+					window:SetAttribute("WindowGlow", true)
+				end
+			end
+		end
+	end
+	local doorPosition = center + faceDir * (totalWidth / 2 + 0.08) + Vector3.new(0, yBase + 1.05 - center.Y, 0)
+	part(model, "EntryFrame", Vector3.new(1.7, 2.3, 0.16), CFrame.new(doorPosition - faceDir * 0.04), Color3.fromRGB(175, 195, 205), Enum.Material.Metal, { castShadow = false })
+	part(model, "EntryDoor", Vector3.new(1.2, 2, 0.1), CFrame.new(doorPosition), Color3.fromRGB(35, 55, 72), Enum.Material.SmoothPlastic, { castShadow = false })
+	part(
+		model,
+		"OfficeSign",
+		Vector3.new(2.2, 0.55, 0.12),
+		CFrame.new(center + faceDir * (totalWidth / 2 + 0.07) + Vector3.new(0, 2.65, 0)),
+		Color3.fromRGB(25, 90, 135),
+		Enum.Material.SmoothPlastic,
+		{ castShadow = false }
+	)
+	for _, finSide in { -1, 1 } do
+		part(
+			model,
+			"CrownFin",
+			Vector3.new(0.2, 2, 0.2),
+			CFrame.new(center + faceRight * (finSide * towerWidth * 0.38) + Vector3.new(0, yBase + baseHeight + podiumHeight + towerHeight + 0.2, 0)),
+			Color3.fromRGB(190, 205, 215),
+			Enum.Material.Metal,
+			{ castShadow = false }
+		)
+	end
+	model.PrimaryPart = shaft
+	model:SetAttribute("ArchTheme", "Modern")
+	model:SetAttribute("LandValue", data.landValue)
+	model:SetAttribute("Stage", BuildingDefs.stageLabel(data.level, data.status, data.upgradeProgress))
+	local partCount = 0
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("BasePart") then
+			partCount += 1
+		end
+	end
+	assert(partCount <= LargeBuildingRules.EXTERIOR_PART_BUDGET, "Office tower exceeded its exterior part budget")
+	model:SetAttribute("PartCount", partCount)
+	BuildingVisualFactory.attachStatusIndicator(model, data.status)
+	return model
+end
+
 function BuildingVisualFactory.build(data: Types.BuildingData): Model
+	if data.largeBuilding then
+		return buildOfficeTower(data)
+	end
 	local levelInfo = Config.BUILDING_LEVELS[data.level]
 	assert(levelInfo, "Invalid building level")
 
@@ -231,8 +390,11 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 		)
 	end
 	body:SetAttribute("BuildingId", data.id)
+	body:SetAttribute("ArchitecturalColor", color)
 	body:SetAttribute("GridX", data.x)
 	body:SetAttribute("GridZ", data.z)
+	local doorW = footprint * 0.22
+	local doorH = math.min(2.4, height * 0.35)
 
 	-- Floor ledge bands (visual floors)
 	if not abandoned and floors >= 2 then
@@ -272,6 +434,15 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 					local xSpan = footprint * 0.72
 					local colOff = if cols == 1 then 0 else ((col - 0.5) / cols - 0.5) * xSpan
 					local paneW = if cols == 1 then footprint * 0.78 else footprint * 0.18
+					local doorTop = -height / 2 + foundationH + doorH
+					if face == 1 and yOff - 0.325 < doorTop and math.abs(colOff) < (paneW + doorW) / 2 then
+						if cols > 1 then
+							continue
+						end
+						local side = if variant % 2 == 0 then 1 else -1
+						colOff = footprint * 0.31 * side
+						paneW = footprint * 0.28
+					end
 					local size = if math.abs(fdef.n.Z) > math.abs(fdef.n.X)
 						then Vector3.new(paneW, 0.65, 0.1)
 						else Vector3.new(0.1, 0.65, paneW)
@@ -290,41 +461,9 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 		end
 	end
 
-	-- Construction scaffolding for new / early-stage builds
-	local showScaffold = not abandoned and data.level <= 1 and (data.upgradeProgress < 0.35 or data.status == "Vacant")
-	if showScaffold then
-		local scaffoldColor = Color3.fromRGB(180, 140, 70)
-		local postH = height * 0.9
-		local half = footprint * 0.48
-		for _, ox in { -half, half } do
-			for _, oz in { -half, half } do
-				part(
-					model,
-					"ScaffoldPost",
-					Vector3.new(0.18, postH, 0.18),
-					CFrame.new(center.X + ox, yBase + postH / 2, center.Z + oz),
-					scaffoldColor,
-					Enum.Material.Wood,
-					{ castShadow = false }
-				)
-			end
-		end
-		part(
-			model,
-			"ScaffoldDeck",
-			Vector3.new(footprint * 1.05, 0.12, footprint * 1.05),
-			CFrame.new(center.X, yBase + height * 0.55, center.Z),
-			scaffoldColor:Lerp(Color3.new(0, 0, 0), 0.2),
-			Enum.Material.Wood,
-			{ transparency = 0.25, castShadow = false }
-		)
-	end
-
 	-- Entrance faces nearest road (frame + door leaf)
-	local doorW = footprint * 0.22
-	local doorH = math.min(2.4, height * 0.35)
 	local doorColor = Color3.fromRGB(40, 40, 45)
-	local doorPos = center + faceDir * (footprint / 2 + 0.08) + Vector3.new(0, -height / 2 + doorH / 2 + 0.05, 0)
+	local doorPos = center + faceDir * (footprint / 2 + 0.08) + Vector3.new(0, -height / 2 + foundationH + doorH / 2, 0)
 	local doorSize = if math.abs(faceDir.Z) > math.abs(faceDir.X)
 		then Vector3.new(doorW, doorH, 0.15)
 		else Vector3.new(0.15, doorH, doorW)
@@ -336,11 +475,11 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 		"DoorFrame",
 		frameSize,
 		CFrame.new(doorPos - faceDir * 0.04),
-		Color3.fromRGB(70, 70, 75),
+		if data.zoneType == "Residential" then Color3.fromRGB(182, 158, 124) else Color3.fromRGB(112, 127, 128),
 		Enum.Material.Concrete,
 		{ castShadow = false }
 	)
-	part(
+	local entrance = part(
 		model,
 		"Entrance",
 		doorSize,
@@ -349,6 +488,34 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
 	)
+	if data.zoneType == "Residential" or data.zoneType == "Commercial" then
+		local doorway = Instance.new("Attachment")
+		doorway.Name = "InteriorDoor"
+		doorway.CFrame = CFrame.lookAlong(faceDir * 0.2, faceDir)
+		doorway.Parent = entrance
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "EnterInteriorPrompt"
+		prompt.ActionText = "Enter"
+		prompt.ObjectText = if data.zoneType == "Residential"
+			then (if data.level >= 3 then "Apartments" else "Home")
+			else (if data.level >= 4 then "Office" else "Shop")
+		prompt.KeyboardKeyCode = Enum.KeyCode.F
+		prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+		prompt.MaxActivationDistance = GameplayModeConfig.INTERACTION_DISTANCE
+		prompt.RequiresLineOfSight = true
+		prompt.ClickablePrompt = true
+		prompt:SetAttribute("BuildingId", data.id)
+		prompt.Parent = doorway
+		part(
+			model,
+			"DoorLight",
+			Vector3.new(doorW * 0.65, 0.12, 0.18),
+			CFrame.lookAlong(doorPos + Vector3.new(0, doorH / 2 + 0.14, 0) + faceDir * 0.16, faceDir),
+			Color3.fromRGB(242, 204, 150),
+			Enum.Material.Neon,
+			{ castShadow = false }
+		)
+	end
 	-- Steps / stoop toward road
 	part(
 		model,
@@ -358,7 +525,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 			0.18,
 			if math.abs(faceDir.Z) > math.abs(faceDir.X) then 0.55 else doorW + 0.4
 		),
-		CFrame.new(center + faceDir * (footprint / 2 + 0.35) + Vector3.new(0, -height / 2 + 0.15, 0)),
+		CFrame.new(center + faceDir * (footprint / 2 + 0.35) + Vector3.new(0, -height / 2 + foundationH / 2, 0)),
 		Color3.fromRGB(120, 120, 125),
 		Enum.Material.Concrete,
 		{ castShadow = false }
@@ -406,7 +573,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData): Model
 			model,
 			"Awning",
 			Vector3.new(footprint * 0.7, 0.12, 0.7),
-			CFrame.new(awningPos),
+			CFrame.lookAlong(awningPos, faceDir),
 			Color3.fromRGB(180, 60, 60),
 			Enum.Material.Fabric,
 			{ castShadow = false }
@@ -620,7 +787,10 @@ function BuildingVisualFactory.updateStatus(model: Model, data: Types.BuildingDa
 	local body = model:FindFirstChild("Body")
 	if body and body:IsA("BasePart") and data.styleSeed then
 		local abandoned = data.status == "Abandoned"
-		local base = BuildingDefs.bodyColor(data.zoneType, data.styleSeed, data.level, abandoned)
+		local architecturalColor = body:GetAttribute("ArchitecturalColor")
+		local base = if typeof(architecturalColor) == "Color3" and not abandoned
+			then architecturalColor
+			else BuildingDefs.bodyColor(data.zoneType, data.styleSeed, data.level, abandoned)
 		if not abandoned and (data.status == "NoPower" or data.status == "NoWater" or data.status == "NoSewage") then
 			body.Color = base:Lerp(Color3.fromRGB(40, 40, 50), 0.35)
 		else

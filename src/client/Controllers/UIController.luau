@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Keybinds = require(script.Parent.Keybinds)
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
@@ -28,6 +29,7 @@ local PlacementController = require(script.Parent.PlacementController)
 local CameraController = require(script.Parent.CameraController)
 local EnvironmentController = require(script.Parent.EnvironmentController)
 local GameplayModeController = require(script.Parent.GameplayModeController)
+local InteriorController = require(script.Parent.InteriorController)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local MegaProjectConfig = require(ReplicatedStorage.Shared.MegaProjectConfig)
 local Notify = require(script.Parent.Parent.UI.Notify)
@@ -48,16 +50,14 @@ local happyLabel: TextLabel
 local dayLabel: TextLabel
 local costHintLabel: TextLabel
 local cityNameLabel: TextLabel? = nil
-local incomeLabel: TextLabel? = nil
-local expenseLabel: TextLabel? = nil
 local constructionDock: ConstructionDock.DockApi? = nil
 
 local demandBars: { [string]: Frame } = {}
 local demandValueLabels: { [string]: TextLabel } = {}
-local demandReasonLabels: { [string]: TextLabel } = {}
 local growthDetailsPanel: Frame? = nil
 local growthDetailsBody: TextLabel? = nil
 local growthAdvisorButton: TextButton? = nil
+local FirstCityRules = require(ReplicatedStorage.Shared.FirstCityRules)
 local advisorTool: Types.ToolId? = nil
 local growthAdvisorLabel: TextLabel? = nil
 
@@ -94,8 +94,6 @@ local analyticsOpen = false
 local eventCenterOpen = false
 local eventCenterSizeConnection: RBXScriptConnection? = nil
 local lastState: Types.CityStateSnapshot? = nil
-local tutorialBudgetViewed = false
-local tutorialSaveVerified = false
 -- Forward declare: updateCityState (above) and init keybinds call this after assignment
 local refreshEventCenterUI: (Types.CityStateSnapshot?) -> ()
 local analyticsPanel: Frame? = nil
@@ -118,8 +116,6 @@ local eventCenterPanel: Frame? = nil
 local eventCenterBody: TextLabel? = nil
 local eventCenterList: ScrollingFrame? = nil
 local eventBadge: TextLabel? = nil
-local tutorialBanner: Frame
-local tutorialLabel: TextLabel
 local localSettings: Types.PlayerSettings = {
 	uiSounds = false,
 	reducedMotion = false,
@@ -163,41 +159,36 @@ local clearCityView: () -> ()
 local setCityView: (string?) -> ()
 
 local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2, elevated: boolean?): Frame
-	local frame = Components.panel(parent, name, size, pos, elevated or false)
+	local frame = Components.panel(parent, name, size, pos, elevated or false, parent:IsA("ScreenGui"))
 	local constraint = frame:FindFirstChildOfClass("UISizeConstraint")
-	local viewportConnection: RBXScriptConnection? = nil
-	local cameraChangedConnection: RBXScriptConnection? = nil
+	if not parent:IsA("ScreenGui") or not constraint then
+		return frame
+	end
+	local screen = parent
 	local function updateForViewport()
-		if viewportConnection then
-			viewportConnection:Disconnect()
-			viewportConnection = nil
-		end
-		local camera = workspace.CurrentCamera
-		if not camera or not constraint then
+		local viewport = screen.AbsoluteSize
+		if viewport.X <= 0 or viewport.Y <= 0 then
 			return
 		end
 		local top = Theme.Layout.topBarHeight + Theme.Space.md
-		local availableHeight = math.max(200, camera.ViewportSize.Y - top - Theme.Space.xl)
-		constraint.MaxSize = Vector2.new(math.max(240, camera.ViewportSize.X - Theme.Space.xl), availableHeight)
+		local maxWidth = math.max(0, viewport.X - Theme.Space.xl)
+		local maxHeight = math.max(0, viewport.Y - top - Theme.Space.lg)
+		constraint.MaxSize = Vector2.new(maxWidth, maxHeight)
 		if pos.Y.Scale == 0 and pos.Y.Offset > 0 then
+			local width = math.min(maxWidth, size.X.Offset)
+			local rightAligned = pos.X.Scale == 1 and size.X.Scale == 0
 			frame.Position = UDim2.new(
 				pos.X.Scale,
-				pos.X.Offset,
+				if rightAligned then -width - Theme.Space.md else pos.X.Offset,
 				pos.Y.Scale,
-				math.min(pos.Y.Offset, math.max(top, camera.ViewportSize.Y - frame.AbsoluteSize.Y - Theme.Space.md))
+				math.min(pos.Y.Offset, math.max(top, viewport.Y - math.min(size.Y.Offset, maxHeight) - Theme.Space.lg))
 			)
 		end
-		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateForViewport)
 	end
 	updateForViewport()
-	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateForViewport)
+	local viewportConnection = screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateForViewport)
 	frame.Destroying:Connect(function()
-		if viewportConnection then
-			viewportConnection:Disconnect()
-		end
-		if cameraChangedConnection then
-			cameraChangedConnection:Disconnect()
-		end
+		viewportConnection:Disconnect()
 	end)
 	return frame
 end
@@ -252,7 +243,9 @@ end
 
 local function setSpeedSelected(speed: number)
 	for s, btn in speedButtons do
-		btn.BackgroundColor3 = if s == speed then Theme.Colors.bgActive else Theme.Colors.bgAlt
+		if (btn:GetAttribute("Selected") == true) ~= (s == speed) then
+			Components.setSelected(btn, s == speed)
+		end
 	end
 end
 
@@ -276,7 +269,8 @@ local function hideInspect()
 	if demand and demand:IsA("GuiObject") then
 		local mode = Players.LocalPlayer:FindFirstChild("PlayerGui")
 		local attr = if mode then mode:GetAttribute("GameplayMode") else nil
-		demand.Visible = attr == nil or attr == "Manager"
+		demand.Visible = gui.AbsoluteSize.X >= 880 and gui.AbsoluteSize.Y >= 480
+			and (attr == nil or attr == "Manager")
 	end
 end
 
@@ -572,18 +566,11 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 		industrial = "",
 	}
 	local factors = state.demandFactors
-	local reasonMap = { R = reasons.residential, C = reasons.commercial, I = reasons.industrial }
-	local factorMap = {
-		R = if factors then factors.residential else nil,
-		C = if factors then factors.commercial else nil,
-		I = if factors then factors.industrial else nil,
-	}
 	local colors = { R = Theme.Colors.zoneRes, C = Theme.Colors.zoneCom, I = Theme.Colors.zoneInd }
 
 	for key, value in values do
 		local fill = demandBars[key]
 		local valLbl = demandValueLabels[key]
-		local reasonLbl = demandReasonLabels[key]
 		if fill then
 			TweenService:Create(fill, Theme.getTween("normal"), {
 				Size = UDim2.new(math.clamp(value / 100, 0, 1), 0, 1, 0),
@@ -592,14 +579,6 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 		end
 		if valLbl then
 			valLbl.Text = tostring(value)
-		end
-		if reasonLbl then
-			local top = formatTopFactors(factorMap[key], 2)
-			if top ~= "" then
-				reasonLbl.Text = (reasonMap[key] or "") .. "  (" .. top .. ")"
-			else
-				reasonLbl.Text = reasonMap[key] or ""
-			end
 		end
 	end
 	if growthDetailsPanel and growthDetailsPanel.Visible and growthDetailsBody then
@@ -620,50 +599,42 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 			"",
 			section("Industrial", values.I, reasons.industrial, if factors then factors.industrial else nil),
 		}, "\n")
-		local aggregates = state.aggregates
 		local utilities = state.utilities
-		local tool: Types.ToolId = "ZoneResidential"
-		local suggestion = "Zone a few residential lots beside a road to invite your first residents."
-		if (state.roadCount or 0) <= 0 then
-			tool = "Road"
-			suggestion = "Start with one road. Homes need road access before the city can grow."
-		elseif aggregates.buildingCount > 0 and utilities then
-			if utilities.power.unsupplied > 0 then
-				tool = "PowerLine"
-				suggestion = "Some buildings need electricity. Connect a plant to your neighborhood with power lines."
-			elseif utilities.water.unsupplied > 0 then
-				tool = "WaterPipe"
-				suggestion = "Some buildings need water. Connect a water source to the neighborhood."
-			elseif utilities.sewage.extra and utilities.sewage.extra > 0 then
-				tool = "SewagePipe"
-				suggestion = "Your city has untreated sewage. Extend pipes to a treatment facility."
-			elseif values.R >= values.C and values.R >= values.I then
-				tool = "ZoneResidential"
-				suggestion = "Residential demand is strongest. Add home lots beside a road."
-			elseif values.C >= values.I then
-				tool = "ZoneCommercial"
-				suggestion = "Commercial demand is strongest. Add shop lots near homes and roads."
-			else
-				tool = "ZoneIndustrial"
-				suggestion = "Industrial demand is strongest. Add work lots beside road access."
-			end
-		end
+		local tool = FirstCityRules.advice({
+			roads = state.roadCount or 0,
+			homes = state.aggregates.residentialBuildings,
+			money = state.money,
+			cheapBuild = Config.ZONE_COST_PER_CELL,
+			income = state.budget.totalIncome,
+			powerMissing = if utilities then utilities.power.unsupplied else 0,
+			powerGeneration = if utilities then utilities.power.generation else 0,
+			waterMissing = if utilities then utilities.water.unsupplied else 0,
+			waterGeneration = if utilities then utilities.water.generation else 0,
+			sewage = if utilities then utilities.sewage.extra or 0 else 0,
+			congestion = if state.businessOps then state.businessOps.congestion else 0,
+			residential = values.R,
+			commercial = values.C,
+			industrial = values.I,
+		})
+		local advice = ({
+			Road = { "Build a short road on open land.", "Select road" },
+			ZoneResidential = { "Paint home lots directly beside a road.", "Select homes" },
+			ZoneCommercial = { "Add shop lots near homes and roads.", "Select shops" },
+			ZoneIndustrial = { "Paint job lots beside a road.", "Select industry" },
+			Bulldozer = { "Undo a recent build from the City menu, or demolish an unused road for a partial refund.", "Select demolish" },
+			SmallPowerPlant = { "Place a small power plant near the homes that need electricity.", "Select power plant" },
+			PowerLine = { "Connect the power plant to buildings that need electricity.", "Select power line" },
+			WaterTower = { "Place a water tower near buildings that need water.", "Select water tower" },
+			WaterPipe = { "Connect the water source to buildings that need it.", "Select water pipe" },
+			SewagePipe = { "Connect untreated sewage to a treatment facility.", "Select sewage pipe" },
+			RoadUpgrade = { "Upgrade a busy road or give traffic another route.", "Select road upgrade" },
+		})[tool]
 		if growthAdvisorLabel then
-			growthAdvisorLabel.Text = "NEXT: " .. suggestion
+			growthAdvisorLabel.Text = advice[1]
 		end
 		advisorTool = tool
 		if growthAdvisorButton then
-			growthAdvisorButton.Text = "Show "
-				.. (
-					if tool == "Road"
-						then "Roads"
-						elseif tool == "ZoneResidential" then "Homes"
-						elseif tool == "ZoneCommercial" then "Shops"
-						elseif tool == "ZoneIndustrial" then "Industry"
-						elseif tool == "PowerLine" then "Power"
-						elseif tool == "WaterPipe" then "Water"
-						else "Sewage"
-				)
+			growthAdvisorButton.Text = advice[2]
 		end
 	end
 end
@@ -971,7 +942,7 @@ function UIController.updateEconomy(snapshot: Types.EconomySnapshot)
 		constructionDock.setMoney(snapshot.money)
 	end
 	if popLabel then
-		popLabel.Text = "Pop " .. FormatUtil.compact(snapshot.population)
+		popLabel.Text = FormatUtil.compact(snapshot.population)
 	end
 end
 
@@ -992,16 +963,8 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 	end
 
 	if state.budget then
-		if incomeLabel then
-			incomeLabel.Text = "In " .. FormatUtil.money(state.budget.totalIncome)
-			incomeLabel.Visible = true
-		end
-		if expenseLabel then
-			expenseLabel.Text = "Out " .. FormatUtil.money(state.budget.totalExpenses)
-			expenseLabel.Visible = true
-		end
 		if netLabel then
-			netLabel.Text = "Net " .. FormatUtil.signedMoney(state.budget.netIncome)
+			netLabel.Text = string.format("In %s · Out %s", FormatUtil.compact(state.budget.totalIncome), FormatUtil.compact(state.budget.totalExpenses))
 			netLabel.TextColor3 = if state.budget.netIncome >= 0 then Theme.Colors.success else Theme.Colors.danger
 			if state.budget.netIncome < 0 and not lastNetWarned then
 				lastNetWarned = true
@@ -1011,23 +974,17 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 			end
 		end
 	elseif netLabel then
-		netLabel.Text = "Net —"
-		if incomeLabel then
-			incomeLabel.Visible = false
-		end
-		if expenseLabel then
-			expenseLabel.Visible = false
-		end
+		netLabel.Text = "In — · Out —"
 	end
 
 	if popLabel then
 		local delta = state.populationDelta or 0
 		local suffix = if delta > 0 then " ↑" elseif delta < 0 then " ↓" else ""
-		popLabel.Text = "Pop " .. FormatUtil.compact(state.population) .. suffix
+		popLabel.Text = FormatUtil.compact(state.population) .. suffix
 	end
 
 	if happyLabel then
-		happyLabel.Text = "♥ " .. tostring(math.floor(state.happiness + 0.5))
+		happyLabel.Text = tostring(math.floor(state.happiness + 0.5)) .. "%"
 		happyLabel.TextColor3 = if state.happiness < 40
 			then Theme.Colors.danger
 			elseif state.happiness > 65 then Theme.Colors.success
@@ -1849,6 +1806,7 @@ local function applyPlayerSettings(settings: Types.PlayerSettings)
 	localSettings = settings
 	Feedback.setEnabled(settings.uiSounds == true)
 	Theme.setReducedMotion(settings.reducedMotion == true)
+	PlacementController.setPlacementEffects(settings.visualQuality ~= 1 and not settings.reducedMotion)
 	CameraController.applySettings(settings.cameraSpeed, settings.reducedMotion)
 	EnvironmentController.applySettings(settings)
 end
@@ -1915,45 +1873,10 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 	end
 end
 
-local function refreshTutorialBanner(step: number, complete: boolean)
-	if not tutorialBanner or not tutorialLabel then
-		return
-	end
-	if complete then
-		tutorialBanner.Visible = false
-		return
-	end
-	local steps = ProgressionConfig.TUTORIAL_STEPS
-	local idx = math.clamp(step + 1, 1, #steps)
-	local s = steps[idx]
-	tutorialBanner.Visible = true
-	local stage = if idx >= 5 then "Optional tip" else string.format("Getting started %d/4", idx)
-	tutorialLabel.Text = string.format("%s — %s: %s", stage, s.title, s.description)
-end
-
-local function tutorialStepSatisfied(step: number): boolean
-	local state = lastState
-	if step == 0 then
-		return CameraController.hasUserInteracted()
-	elseif step == 1 then
-		return state ~= nil and (state.roadCount or 0) > 0
-	elseif step == 2 then
-		return state ~= nil and (state.zoneCount or 0) > 0
-	elseif step == 3 then
-		return state ~= nil and state.aggregates.buildingCount > 0
-	end
-	-- Later lessons are optional tips; the required onboarding ends after the
-	-- first real building appears. Keep indices stable for existing save data.
-	return step >= 4
-end
-
 local function toggleBudget()
 	local open = not budgetOpen
 	closePanels()
 	budgetOpen = open
-	if open then
-		tutorialBudgetViewed = true
-	end
 	budgetPanel.Visible = open
 	if open and lastState then
 		refreshBudgetText(lastState)
@@ -2020,12 +1943,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	gui.Parent = playerGui
 
 	Notify.mount(gui)
+	InteriorController.mount(gui, function()
+		return GameplayModeController.getMode() == "Citizen"
+	end)
 
 	------------------------------------------------------------------
 	-- Phase 15 slim top information bar
 	------------------------------------------------------------------
-	local top = panel(gui, "TopBar", UDim2.new(1, -24, 0, Theme.Layout.topBarHeight), UDim2.new(0, 12, 0, 8))
-	Theme.applyPanelStyle(top, true)
+	local top = panel(gui, "TopBar", UDim2.new(1, -24, 0, Theme.Layout.topBarHeight), UDim2.new(0, 12, 0, 8), true)
 	top.ClipsDescendants = true
 	local topContent = Instance.new("ScrollingFrame")
 	topContent.Name = "Contents"
@@ -2033,7 +1958,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	topContent.Size = UDim2.new(1, -Theme.Space.md, 1, 0)
 	topContent.BackgroundTransparency = 1
 	topContent.BorderSizePixel = 0
-	topContent.ScrollBarThickness = 0
+	topContent.ScrollBarThickness = 3
+	topContent.ScrollBarImageColor3 = Theme.Colors.textMuted
 	topContent.ScrollingDirection = Enum.ScrollingDirection.X
 	topContent.AutomaticCanvasSize = Enum.AutomaticSize.X
 	topContent.CanvasSize = UDim2.new()
@@ -2052,44 +1978,39 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	local citySeg = topSeg("City", 1)
-	cityNameLabel = label(citySeg, "Name", "City", UDim2.fromOffset(120, 22))
+	local function readout(parent: Frame, name: string, caption: string, value: string, width: number): (TextLabel, TextLabel)
+		local cell = Instance.new("Frame")
+		cell.Name = name
+		cell.Size = UDim2.fromOffset(width, 44)
+		cell.BackgroundTransparency = 1
+		cell.Parent = parent
+		local main = label(cell, "Value", value, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 19))
+		main.Font = Theme.Font.bold
+		main.TextTruncate = Enum.TextTruncate.AtEnd
+		local detail = label(cell, "Caption", caption, UDim2.new(1, 0, 0, 17), UDim2.fromOffset(0, 2))
+		detail.TextSize = Theme.TextSize.caption
+		detail.TextColor3 = Theme.Colors.textSecondary
+		detail.TextTruncate = Enum.TextTruncate.AtEnd
+		return main, detail
+	end
+	cityNameLabel, saveLabel = readout(citySeg, "Identity", "Save status", "City", 120)
 	cityNameLabel.Font = Theme.Font.bold
 	cityNameLabel.TextSize = Theme.TextSize.sm
 	cityNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 
-	Components.separator(topContent, 2)
-
 	local moneySeg = topSeg("Money", 3)
-	moneyLabel = label(moneySeg, "Money", FormatUtil.money(Config.STARTING_MONEY), UDim2.fromOffset(96, 22))
+	moneyLabel, netLabel = readout(moneySeg, "Treasury", "In — · Out —", FormatUtil.money(Config.STARTING_MONEY), 104)
 	moneyLabel.Font = Theme.Font.bold
 	moneyLabel.TextSize = Theme.TextSize.md
 	moneyLabel.TextColor3 = Theme.Colors.success
-	incomeLabel = label(moneySeg, "In", "In —", UDim2.fromOffset(64, 18))
-	incomeLabel.TextSize = Theme.TextSize.xs
-	incomeLabel.TextColor3 = Theme.Colors.success
-	expenseLabel = label(moneySeg, "Out", "Out —", UDim2.fromOffset(72, 18))
-	expenseLabel.TextSize = Theme.TextSize.xs
-	expenseLabel.TextColor3 = Theme.Colors.warning
-	netLabel = label(moneySeg, "Net", "Net +$0", UDim2.fromOffset(88, 22))
-	netLabel.TextSize = Theme.TextSize.xs
-
-	Components.separator(topContent, 4)
 
 	local demoSeg = topSeg("Demo", 5)
-	popLabel = label(demoSeg, "Pop", "Pop 0", UDim2.fromOffset(88, 22))
-	popLabel.TextSize = Theme.TextSize.sm
-	happyLabel = label(demoSeg, "Happy", "♥ 55", UDim2.fromOffset(52, 22))
-	happyLabel.TextSize = Theme.TextSize.sm
-
-	Components.separator(topContent, 6)
+	popLabel = readout(demoSeg, "People", "Population", "0", 82)
+	happyLabel = readout(demoSeg, "Happiness", "Happiness", "55%", 72)
+	local happinessCell = happyLabel.Parent
 
 	local timeSeg = topSeg("Time", 7)
-	dayLabel = label(timeSeg, "Day", "Day 1", UDim2.fromOffset(56, 22))
-	dayLabel.TextColor3 = Theme.Colors.textDim
-	dayLabel.TextSize = Theme.TextSize.xs
-	envLabel = label(timeSeg, "Env", "Clear · Day", UDim2.fromOffset(100, 22))
-	envLabel.TextColor3 = Theme.Colors.textDim
-	envLabel.TextSize = Theme.TextSize.xs
+	dayLabel, envLabel = readout(timeSeg, "Calendar", "Clear · Day", "Day 1", 110)
 
 	local speedCluster = Instance.new("Frame")
 	speedCluster.Name = "Speed"
@@ -2104,43 +2025,84 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	for _, def in
 		{
-			{ 0, IconConfig.getHud("SpeedPause").glyph },
-			{ 1, IconConfig.getHud("Speed1").glyph },
-			{ 2, IconConfig.getHud("Speed2").glyph },
-			{ 3, IconConfig.getHud("Speed3").glyph },
+			{ 0, "Pause" },
+			{ 1, "1×" },
+			{ 2, "2×" },
+			{ 3, "3×" },
 		}
 	do
 		local speed = def[1] :: number
-		local btn = button(speedCluster, "Sp" .. speed, def[2] :: string, UDim2.fromOffset(30, 24))
+		local btn = button(speedCluster, "Sp" .. speed, def[2] :: string, UDim2.fromOffset(44, 44))
+		btn.TextSize = Theme.TextSize.caption
 		speedButtons[speed] = btn
-		btn.MouseButton1Click:Connect(function()
+		btn.Activated:Connect(function()
 			remotes.SetSimSpeed:FireServer(speed)
 			setSpeedSelected(speed)
 		end)
 	end
 	setSpeedSelected(Config.DEFAULT_SIM_SPEED)
 
-	Components.separator(topContent, 9)
+	local menuButton = button(topContent, "CityMenu", "Menu", UDim2.fromOffset(56, 44))
+	menuButton.LayoutOrder = 12
+	local menu = panel(gui, "CityMenu", UDim2.fromOffset(344, 322), UDim2.new(1, -356, 0, 80), true)
+	menu.Visible = false
+	menu.Active = true
+	menu.ZIndex = 10
+	Theme.applyPadding(menu, Theme.Space.md)
+	label(menu, "Title", "City menu", UDim2.new(1, -66, 0, 44)).Font = Theme.Font.bold
+	local closeMenu = button(menu, "Close", "Close", UDim2.fromOffset(62, 44))
+	closeMenu.Position = UDim2.new(1, -62, 0, 0)
+	closeMenu.Activated:Connect(function()
+		menu.Visible = false
+	end)
+	menuButton.Activated:Connect(function()
+		menu.Visible = not menu.Visible
+		if menu.Visible and constructionDock then
+			constructionDock.closeContext()
+		end
+	end)
+	local menuScroll = Components.scrollArea(menu, "Options", UDim2.new(1, 0, 1, -52))
+	menuScroll.Position = UDim2.fromOffset(0, 52)
+	local menuLayout = Instance.new("UIListLayout")
+	menuLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	menuLayout.Padding = UDim.new(0, Theme.Space.sm)
+	menuLayout.Parent = menuScroll
 
 	local mgmt = Instance.new("Frame")
 	mgmt.Name = "Management"
 	mgmt.BackgroundTransparency = 1
 	mgmt.Size = UDim2.fromOffset(0, Theme.Target.minTouch)
 	mgmt.AutomaticSize = Enum.AutomaticSize.X
-	mgmt.LayoutOrder = 10
+	mgmt.LayoutOrder = 11
 	mgmt.Parent = topContent
 	local mLayout = Instance.new("UIListLayout")
 	mLayout.FillDirection = Enum.FillDirection.Horizontal
 	mLayout.Padding = UDim.new(0, 3)
 	mLayout.Parent = mgmt
+	local menuGrid = Instance.new("UIGridLayout")
+	menuGrid.CellSize = UDim2.new(1 / 3, -6, 0, 44)
+	menuGrid.CellPadding = UDim2.fromOffset(6, 6)
+	menuGrid.FillDirectionMaxCells = 3
+	menuGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	menuGrid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if mgmt.Parent == menuScroll then
+			mgmt.Size = UDim2.new(1, -6, 0, menuGrid.AbsoluteContentSize.Y)
+		end
+	end)
 
+	local actionCount = 0
 	local function mgmtBtn(name: string, caption: string, onClick: () -> (), accent: Color3?): TextButton
-		local btn = button(mgmt, name, caption, UDim2.fromOffset(math.max(36, #caption * 7 + 12), 24))
+		local btn = button(mgmt, name, caption, UDim2.fromOffset(math.max(44, #caption * 7 + 12), 44))
 		btn.TextSize = Theme.TextSize.xs
 		if accent then
 			btn.TextColor3 = accent
 		end
-		btn.MouseButton1Click:Connect(onClick)
+		actionCount += 1
+		btn.LayoutOrder = actionCount
+		btn.Activated:Connect(function()
+			menu.Visible = false
+			onClick()
+		end)
 		return btn
 	end
 
@@ -2183,6 +2145,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				end)
 				if ok and list and milestonesBody then
 					local lines = {}
+					for _, m in list do
+						if not m.unlocked then
+							table.insert(lines, string.format("Next goal · %s\n%s\n%s", m.title, m.description, m.progressLabel or ""))
+							break
+						end
+					end
+					if lastState and lastState.cityStage then
+						table.insert(lines, "City stage · " .. lastState.cityStage.title)
+					end
 					for _, m in list do
 						table.insert(
 							lines,
@@ -2228,84 +2199,76 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	mgmtBtn("Help", "?", toggleHelp)
 
-	saveLabel = label(topContent, "SaveStatus", "Save —", UDim2.fromOffset(160, 20))
-	Components.tooltip(saveLabel, "City save status")
-	saveLabel.LayoutOrder = 11
-	saveLabel.LayoutOrder = 11
-	saveLabel.TextSize = Theme.TextSize.xs
-	saveLabel.TextColor3 = Theme.Colors.textDim
-	saveLabel.TextXAlignment = Enum.TextXAlignment.Right
-	saveLabel.TextTruncate = Enum.TextTruncate.AtEnd
-
 	------------------------------------------------------------------
 	-- Demand bars (left)
 	------------------------------------------------------------------
 	local demandPanel = panel(
 		gui,
 		"DemandPanel",
-		UDim2.new(0, 240, 0, 110),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16)
+		UDim2.new(0, 248, 0, 140),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16),
+		true
 	)
-	Theme.applyPanelStyle(demandPanel, true)
-	Theme.applyPadding(demandPanel, Theme.Space.sm)
-	local demandTitle = label(demandPanel, "Title", "DEMAND", UDim2.new(1, 0, 0, 16))
-	demandTitle.TextColor3 = Theme.Colors.textMuted
-	demandTitle.TextSize = Theme.TextSize.xs
-	local whyButton = Components.button(demandPanel, "WhyGrowthButton", "WHY?", UDim2.fromOffset(58, 26))
-	whyButton.Position = UDim2.new(1, -64, 0, 2)
-	whyButton.TextSize = Theme.TextSize.xs
+	Theme.applyPadding(demandPanel, Theme.Space.md)
+	local demandTitle = label(demandPanel, "Title", "Demand", UDim2.new(1, -98, 0, 44))
+	demandTitle.Font = Theme.Font.bold
+	local whyButton = Components.button(demandPanel, "WhyGrowthButton", "Next move", UDim2.fromOffset(90, 44))
+	whyButton.Position = UDim2.new(1, -90, 0, 0)
+	whyButton.TextSize = Theme.TextSize.caption
 
 	local function makeDemandRow(key: string, title: string, y: number, color: Color3)
-		label(demandPanel, key .. "T", title, UDim2.fromOffset(18, 16), UDim2.new(0, 0, 0, y)).TextSize =
-			Theme.TextSize.sm
+		label(demandPanel, key .. "T", title, UDim2.fromOffset(92, 18), UDim2.fromOffset(0, y)).TextSize =
+			Theme.TextSize.caption
 		local track = Instance.new("Frame")
 		track.Name = key .. "Track"
-		track.Size = UDim2.new(1, -70, 0, 10)
-		track.Position = UDim2.new(0, 22, 0, y + 3)
+		track.Size = UDim2.new(1, -122, 0, 7)
+		track.Position = UDim2.fromOffset(88, y + 6)
 		track.BackgroundColor3 = Theme.Colors.bg
 		track.BorderSizePixel = 0
 		Theme.applyCorner(track, 3)
 		track.Parent = demandPanel
 		local fill = Instance.new("Frame")
 		fill.Name = "Fill"
-		fill.Size = UDim2.new(0.4, 0, 1, 0)
+		fill.Size = UDim2.new(0, 0, 1, 0)
 		fill.BackgroundColor3 = color
 		fill.BorderSizePixel = 0
 		Theme.applyCorner(fill, 3)
 		fill.Parent = track
 		demandBars[key] = fill
-		local val = label(demandPanel, key .. "V", "40", UDim2.fromOffset(28, 16), UDim2.new(1, -40, 0, y))
+		local val = label(demandPanel, key .. "V", "—", UDim2.fromOffset(27, 18), UDim2.new(1, -27, 0, y))
 		val.TextXAlignment = Enum.TextXAlignment.Right
-		val.TextSize = Theme.TextSize.sm
+		val.TextSize = Theme.TextSize.caption
 		demandValueLabels[key] = val
-		local reason = label(demandPanel, key .. "R", "", UDim2.new(1, 0, 0, 12), UDim2.new(0, 22, 0, y + 14))
-		reason.TextColor3 = Theme.Colors.textMuted
-		reason.TextSize = Theme.TextSize.xs
-		reason.TextTruncate = Enum.TextTruncate.AtEnd
-		demandReasonLabels[key] = reason
 	end
-	makeDemandRow("R", "R", 22, Theme.Colors.zoneRes)
-	makeDemandRow("C", "C", 52, Theme.Colors.zoneCom)
-	makeDemandRow("I", "I", 82, Theme.Colors.zoneInd)
+	makeDemandRow("R", "Residential", 46, Theme.Colors.zoneRes)
+	makeDemandRow("C", "Commercial", 70, Theme.Colors.zoneCom)
+	makeDemandRow("I", "Industrial", 94, Theme.Colors.zoneInd)
 
 	growthDetailsPanel = panel(
 		gui,
 		"WhyGrowthPanel",
 		UDim2.fromOffset(340, 270),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 138),
+		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16),
 		true
 	)
 	growthDetailsPanel.Visible = false
 	local growthTitle = Components.label(
 		growthDetailsPanel,
 		"Title",
-		"WHY IS GROWTH SLOW?",
-		UDim2.new(1, -16, 0, 24),
+		"City growth",
+		UDim2.new(1, -64, 0, 24),
 		UDim2.fromOffset(10, 8)
 	)
 	growthTitle.Font = Theme.Font.bold
 	growthTitle.TextSize = Theme.TextSize.md
 	growthTitle.TextColor3 = Theme.Colors.accentMuted
+	local closeGrowth = button(growthDetailsPanel, "Close", "×", UDim2.fromOffset(44, 44))
+	closeGrowth.Position = UDim2.new(1, -48, 0, 4)
+	closeGrowth.Activated:Connect(function()
+		if growthDetailsPanel then
+			growthDetailsPanel.Visible = false
+		end
+	end)
 	growthAdvisorLabel = Components.label(
 		growthDetailsPanel,
 		"NextAction",
@@ -2317,21 +2280,23 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	growthAdvisorLabel.TextYAlignment = Enum.TextYAlignment.Top
 	growthAdvisorLabel.TextSize = Theme.TextSize.sm
 	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
+	local growthScroll = Components.scrollArea(growthDetailsPanel, "GrowthDetails", UDim2.new(1, -20, 1, -136))
+	growthScroll.Position = UDim2.fromOffset(10, 80)
 	growthDetailsBody = Components.label(
-		growthDetailsPanel,
+		growthScroll,
 		"Details",
 		"Waiting for city data…",
-		UDim2.new(1, -20, 1, -126),
-		UDim2.fromOffset(10, 80)
+		UDim2.new(1, -8, 0, 0)
 	)
+	growthDetailsBody.AutomaticSize = Enum.AutomaticSize.Y
 	growthDetailsBody.TextWrapped = true
 	growthDetailsBody.TextYAlignment = Enum.TextYAlignment.Top
 	growthDetailsBody.TextSize = Theme.TextSize.sm
 	growthDetailsBody.TextColor3 = Theme.Colors.text
 	growthAdvisorButton =
-		Components.button(growthDetailsPanel, "AdvisorAction", "Show Homes", UDim2.fromOffset(112, 28))
-	growthAdvisorButton.Position = UDim2.new(1, -124, 1, -36)
-	whyButton.Activated:Connect(function()
+		Components.button(growthDetailsPanel, "AdvisorAction", "Show Homes", UDim2.fromOffset(160, 44))
+	growthAdvisorButton.Position = UDim2.new(1, -172, 1, -48)
+	local function toggleDemandDetails()
 		local opening = growthDetailsPanel ~= nil and not growthDetailsPanel.Visible
 		closePanels()
 		if growthDetailsPanel then
@@ -2348,7 +2313,30 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				growthAdvisorButton.Text = "Loading…"
 			end
 		end
-	end)
+	end
+	whyButton.Activated:Connect(toggleDemandDetails)
+	local demandShortcut = mgmtBtn("Demand", "Next move", toggleDemandDetails)
+
+	local modes = Instance.new("Frame")
+	modes.Name = "Modes"
+	modes.LayoutOrder = 20
+	modes.Size = UDim2.new(1, -6, 0, 94)
+	modes.BackgroundTransparency = 1
+	modes.Parent = menuScroll
+	local modeGrid = menuGrid:Clone()
+	modeGrid.Parent = modes
+	for index, mode in { "Manager", "Citizen", "Drive", "Fly", "Garage" } do
+		local modeButton = button(modes, mode, if mode == "Manager" then "Manage" else mode, UDim2.fromOffset(72, 44))
+		modeButton.LayoutOrder = index
+		modeButton.Activated:Connect(function()
+			menu.Visible = false
+			if mode == "Garage" then
+				GameplayModeController.toggleGarage()
+			else
+				GameplayModeController.requestMode(mode)
+			end
+		end)
+	end
 
 	------------------------------------------------------------------
 	-- Cost hint under top bar center
@@ -2386,9 +2374,6 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	constructionDock = ConstructionDock.mount(gui, PlacementController, {
-		onToolButtons = function(tool, btn)
-			toolButtons[tool] = btn
-		end,
 		onBusRouteCreate = function()
 			task.spawn(function()
 				local result = PlacementController.commitBusRoute(nil, TrafficConfig.DEFAULT_BUSES_PER_ROUTE)
@@ -2417,6 +2402,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			end)
 		end,
 	})
+	constructionDock.onCategoryChanged(function(category)
+		if category then
+			menu.Visible = false
+		end
+	end)
 	if growthAdvisorButton then
 		growthAdvisorButton.Activated:Connect(function()
 			local tool = advisorTool
@@ -2435,26 +2425,25 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	-- Info-views strip (above construction dock)
-	viewsToolbar = panel(gui, "ViewsToolbar", UDim2.new(0, 920, 0, 48), UDim2.new())
+	viewsToolbar = panel(gui, "ViewsToolbar", UDim2.fromOffset(920, 60), UDim2.new())
 	viewsToolbar.AnchorPoint = Vector2.new(0.5, 1)
-	viewsToolbar.Position = UDim2.new(0.5, 0, 1, -(Theme.Layout.toolbarHeight + Theme.Layout.contextPanelHeight + 28))
+	viewsToolbar.Position = UDim2.new(0.5, 0, 1, -(Theme.Layout.toolbarHeight + Theme.Space.xl))
 	viewsToolbar.Visible = false
-	Theme.applyPadding(viewsToolbar, Theme.Space.sm)
+	Theme.applyPadding(viewsToolbar, Theme.Space.xs)
+	local viewScroll = Components.scrollArea(viewsToolbar, "Options", UDim2.fromScale(1, 1))
+	viewScroll.ScrollingDirection = Enum.ScrollingDirection.X
+	viewScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	viewScroll.ScrollBarThickness = 3
 	local vLayout = Instance.new("UIListLayout")
 	vLayout.FillDirection = Enum.FillDirection.Horizontal
-	vLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	vLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	vLayout.Padding = UDim.new(0, 6)
-	vLayout.Parent = viewsToolbar
+	vLayout.Padding = UDim.new(0, Theme.Space.xs)
+	vLayout.Parent = viewScroll
 
 	local function addViewToggle(id: string, title: string)
-		local host = viewsToolbar
-		if not host then
-			return
-		end
-		local btn = button(host, id, title, UDim2.fromOffset(88, 40))
+		local btn = button(viewScroll, id, title, UDim2.fromOffset(80, 44))
 		btn.TextSize = Theme.TextSize.xs
-		btn.MouseButton1Click:Connect(function()
+		btn.Activated:Connect(function()
 			if cityView == id then
 				setCityView(nil)
 			else
@@ -2478,7 +2467,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	addViewToggle("RoadTypes", "Roads")
 	addViewToggle("Slope", "Slope")
 	addViewToggle("Pollution", "Pollute")
-	local clearViews = button(viewsToolbar, "ClearViews", "Off", UDim2.fromOffset(48, 40))
+	local clearViews = button(viewScroll, "ClearViews", "Off", UDim2.fromOffset(48, 44))
 	clearViews.TextSize = Theme.TextSize.xs
 	clearViews.MouseButton1Click:Connect(function()
 		setCityView(nil)
@@ -2593,7 +2582,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 	addTool("PlantTree", "Tree", "$75", Color3.fromRGB(50, 130, 60), megaToolbar)
 
-	-- Compact undo strip (right of demand / above dock)
+	-- Construction history in the city menu
 	constructionPanel = panel(
 		gui,
 		"ConstructionPanel",
@@ -2609,37 +2598,51 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	constructionBody.TextXAlignment = Enum.TextXAlignment.Left
 	constructionBody.TextSize = Theme.TextSize.xs
 	constructionBody.TextColor3 = Theme.Colors.textDim
-	local undoBtn = button(constructionPanel, "UndoBtn", "Undo", UDim2.new(0.48, -4, 0, 24))
-	undoBtn.Position = UDim2.new(0, 4, 1, -28)
+	local undoBtn = button(constructionPanel, "UndoBtn", "Undo", UDim2.new(0.48, -4, 0, 44))
+	undoBtn.Position = UDim2.new(0, 4, 1, -44)
+	undoBtn.Visible = false
 	undoBtn.TextSize = Theme.TextSize.xs
-	undoBtn.MouseButton1Click:Connect(function()
-		task.spawn(function()
-			local ok, result = pcall(function()
-				return remotes.UndoConstruction:InvokeServer()
-			end)
-			if ok and result then
-				Notify.push(
-					result.message or (if result.ok then "Undone" else "Undo failed"),
-					if result.ok then "success" else "error"
-				)
-			end
-		end)
-	end)
-	local redoBtn = button(constructionPanel, "RedoBtn", "Redo", UDim2.new(0.48, -4, 0, 24))
-	redoBtn.Position = UDim2.new(0.52, 0, 1, -28)
+	local redoBtn = button(constructionPanel, "RedoBtn", "Redo", UDim2.new(0.48, -4, 0, 44))
+	redoBtn.Position = UDim2.new(0.52, 0, 1, -44)
+	redoBtn.Visible = false
+	constructionPanel.Parent = menuScroll
+	constructionPanel.LayoutOrder = 21
+	constructionPanel.Size = UDim2.new(1, -6, 0, 88)
+	constructionPanel.Visible = false
 	redoBtn.TextSize = Theme.TextSize.xs
-	redoBtn.MouseButton1Click:Connect(function()
+	local function refreshConstructionHistory()
 		task.spawn(function()
+			local ok, response = pcall(function()
+				return remotes.GetConstructionHistory:InvokeServer()
+			end)
+			if not ok or not response or typeof(response.status) ~= "table" then
+				return
+			end
+			undoBtn.Visible = response.status.undo > 0
+			redoBtn.Visible = response.status.redo > 0
+			constructionPanel.Visible = GameplayModeController.isManager() and (undoBtn.Visible or redoBtn.Visible)
+		end)
+	end
+	local function changeConstructionHistory(redo: boolean)
+		task.spawn(function()
+			local remote = if redo then remotes.RedoConstruction else remotes.UndoConstruction
 			local ok, result = pcall(function()
-				return remotes.RedoConstruction:InvokeServer()
+				return remote:InvokeServer()
 			end)
 			if ok and result then
+				refreshConstructionHistory()
 				Notify.push(
-					result.message or (if result.ok then "Redone" else "Redo failed"),
+					result.message or (if redo then "Redo" else "Undo"),
 					if result.ok then "success" else "error"
 				)
 			end
 		end)
+	end
+	undoBtn.Activated:Connect(function()
+		changeConstructionHistory(false)
+	end)
+	redoBtn.Activated:Connect(function()
+		changeConstructionHistory(true)
 	end)
 
 	cityViewLegend = label(
@@ -2649,6 +2652,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		UDim2.new(0, 420, 0, 22),
 		UDim2.new(0.5, -210, 1, -(Theme.Layout.toolbarHeight + Theme.Layout.contextPanelHeight + 36))
 	)
+	cityViewLegend.AnchorPoint = Vector2.new(0.5, 1)
+	cityViewLegend.Size = UDim2.new(1, -Theme.Space.xl, 0, 22)
+	local legendBounds = Instance.new("UISizeConstraint")
+	legendBounds.MaxSize = Vector2.new(420, 22)
+	legendBounds.Parent = cityViewLegend
+	cityViewLegend.TextTruncate = Enum.TextTruncate.AtEnd
 	cityViewLegend.BackgroundColor3 = Theme.Colors.bgElevated
 	cityViewLegend.BackgroundTransparency = 0.15
 	cityViewLegend.TextXAlignment = Enum.TextXAlignment.Center
@@ -2656,6 +2665,39 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	cityViewLegend.TextColor3 = Theme.Colors.textDim
 	cityViewLegend.Visible = false
 	Theme.applyCorner(cityViewLegend, Theme.Radius.sm)
+	local function positionMapViews()
+		local trayVisible = constructionDock and constructionDock.context.Visible
+		local offset = Theme.Layout.toolbarHeight + Theme.Space.xl
+		if trayVisible then
+			offset += Theme.Layout.contextPanelHeight + Theme.Space.sm
+		end
+		if viewsToolbar then
+			viewsToolbar.Position = UDim2.new(0.5, 0, 1, -offset)
+			if viewsToolbar.Visible then
+				offset += viewsToolbar.Size.Y.Offset + Theme.Space.xs
+			end
+		end
+		if cityViewLegend then
+			cityViewLegend.Position = UDim2.new(0.5, 0, 1, -offset)
+		end
+	end
+	if viewsToolbar then
+		viewsToolbar:GetPropertyChangedSignal("Visible"):Connect(function()
+			if viewsToolbar and viewsToolbar.Visible and constructionDock then
+				constructionDock.closeContext()
+			end
+			positionMapViews()
+		end)
+	end
+	if constructionDock then
+		constructionDock.context:GetPropertyChangedSignal("Visible"):Connect(function()
+			if constructionDock and constructionDock.context.Visible and viewsToolbar then
+				viewsToolbar.Visible = false
+			end
+			positionMapViews()
+		end)
+	end
+	positionMapViews()
 
 	servicesToolbar = panel(legacyTools, "ServicesToolbar", UDim2.new(0, 900, 0, 72), UDim2.new())
 	servicesToolbar.Visible = false
@@ -2866,15 +2908,18 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	inspectTitle = label(inspectPanel, "Title", "Selection", UDim2.new(1, 0, 0, 22))
 	inspectTitle.Font = Theme.Font.bold
 	inspectTitle.TextSize = Theme.TextSize.md
-	inspectBody = label(inspectPanel, "Body", "", UDim2.new(1, 0, 1, -70), UDim2.new(0, 0, 0, 28))
+	local inspectScroll = Components.scrollArea(inspectPanel, "Details", UDim2.new(1, 0, 1, -80))
+	inspectScroll.Position = UDim2.fromOffset(0, 28)
+	inspectBody = label(inspectScroll, "Body", "", UDim2.new(1, -8, 0, 0))
+	inspectBody.AutomaticSize = Enum.AutomaticSize.Y
 	inspectBody.TextColor3 = Theme.Colors.textDim
 	inspectBody.TextWrapped = true
 	inspectBody.TextYAlignment = Enum.TextYAlignment.Top
 	inspectBody.TextSize = Theme.TextSize.sm
-	inspectBody.Font = Theme.Font.mono
+	inspectBody.Font = Theme.Font.regular
 
-	inspectBulldozeBtn = button(inspectPanel, "Bulldoze", "Demolish", UDim2.new(0.48, 0, 0, 30))
-	inspectBulldozeBtn.Position = UDim2.new(0, 0, 1, -36)
+	inspectBulldozeBtn = button(inspectPanel, "Bulldoze", "Demolish", UDim2.new(0.48, 0, 0, 44))
+	inspectBulldozeBtn.Position = UDim2.new(0, 0, 1, -44)
 	inspectBulldozeBtn.TextColor3 = Theme.Colors.danger
 	inspectBulldozeBtn.MouseButton1Click:Connect(function()
 		if not lastSelection then
@@ -2896,9 +2941,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local closeInspect = button(inspectPanel, "Close", "Close", UDim2.new(0.48, 0, 0, 30))
-	closeInspect.Position = UDim2.new(0.52, 0, 1, -36)
-	closeInspect.MouseButton1Click:Connect(hideInspect)
+	local closeInspect = button(inspectPanel, "Close", "Close", UDim2.new(0.48, 0, 0, 44))
+	closeInspect.Position = UDim2.new(0.52, 0, 1, -44)
+	closeInspect.Activated:Connect(hideInspect)
 
 	------------------------------------------------------------------
 	-- Economy dashboard (Phase 9)
@@ -3204,15 +3249,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		helpPanel,
 		"Body",
 		table.concat({
-			"CAMERA: WASD pan | RMB rotate | Scroll zoom",
+			"View or change keys in Settings → Keyboard shortcuts.",
 			"",
-			"CONSTRUCTION DOCK (bottom): categories open a tool panel",
-			"1 Road  2–4 Zones  5 Demolish  6 Inspect  Esc cancel / close",
-			"U Power  S Services  D Districts  Y/G Buildings  V Views",
-			"Shift+click road waypoints · Enter build · +/- terrain brush",
-			"Ctrl+Z undo · Ctrl+Y redo (session history)",
-			"",
-			"PANELS: B Budget  E Economy  N City  I Infra  T Traffic  J Alerts  H Help",
+			"Hold right mouse to rotate. Scroll or pinch to zoom.",
+			"Open a category in the bottom dock to choose a tool.",
 			"Top bar shows real treasury, income, expenses, population, and day.",
 		}, "\n"),
 		UDim2.new(1, 0, 1, -70),
@@ -3220,6 +3260,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	)
 	helpBody.TextColor3 = Theme.Colors.textDim
 	helpBody.TextYAlignment = Enum.TextYAlignment.Top
+	helpBody.TextWrapped = true
 	helpBody.TextSize = Theme.TextSize.sm
 	helpBody.Font = Theme.Font.mono
 
@@ -3270,51 +3311,187 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		if loadingOverlay and loadingOverlay.Visible then
 			loadingOverlay.Visible = false
 			loadingOverlay.Active = false
-			Notify.push("Loading is taking long — check Output for server errors. Tools unlocked.", "warning")
+			Notify.push("The city is taking longer than expected. If it stays unavailable, rejoin and try again.", "warning")
 		end
 	end)
 
 	------------------------------------------------------------------
 	-- Tutorial banner
 	------------------------------------------------------------------
-	tutorialBanner =
-		panel(gui, "Tutorial", UDim2.new(0, 520, 0, 56), UDim2.new(0.5, -260, 1, -(Theme.Layout.toolbarHeight + 100)))
+	local tutorialBanner = panel(gui, "Tutorial", UDim2.fromOffset(476, 128), UDim2.new(), true)
+	local draftPanel = panel(gui, "PlacementDraft", UDim2.fromOffset(288, 60), UDim2.new(0.5, 0, 1, -92), true)
+	draftPanel.AnchorPoint = Vector2.new(0.5, 1)
+	draftPanel.Visible = false
+	draftPanel.ZIndex = 12
+	Theme.applyPadding(draftPanel, Theme.Space.sm)
+	local cancelDraft = button(draftPanel, "Cancel", "Cancel", UDim2.new(0.4, -4, 0, 44))
+	local confirmDraft = Components.button(draftPanel, "Confirm", "Confirm build", UDim2.new(0.6, -4, 0, 44), "primary")
+	confirmDraft.Position = UDim2.new(0.4, 4, 0, 0)
+	cancelDraft.Activated:Connect(PlacementController.cancelTouchDraft)
+	confirmDraft.Activated:Connect(PlacementController.confirmTouchDraft)
+	tutorialBanner.AnchorPoint = Vector2.new(0.5, 1)
 	tutorialBanner.Visible = false
-	Theme.applyPadding(tutorialBanner, Theme.Space.sm)
-	tutorialLabel = label(tutorialBanner, "Txt", "", UDim2.new(1, -140, 1, 0))
+	Theme.applyPadding(tutorialBanner, Theme.Space.md)
+	local tutorialTitle = label(tutorialBanner, "Title", "", UDim2.new(1, 0, 0, 22))
+	tutorialTitle.Font = Theme.Font.bold
+	local tutorialLabel = label(tutorialBanner, "Instructions", "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 22))
 	tutorialLabel.TextWrapped = true
+	tutorialLabel.TextYAlignment = Enum.TextYAlignment.Top
 	tutorialLabel.TextSize = Theme.TextSize.sm
-	local skipTut = button(tutorialBanner, "Skip", "Skip", UDim2.fromOffset(56, 28))
-	skipTut.Position = UDim2.new(1, -120, 0.5, -14)
+	tutorialLabel.TextColor3 = Theme.Colors.textSecondary
+	local skipTut = button(tutorialBanner, "Skip", "Skip guide", UDim2.fromOffset(96, 44))
+	skipTut.Position = UDim2.new(0, 0, 1, -44)
+	local nextTut = Components.button(tutorialBanner, "Action", "Continue", UDim2.fromOffset(152, 44), "primary")
+	nextTut.Position = UDim2.new(1, -152, 1, -44)
+	local actionTooltip = nextTut:FindFirstChild("Tooltip")
+	if actionTooltip then
+		actionTooltip:Destroy()
+	end
+
+	local tutorialVisible = false
+	local tutorialPending = false
+	local tutorialTool: Types.ToolId? = nil
+	local tutorialCanAdvance = false
+	local essentialSteps = FirstCityRules.COMPLETE_STEP
+
+	local function refreshTutorial()
+		local dock = constructionDock
+		local contextOpen = dock ~= nil and dock.context.Visible
+		local contextHeight = if contextOpen then Theme.Layout.contextPanelHeight + Theme.Space.sm else 0
+		local offset = Theme.Layout.toolbarHeight
+			+ math.max(Theme.Layout.dockBottomPad, Theme.Space.lg)
+			+ Theme.Space.md
+			+ contextHeight
+		tutorialBanner.Position = UDim2.new(0.5, 0, 1, -offset)
+		local fitsAboveContext = not contextOpen
+			or gui.AbsoluteSize.Y >= offset + tutorialBanner.Size.Y.Offset + Theme.Layout.topBarHeight + Theme.Space.md
+		tutorialBanner.Visible = tutorialVisible and GameplayModeController.isManager() and fitsAboveContext
+			and not draftPanel.Visible and not menu.Visible and not (viewsToolbar and viewsToolbar.Visible)
+		if not tutorialBanner.Visible then
+			return
+		end
+
+		local state = lastState
+		local utilities = state and state.utilities
+		local step = if state then FirstCityRules.step(
+			state.roadCount or 0,
+			state.residentialZoneCount or 0,
+			state.aggregates.residentialBuildings,
+			if utilities then utilities.power.supplied else 0,
+			if utilities then utilities.water.supplied else 0
+		) else 0
+		tutorialCanAdvance = state ~= nil and step == essentialSteps
+		tutorialTool = nil
+		local title = "Your city is ready"
+		local instructions = "Add shops, expand your roads, or open Goals for your next project."
+		local action = "Finish guide"
+		if not state then
+			title = "Loading your city"
+			instructions = "Waiting for the first city update."
+			action = "Waiting"
+		elseif step == 0 then
+			title = "Build a road"
+			instructions = "Drag a short road across open ground."
+			tutorialTool = "Road"
+			action = "Select road"
+		elseif step == 1 then
+			title = "Zone for homes"
+			instructions = "Paint residential lots directly alongside your road."
+			tutorialTool = "ZoneResidential"
+			action = "Select homes"
+		elseif step == 2 then
+			title = "Watch your first home"
+			instructions = "Homes grow on lots beside a road. Check that the simulation is running."
+			action = "Waiting for growth"
+		elseif step == 3 then
+			title = "Connect electricity"
+			local hasPower = utilities ~= nil and utilities.power.generation > 0
+			tutorialTool = if hasPower then "PowerLine" else "SmallPowerPlant"
+			instructions = if hasPower then "Draw a power line from the plant to your homes." else "Place a small power plant near your neighborhood."
+			action = if hasPower then "Select power line" else "Select power plant"
+		elseif step == 4 then
+			title = "Connect water"
+			local hasWater = utilities ~= nil and utilities.water.generation > 0
+			tutorialTool = if hasWater then "WaterPipe" else "WaterTower"
+			instructions = if hasWater then "Draw a water pipe from the tower to your homes." else "Place a water tower near your neighborhood."
+			action = if hasWater then "Select water pipe" else "Select water tower"
+		end
+
+		local tool = tutorialTool
+		if tool then
+			tutorialCanAdvance = false
+			if PlacementController.getTool() == tool then
+				tutorialTool = nil
+				action = "Tool selected"
+			end
+		end
+		tutorialTitle.Text = string.format("%d/%d · %s", math.min(step + 1, essentialSteps), essentialSteps, title)
+		tutorialLabel.Text = instructions
+		nextTut.Text = if tutorialPending then "Updating…" else action
+		Components.setEnabled(nextTut, not tutorialPending and (tutorialCanAdvance or tutorialTool ~= nil))
+		Components.setEnabled(skipTut, not tutorialPending)
+	end
+
+	local function updateTutorialStatus(status: Types.SaveStatusSnapshot)
+		tutorialVisible = status.ready and not status.loading and status.isOwner == true and status.tutorialComplete ~= true
+		refreshTutorial()
+	end
+
+	local function submitTutorial(step: number, complete: boolean, skipped: boolean)
+		if tutorialPending then
+			return
+		end
+		tutorialPending = true
+		refreshTutorial()
+		local ok, result = pcall(function()
+			return remotes.SetTutorialProgress:InvokeServer(step, complete, skipped)
+		end)
+		tutorialPending = false
+		if ok and result and result.ok and result.status then
+			updateTutorialStatus(result.status)
+			if complete and not skipped then
+				Notify.push("City guide complete", "success")
+			elseif step == 0 and not complete then
+				closePanels()
+			end
+		else
+			refreshTutorial()
+			Notify.push((ok and result and result.message) or "Could not update the city guide. Try again.", "warning")
+		end
+	end
+
 	skipTut.Activated:Connect(function()
-		task.spawn(function()
-			remotes.SetTutorialProgress:InvokeServer(0, true, true)
-			refreshTutorialBanner(0, true)
-		end)
+		submitTutorial(0, true, true)
 	end)
-	local nextTut = button(tutorialBanner, "Next", "Next", UDim2.fromOffset(56, 28))
-	nextTut.Position = UDim2.new(1, -60, 0.5, -14)
 	nextTut.Activated:Connect(function()
-		task.spawn(function()
-			local step = tutorialLabel:GetAttribute("Step") or 0
-			if not tutorialStepSatisfied(step) then
-				local current =
-					ProgressionConfig.TUTORIAL_STEPS[math.clamp(step + 1, 1, #ProgressionConfig.TUTORIAL_STEPS)]
-				Notify.push("Complete this step first: " .. current.description, "info")
-				return
+		if tutorialPending then
+			return
+		end
+		local tool = tutorialTool
+		if tool then
+			if constructionDock then
+				constructionDock.closeContext()
 			end
-			local newStep = math.min(#ProgressionConfig.TUTORIAL_STEPS, step + 1)
-			local essentialSteps = 4
-			if newStep >= essentialSteps then
-				remotes.SetTutorialProgress:InvokeServer(newStep, true, false)
-				refreshTutorialBanner(newStep, true)
-			else
-				remotes.SetTutorialProgress:InvokeServer(newStep, false, false)
-				tutorialLabel:SetAttribute("Step", newStep)
-				refreshTutorialBanner(newStep, false)
+			if tool == "Road" then
+				PlacementController.setRoadType(RoadCatalog.FIRST_CITY_ROAD)
 			end
-		end)
+			PlacementController.setTool(tool)
+		elseif tutorialCanAdvance then
+			submitTutorial(essentialSteps, true, false)
+		end
 	end)
+	if constructionDock then
+		constructionDock.context:GetPropertyChangedSignal("Visible"):Connect(refreshTutorial)
+	end
+	PlacementController.onTouchDraft(function(visible)
+		draftPanel.Visible = visible
+		refreshTutorial()
+	end)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshTutorial)
+	menu:GetPropertyChangedSignal("Visible"):Connect(refreshTutorial)
+	if viewsToolbar then
+		viewsToolbar:GetPropertyChangedSignal("Visible"):Connect(refreshTutorial)
+	end
 
 	------------------------------------------------------------------
 	-- Settings panel (Phase 10 visuals)
@@ -3332,15 +3509,28 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local settingsScroll = Components.scrollArea(settingsPanel, "SettingsScroll", UDim2.new(1, 0, 1, -112))
 	settingsScroll.Position = UDim2.fromOffset(0, 32)
 	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
-	settingsScroll.CanvasSize = UDim2.fromOffset(0, 584)
+	settingsScroll.CanvasSize = UDim2.fromOffset(0, 660)
+	local volumeSlider = Components.slider(
+		settingsScroll, "FeedbackVolume", "Game sounds (this session)", 0, 1, Feedback.getVolume(),
+		function(value)
+			return string.format("%d%%", math.round(value * 100))
+		end,
+		Feedback.setVolume
+	)
+	volumeSlider.Position = UDim2.fromOffset(0, 628)
 
 	local function settingsRow(name: string, y: number, caption: string, onClick: () -> ()): TextButton
 		local btn = button(settingsScroll, name, caption, UDim2.new(1, 0, 0, 44))
-		btn.Position = UDim2.new(0, 0, 0, y)
+		btn.Position = UDim2.new(0, 0, 0, y + 48)
 		btn.Activated:Connect(onClick)
 		return btn
 	end
 
+	local openKeybinds = require(script.Parent.Parent.UI.KeybindEditor).mount(settingsPanel)
+	settingsScroll.CanvasSize = UDim2.fromOffset(0, 708)
+	settingsRow("Keybinds", -48, "Keyboard shortcuts", function()
+		openKeybinds(true)
+	end)
 	local soundBtn = settingsRow("Sound", 0, "UI sounds: Off", function()
 		localSettings.uiSounds = not localSettings.uiSounds
 		soundBtn.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
@@ -3438,11 +3628,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local replayTut = settingsRow("ReplayTut", 480, "Replay tutorial", function()
-		tutorialLabel:SetAttribute("Step", 0)
-		remotes.SetTutorialProgress:InvokeServer(0, false, false)
-		refreshTutorialBanner(0, false)
-		Notify.push("Tutorial restarted", "info")
+	local replayTut = settingsRow("ReplayTut", 480, "Replay city guide", function()
+		task.spawn(submitTutorial, 0, false, false)
 	end)
 
 	guestBuildPermissionButton = settingsRow("GuestBuildPermission", 528, "Guest building: host only", function()
@@ -3569,10 +3756,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			table.insert(lines, "Decorative tree · $75")
 			table.insert(lines, "Avoid roads & buildings")
 		elseif tool == "Road" then
-			table.insert(lines, "Drag to build · [ ] cycle type")
+			table.insert(lines, "Cycle road type: " .. Keybinds.label("rotateLeft") .. " / " .. Keybinds.label("rotateRight"))
 			table.insert(lines, "Elevated = bridge segments")
 		else
-			table.insert(lines, "Ctrl+Z undo · Ctrl+Y redo")
+			table.insert(lines, Keybinds.label("undo") .. " undo · " .. Keybinds.label("redo") .. " redo")
 			table.insert(lines, "Session history only")
 		end
 		constructionBody.Text = table.concat(lines, "\n")
@@ -3582,11 +3769,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Wire
 	------------------------------------------------------------------
 	PlacementController.onToolChanged(function(tool)
+		CameraController.setTouchPanEnabled(tool == "None")
 		setToolSelected(tool)
 		refreshConstructionPanel()
+		refreshTutorial()
 	end)
 	PlacementController.onNotify(function(msg, kind)
 		Notify.push(msg, kind)
+		refreshConstructionHistory()
 	end)
 	PlacementController.onSelection(showInspect)
 	PlacementController.onCostPreview(function(text)
@@ -3598,32 +3788,57 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 	setToolSelected("None")
+	refreshConstructionHistory()
 
 	remotes.EconomyUpdated.OnClientEvent:Connect(function(snapshot)
 		UIController.updateEconomy(snapshot)
 	end)
 	remotes.CityStateUpdated.OnClientEvent:Connect(function(state)
+		local previous = lastState
 		UIController.updateCityState(state)
+		if previous and previous.aggregates.residentialBuildings == 0 and state.aggregates.residentialBuildings > 0 then
+			Notify.push("Your first home is built!", "success")
+			if localSettings.visualQuality ~= 1 and not localSettings.reducedMotion then
+				local city = workspace:FindFirstChild(Config.FOLDER_CITY)
+				local folder = city and city:FindFirstChild(Config.FOLDER_BUILDINGS)
+				if folder then
+					for _, model in folder:GetChildren() do
+						if model:IsA("Model") and model:GetAttribute("ZoneType") == "Residential" then
+							local highlight = Instance.new("Highlight")
+							highlight.FillColor = Theme.Colors.success
+							highlight.FillTransparency = 0.6
+							highlight.OutlineTransparency = 0.35
+							highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+							highlight.Parent = model
+							TweenService:Create(highlight, Theme.getTween("slow"), { FillTransparency = 1, OutlineTransparency = 1 }):Play()
+							task.delay(0.3, function()
+								highlight:Destroy()
+							end)
+							break
+						end
+					end
+				end
+			end
+		end
+		if previous and previous.population < 100 and state.population >= 100 then
+			Notify.push("Your city reached 100 residents!", "success")
+		end
+		refreshTutorial()
 	end)
 	remotes.Notify.OnClientEvent:Connect(function(message, kind)
 		Notify.push(tostring(message), kind)
 	end)
-	remotes.SaveStatusUpdated.OnClientEvent:Connect(function(status)
+	local function updateSaveStatus(status: Types.SaveStatusSnapshot)
 		applySaveStatus(status)
-		if status.lastSaveAt and not status.dirty and status.lastSaveOk ~= false then
-			tutorialSaveVerified = true
-		end
-		if status.ready and not status.loading and status.isOwner then
-			local step = status.tutorialStep or 0
-			tutorialLabel:SetAttribute("Step", step)
-			refreshTutorialBanner(step, status.tutorialComplete == true)
-		elseif status.ready then
-			refreshTutorialBanner(0, true)
-		end
-	end)
+		updateTutorialStatus(status)
+	end
+	remotes.SaveStatusUpdated.OnClientEvent:Connect(updateSaveStatus)
 	remotes.MilestoneUnlocked.OnClientEvent:Connect(function(payload)
 		if typeof(payload) == "table" and payload.title then
-			Notify.push("Milestone: " .. tostring(payload.title), "success")
+			Feedback.milestone()
+			if typeof(payload.rewardMoney) == "number" and payload.rewardMoney > 0 then
+				Notify.push(tostring(payload.title) .. " earned " .. FormatUtil.money(payload.rewardMoney), "success")
+			end
 		end
 	end)
 
@@ -3632,46 +3847,27 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			return remotes.RequestSaveStatus:InvokeServer()
 		end)
 		if okS and status then
-			applySaveStatus(status)
+			updateSaveStatus(status)
 		end
 		local ok, state = pcall(function()
 			return remotes.RequestState:InvokeServer()
 		end)
 		if ok and state then
 			UIController.updateCityState(state)
+			refreshTutorial()
 		end
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or isTyping() then
+		if processed or isTyping() or Keybinds.isCapturing() or input.UserInputType ~= Enum.UserInputType.Keyboard or not GameplayModeController.isManager() then
 			return
 		end
-		-- Ctrl+Z / Ctrl+Y construction history
-		if
-			UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
-			or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
-		then
-			if input.KeyCode == Enum.KeyCode.Z then
-				task.spawn(function()
-					local ok, result = pcall(function()
-						return remotes.UndoConstruction:InvokeServer()
-					end)
-					if ok and result then
-						Notify.push(result.message or "Undo", if result.ok then "success" else "error")
-					end
-				end)
-				return
-			elseif input.KeyCode == Enum.KeyCode.Y then
-				task.spawn(function()
-					local ok, result = pcall(function()
-						return remotes.RedoConstruction:InvokeServer()
-					end)
-					if ok and result then
-						Notify.push(result.message or "Redo", if result.ok then "success" else "error")
-					end
-				end)
-				return
-			end
+		if Keybinds.matches("undo", input.KeyCode) then
+			changeConstructionHistory(false)
+			return
+		elseif Keybinds.matches("redo", input.KeyCode) then
+			changeConstructionHistory(true)
+			return
 		end
 		local function openDock(cat: ConstructionDock.CategoryId)
 			if constructionDock then
@@ -3684,7 +3880,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 
 		-- Escape: cancel tool + close context, then close panels
-		if input.KeyCode == Enum.KeyCode.Escape then
+		if Keybinds.matches("cancel", input.KeyCode) then
 			local hadTool = PlacementController.getTool() ~= "None"
 			local hadCat = constructionDock ~= nil and constructionDock.getActiveCategory() ~= nil
 			PlacementController.setTool("None")
@@ -3699,32 +3895,34 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 
-		local map: { [Enum.KeyCode]: Types.ToolId } = {
-			[Enum.KeyCode.One] = "Road",
-			[Enum.KeyCode.Two] = "ZoneResidential",
-			[Enum.KeyCode.Three] = "ZoneCommercial",
-			[Enum.KeyCode.Four] = "ZoneIndustrial",
-			[Enum.KeyCode.Five] = "Bulldozer",
-			[Enum.KeyCode.Six] = "None",
+		local map: { [string]: Types.ToolId } = {
+			road = "Road",
+			homes = "ZoneResidential",
+			shops = "ZoneCommercial",
+			industry = "ZoneIndustrial",
+			demolish = "Bulldozer",
+			select = "None",
 		}
-		local tool = map[input.KeyCode]
+		local tool: Types.ToolId? = nil
+		for action, candidate in map do
+			if Keybinds.matches(action, input.KeyCode) then
+				tool = candidate
+				break
+			end
+		end
 		if tool then
 			PlacementController.setTool(tool)
 			if constructionDock then
 				constructionDock.openCategoryForTool(tool)
 			end
 			refreshConstructionPanel()
-		elseif input.KeyCode == Enum.KeyCode.B then
+		elseif Keybinds.matches("budget", input.KeyCode) then
 			toggleBudget()
-		elseif input.KeyCode == Enum.KeyCode.E then
+		elseif Keybinds.matches("economy", input.KeyCode) then
 			toggleEconomy()
-		elseif input.KeyCode == Enum.KeyCode.Y then
+		elseif Keybinds.matches("buildings", input.KeyCode) then
 			openDock("Buildings")
-		elseif input.KeyCode == Enum.KeyCode.G then
-			if GameplayModeController.getMode() == "Manager" then
-				openDock("Buildings")
-			end
-		elseif input.KeyCode == Enum.KeyCode.J then
+		elseif Keybinds.matches("events", input.KeyCode) then
 			if GameplayModeController.getMode() == "Manager" then
 				local open = not eventCenterOpen
 				closePanels()
@@ -3736,11 +3934,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 					refreshEventCenterUI(lastState)
 				end
 			end
-		elseif input.KeyCode == Enum.KeyCode.N then
+		elseif Keybinds.matches("stats", input.KeyCode) then
 			toggleStats()
-		elseif input.KeyCode == Enum.KeyCode.H then
+		elseif Keybinds.matches("help", input.KeyCode) then
 			toggleHelp()
-		elseif input.KeyCode == Enum.KeyCode.I then
+		elseif Keybinds.matches("infra", input.KeyCode) then
 			local open = not infraOpen
 			closePanels()
 			infraOpen = open
@@ -3748,17 +3946,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			if open and lastState then
 				refreshInfraText(lastState)
 			end
-		elseif input.KeyCode == Enum.KeyCode.V then
+		elseif Keybinds.matches("views", input.KeyCode) then
 			if viewsToolbar then
 				viewsToolbar.Visible = not viewsToolbar.Visible
 			end
-		elseif input.KeyCode == Enum.KeyCode.S then
+		elseif Keybinds.matches("services", input.KeyCode) then
 			openDock("Services")
-		elseif input.KeyCode == Enum.KeyCode.D then
+		elseif Keybinds.matches("districts", input.KeyCode) then
 			openDock("Districts")
-		elseif input.KeyCode == Enum.KeyCode.U then
+		elseif Keybinds.matches("power", input.KeyCode) then
 			openDock("Electricity")
-		elseif input.KeyCode == Enum.KeyCode.T then
+		elseif Keybinds.matches("transit", input.KeyCode) then
 			openDock("Transit")
 		end
 	end)
@@ -3766,6 +3964,46 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Feedback.setEnabled(Config.UI_SOUNDS_DEFAULT)
 
 	-- Phase 11/15: hide construction chrome in Citizen / Drive / Fly
+	local function updateHudLayout()
+		local width = gui.AbsoluteSize.X
+		local height = gui.AbsoluteSize.Y
+		if width <= 0 or height <= 0 then
+			return
+		end
+		local manager = GameplayModeController.isManager()
+		local showDemand = width >= 880 and height >= 480
+		local inlineActions = width >= 1600 and showDemand
+		local inlineSpeed = width >= 800
+		local inlineCity = width >= 460
+		local inlineWeather = width >= 1060
+		demandPanel.Visible = manager and showDemand and not inspectVisible
+			and not (growthDetailsPanel and growthDetailsPanel.Visible)
+		demandShortcut.Visible = manager and not showDemand
+
+		citySeg.Size = UDim2.new(0, 0, if inlineCity then 1 else 0, if inlineCity then 0 else 52)
+		citySeg.Parent = if inlineCity then topContent else menuScroll
+		timeSeg.Size = UDim2.new(0, 0, if inlineWeather then 1 else 0, if inlineWeather then 0 else 52)
+		timeSeg.Parent = if inlineWeather then topContent else menuScroll
+		if happinessCell then
+			happinessCell.Parent = if inlineCity then demoSeg else timeSeg
+		end
+		speedCluster.Parent = if inlineSpeed then topContent else menuScroll
+		if inlineActions then
+			menuGrid.Parent = nil
+			mLayout.Parent = mgmt
+			mgmt.AutomaticSize = Enum.AutomaticSize.X
+			mgmt.Size = UDim2.fromOffset(0, Theme.Target.minTouch)
+			mgmt.Parent = topContent
+		else
+			mLayout.Parent = nil
+			mgmt.AutomaticSize = Enum.AutomaticSize.None
+			mgmt.Parent = menuScroll
+			menuGrid.Parent = mgmt
+			mgmt.Size = UDim2.new(1, -6, 0, menuGrid.AbsoluteContentSize.Y)
+		end
+		topLayout.Padding = UDim.new(0, if width < 600 then Theme.Space.xs else Theme.Space.md)
+		topContent.CanvasPosition = Vector2.zero
+	end
 	local function setManagerChrome(visible: boolean)
 		if constructionDock then
 			constructionDock.setVisible(visible)
@@ -3774,18 +4012,22 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			end
 		end
 		if constructionPanel then
-			constructionPanel.Visible = visible
+			constructionPanel.Visible = visible and (undoBtn.Visible or redoBtn.Visible)
 		end
 		if viewsToolbar and not visible then
 			viewsToolbar.Visible = false
 		end
-		if demandPanel then
-			demandPanel.Visible = visible
-		end
+		updateHudLayout()
 	end
 	GameplayModeController.onModeChanged(function(mode)
 		setManagerChrome(mode == "Manager")
+		refreshTutorial()
 	end)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudLayout)
+	if growthDetailsPanel then
+		growthDetailsPanel:GetPropertyChangedSignal("Visible"):Connect(updateHudLayout)
+	end
+	updateHudLayout()
 
 	refreshConstructionPanel()
 	print("[UIController] City HUD ready")

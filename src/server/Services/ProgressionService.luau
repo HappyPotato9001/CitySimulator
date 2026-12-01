@@ -119,7 +119,6 @@ function ProgressionService.checkMilestones()
 				if def.rewardMoney > 0 then
 					EconomyService.addMoney(def.rewardMoney, "Milestone: " .. def.title)
 				end
-				EconomyService.notify(nil, "Milestone unlocked: " .. def.title, "success")
 				if remotes then
 					remotes.MilestoneUnlocked:FireAllClients({
 						id = def.id,

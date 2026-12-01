@@ -7,6 +7,8 @@
 
 local Config = require(script.Parent.Config)
 local GridUtil = require(script.Parent.GridUtil)
+local LargeBuildingRules = require(script.Parent.LargeBuildingRules)
+local RoadCatalog = require(script.Parent.RoadCatalog)
 
 local PlacementRules = {}
 
@@ -16,6 +18,8 @@ export type CellFlags = {
 	hasZone: boolean?,
 	hasUtility: boolean?,
 	hasBusStop: boolean?,
+	zoneType: string?,
+	roadType: string?,
 }
 
 function PlacementRules.inBounds(x: number, z: number): boolean
@@ -77,6 +81,16 @@ function PlacementRules.probeWorkspaceCell(x: number, z: number): CellFlags
 	flags.hasZone = scanFolder(Config.FOLDER_ZONES, function(p)
 		return p:GetAttribute("IsZone") == true
 	end)
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local zones = if city then city:FindFirstChild(Config.FOLDER_ZONES) else nil
+	if zones then
+		for _, child in zones:GetChildren() do
+			if child:IsA("BasePart") and child:GetAttribute("GridX") == x and child:GetAttribute("GridZ") == z then
+				flags.zoneType = child:GetAttribute("ZoneType")
+				break
+			end
+		end
+	end
 	flags.hasUtility = scanFolder(Config.FOLDER_UTILITIES, function(p)
 		return p:GetAttribute("UtilityConduit") ~= nil
 			or p:GetAttribute("FacilityId") ~= nil
@@ -85,6 +99,15 @@ function PlacementRules.probeWorkspaceCell(x: number, z: number): CellFlags
 	flags.hasBusStop = scanFolder(Config.FOLDER_TRANSIT, function(p)
 		return p:GetAttribute("BusStopId") ~= nil
 	end)
+	local roads = if city then city:FindFirstChild(Config.FOLDER_ROADS) else nil
+	if roads then
+		for _, child in roads:GetChildren() do
+			if child:IsA("BasePart") and child:GetAttribute("GridX") == x and child:GetAttribute("GridZ") == z then
+				flags.roadType = child:GetAttribute("RoadType")
+				break
+			end
+		end
+	end
 	return flags
 end
 
@@ -94,6 +117,26 @@ function PlacementRules.canPreviewZone(x: number, z: number): boolean
 	end
 	local flags = PlacementRules.probeWorkspaceCell(x, z)
 	local ok = PlacementRules.canPlaceZoneFlags(flags)
+	return ok
+end
+
+function PlacementRules.canPreviewOfficeTower(x: number, z: number, rotation: number): boolean
+	local function inspectCell(cellX: number, cellZ: number): LargeBuildingRules.CellState
+		local flags = PlacementRules.probeWorkspaceCell(cellX, cellZ)
+		return {
+			zoneType = flags.zoneType,
+			hasRoad = flags.hasRoad,
+			hasBuilding = flags.hasBuilding,
+			hasUtility = flags.hasUtility,
+			hasBusStop = flags.hasBusStop,
+		}
+	end
+	local function eligibleRoad(cellX: number, cellZ: number): boolean
+		local flags = PlacementRules.probeWorkspaceCell(cellX, cellZ)
+		local def = RoadCatalog.get(if flags.roadType then flags.roadType else RoadCatalog.DEFAULT)
+		return flags.hasRoad == true and def ~= nil and def.allowsZoning
+	end
+	local ok = LargeBuildingRules.validatePlacement(x, z, rotation, Config.MAP_CELLS, inspectCell, eligibleRoad)
 	return ok
 end
 

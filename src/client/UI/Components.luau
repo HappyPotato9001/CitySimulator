@@ -175,7 +175,7 @@ export type IconButtonOpts = {
 ----------------------------------------------------------------------
 -- Panels
 ----------------------------------------------------------------------
-function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim2?, elevated: boolean?): Frame
+function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim2?, elevated: boolean?, customBounds: boolean?): Frame
 	local f = Instance.new("Frame")
 	f.Name = name
 	f.Size = size
@@ -186,6 +186,10 @@ function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim
 	Components.responsiveScale(f)
 	local constraint = Instance.new("UISizeConstraint")
 	constraint.MinSize = Vector2.new(0, 0)
+	constraint.Parent = f
+	if customBounds then
+		return f
+	end
 	local viewportConnection: RBXScriptConnection? = nil
 	local cameraChangedConnection: RBXScriptConnection? = nil
 	local function updateMaxSize()
@@ -202,7 +206,6 @@ function Components.panel(parent: Instance, name: string, size: UDim2, pos: UDim
 			viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateMaxSize)
 		end
 	end
-	constraint.Parent = f
 	updateMaxSize()
 	cameraChangedConnection = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateMaxSize)
 	f.Destroying:Connect(function()

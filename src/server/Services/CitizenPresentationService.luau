@@ -95,15 +95,7 @@ local function syncAttributes(ped: PedRecord)
 	ped.part:SetAttribute("Inspectable", true)
 end
 
-local function acquire(): PedRecord?
-	for _, ped in pool do
-		if not ped.inUse then
-			return ped
-		end
-	end
-	if #pool >= SimulationConfig.PEDESTRIAN_MAX_ACTIVE then
-		return nil
-	end
+local function createFigure(parent: Instance, scale: number, color: Color3): Part
 	local part = Instance.new("Part")
 	part.Name = "Ped"
 	part.Anchored = true
@@ -111,24 +103,13 @@ local function acquire(): PedRecord?
 	part.CanQuery = true -- allow citizen inspect raycasts
 	part.CastShadow = false
 	part.Material = Enum.Material.SmoothPlastic
-	local hues = {
-		Color3.fromRGB(70, 110, 180),
-		Color3.fromRGB(180, 90, 90),
-		Color3.fromRGB(60, 140, 90),
-		Color3.fromRGB(160, 130, 70),
-		Color3.fromRGB(120, 90, 150),
-		Color3.fromRGB(50, 50, 55),
-		Color3.fromRGB(200, 180, 140),
-	}
-	part.Color = hues[(nextId % #hues) + 1]
-	local scale = 0.9 + ((nextId % 5) * 0.04)
+	part.Color = color
 	part.Size = Vector3.new(
 		SimulationConfig.PEDESTRIAN_SIZE.X * scale,
 		SimulationConfig.PEDESTRIAN_SIZE.Y * scale,
 		SimulationConfig.PEDESTRIAN_SIZE.Z * scale
 	)
-	part.Transparency = 1
-	part.Parent = folder()
+	part.Parent = parent
 
 	local head = Instance.new("Part")
 	head.Name = "Head"
@@ -141,6 +122,42 @@ local function acquire(): PedRecord?
 	head.Color = Color3.fromRGB(220, 185, 155)
 	head.Size = Vector3.new(0.45, 0.45, 0.45) * scale
 	head.Parent = part
+
+	return part
+end
+
+function CitizenPresentationService.addInteriorFigure(parent: Instance, position: Vector3)
+	local figure = createFigure(parent, 1, Color3.fromRGB(76, 109, 133))
+	figure.Name = "Interior citizen"
+	figure.CanQuery = false
+	figure.Position = position
+	local head = figure:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		head.Position = position + Vector3.new(0, figure.Size.Y / 2 + 0.18, 0)
+	end
+end
+
+local function acquire(): PedRecord?
+	for _, ped in pool do
+		if not ped.inUse then
+			return ped
+		end
+	end
+	if #pool >= SimulationConfig.PEDESTRIAN_MAX_ACTIVE then
+		return nil
+	end
+	local hues = {
+		Color3.fromRGB(70, 110, 180),
+		Color3.fromRGB(180, 90, 90),
+		Color3.fromRGB(60, 140, 90),
+		Color3.fromRGB(160, 130, 70),
+		Color3.fromRGB(120, 90, 150),
+		Color3.fromRGB(50, 50, 55),
+		Color3.fromRGB(200, 180, 140),
+	}
+	local scale = 0.9 + ((nextId % 5) * 0.04)
+	local part = createFigure(folder(), scale, hues[(nextId % #hues) + 1])
+	part.Transparency = 1
 
 	local ped: PedRecord = {
 		id = string.format("p%d", nextId),

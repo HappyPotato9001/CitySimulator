@@ -18,10 +18,6 @@ local requestGeneration = 0
 local currentGuiGeneration = 0
 local menuVisible = true
 
-local function addCorner(parent: Instance, radius: number)
-	Theme.applyCorner(parent, radius)
-end
-
 local function label(parent: Instance, text: string, size: UDim2, position: UDim2, textSize: number): TextLabel
 	local result = Instance.new("TextLabel")
 	result.BackgroundTransparency = 1
@@ -39,8 +35,8 @@ local function label(parent: Instance, text: string, size: UDim2, position: UDim
 	return result
 end
 
-local function button(parent: Instance, text: string, position: UDim2, size: UDim2, callback: () -> ())
-	local primary = text == "New City" or text == "Load" or text == "Retry" or text == "Move to Recovery"
+local function button(parent: Instance, text: string, position: UDim2, size: UDim2, callback: () -> ()): TextButton
+	local primary = text == "Create city" or text == "Continue city" or text == "Retry" or text == "Move to Recovery"
 	local result = Components.button(parent, text:gsub("%s+", ""), text, size, if primary then "primary" else "default")
 	result.Position = position
 	result.Activated:Connect(callback)
@@ -77,25 +73,6 @@ local function clearBody()
 	end
 end
 
-local function renderSettings()
-	clearBody()
-	if not body then
-		return
-	end
-	label(body, "SETTINGS", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 12), Theme.TextSize.xl)
-	label(
-		body,
-		"Display, audio, and accessibility settings are available from the city toolbar after loading a city.",
-		UDim2.new(1, -32, 0, 84),
-		UDim2.fromOffset(16, 54),
-		Theme.TextSize.md
-	)
-	button(body, "Back to Cities", UDim2.new(0, 16, 1, -68), UDim2.new(1, -32, 0, 52), function()
-		selectedPage = "Slots"
-		TitleMenuController.refresh()
-	end)
-end
-
 local function renderCredits()
 	clearBody()
 	if not body then
@@ -104,7 +81,7 @@ local function renderCredits()
 	label(body, "CREDITS", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 12), Theme.TextSize.xl)
 	label(
 		body,
-		"City Foundry\nA city-building project by the CitySimulator team.\nBuilt with Roblox and Luau.",
+		"City Foundry\nDeveloped by the CitySimulator team.",
 		UDim2.new(1, -32, 0, 110),
 		UDim2.fromOffset(16, 54),
 		Theme.TextSize.md
@@ -154,7 +131,7 @@ local function chooseSlot(slot: number, action: string)
 		selectedPage = "Slots"
 		TitleMenuController.refresh()
 	end)
-	setMessage("The slot was not written.", Theme.Colors.warning)
+	setMessage("Retry or return to your cities.", Theme.Colors.warning)
 end
 
 local function showDeleteConfirmation(slot: number, cityName: string)
@@ -219,90 +196,110 @@ local function renderSlots()
 	if not body then
 		return
 	end
-	label(body, "YOUR CITIES", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 8), Theme.TextSize.xl)
+	local heading = label(body, "Your cities", UDim2.new(1, -32, 0, 34), UDim2.fromOffset(16, 8), Theme.TextSize.xl)
+	heading.Font = Theme.Font.bold
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Position = UDim2.fromOffset(16, 48)
 	scroll.Size = UDim2.new(1, -32, 1, -64)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 8
+	scroll.ScrollBarThickness = 4
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.ScrollBarImageColor3 = Theme.Colors.strokeStrong
-	scroll.CanvasSize = UDim2.fromOffset(0, 3 * 164 + 56)
+	scroll.CanvasSize = UDim2.new()
 	scroll.Parent = body
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = scroll
 	for slot = 1, 3 do
 		local summary = slotSummaries[slot]
 		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, -10, 0, 154)
+		row.Size = UDim2.new(1, -8, 0, 120)
 		Theme.applyPanelStyle(row, false)
 		row.LayoutOrder = slot
 		row.Parent = scroll
+		local primary: TextButton
+		local deleteButton: TextButton? = nil
+		local nameLabel: TextLabel
+		local detail: TextLabel
 		if summary and summary.occupied then
 			local cityName = tostring(summary.name or ("City Slot " .. slot))
 			local population = math.max(0, math.floor(tonumber(summary.population) or 0))
-			label(
+			nameLabel = label(
 				row,
-				"Slot " .. slot .. " · " .. cityName,
+				cityName,
 				UDim2.new(1, -24, 0, 28),
 				UDim2.fromOffset(12, 6),
 				Theme.TextSize.md
 			)
-			label(
+			nameLabel.TextWrapped = false
+			nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLabel.Font = Theme.Font.bold
+			detail = label(
 				row,
-				string.format(
-					"Population %d · %s · App %s / Save v%d",
-					population,
-					formatSavedTime(summary.lastSavedAt),
-					tostring(summary.gameVersion or "?"),
-					tonumber(summary.schemaVersion) or 0
-				),
-				UDim2.new(1, -24, 0, 44),
+				string.format("Slot %d · %d residents · %s", slot, population, formatSavedTime(summary.lastSavedAt)),
+				UDim2.new(1, -24, 0, 26),
 				UDim2.fromOffset(12, 34),
 				Theme.TextSize.caption
 			)
-			button(row, "Load", UDim2.fromOffset(12, 94), UDim2.new(0.5, -18, 0, 52), function()
+			primary = button(row, "Continue city", UDim2.fromOffset(12, 64), UDim2.new(1, -110, 0, 44), function()
 				chooseSlot(slot, "Load")
 			end)
-			button(row, "Delete", UDim2.new(0.5, 6, 0, 94), UDim2.new(0.5, -18, 0, 52), function()
+			deleteButton = button(row, "Delete", UDim2.new(1, -90, 0, 64), UDim2.fromOffset(78, 44), function()
 				showDeleteConfirmation(slot, cityName)
 			end)
 		else
-			label(
+			nameLabel = label(
 				row,
-				"Slot " .. slot .. " · Empty",
+				"Empty slot " .. slot,
 				UDim2.new(1, -24, 0, 32),
 				UDim2.fromOffset(12, 10),
 				Theme.TextSize.lg
 			)
-			label(
+			detail = label(
 				row,
-				"Start a new city in this slot",
-				UDim2.new(1, -24, 0, 30),
-				UDim2.fromOffset(12, 48),
+				"Start with a new map",
+				UDim2.new(1, -24, 0, 22),
+				UDim2.fromOffset(12, 38),
 				Theme.TextSize.caption
 			)
-			button(row, "New City", UDim2.fromOffset(12, 92), UDim2.new(1, -24, 0, 52), function()
+			primary = button(row, "Create city", UDim2.fromOffset(12, 64), UDim2.new(1, -24, 0, 44), function()
 				chooseSlot(slot, "New")
 			end)
 		end
+		nameLabel.Font = Theme.Font.bold
+		detail.TextColor3 = Theme.Colors.textSecondary
+		detail.TextWrapped = false
+		detail.TextTruncate = Enum.TextTruncate.AtEnd
+		local function resizeSlot()
+			local wide = scroll.AbsoluteWindowSize.X >= 480
+			local inset = if wide then (if deleteButton then 244 else 156) else 24
+			row.Size = UDim2.new(1, -8, 0, if wide then 76 else 120)
+			nameLabel.Size = UDim2.new(1, -inset, 0, 28)
+			detail.Size = UDim2.new(1, -inset, 0, 26)
+			if wide then
+				primary.Size = UDim2.fromOffset(128, 44)
+				primary.Position = UDim2.new(1, if deleteButton then -228 else -140, 0, 16)
+			else
+				primary.Size = UDim2.new(1, if deleteButton then -110 else -24, 0, 44)
+				primary.Position = UDim2.fromOffset(12, 64)
+			end
+			if deleteButton then
+				deleteButton.Position = UDim2.new(1, -90, 0, if wide then 16 else 64)
+			end
+		end
+		scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(resizeSlot)
+		resizeSlot()
 	end
 	local footer = Instance.new("Frame")
-	footer.Position = UDim2.fromOffset(0, 3 * 162 + 8)
-	footer.Size = UDim2.new(1, -10, 0, 48)
+	footer.LayoutOrder = 4
+	footer.Size = UDim2.new(1, -8, 0, 48)
 	footer.BackgroundTransparency = 1
 	footer.Parent = scroll
-	button(footer, "Settings", UDim2.fromOffset(0, 0), UDim2.new(0.5, -6, 0, 48), function()
-		selectedPage = "Settings"
-		renderSettings()
-	end)
-	button(footer, "Credits", UDim2.new(0.5, 6, 0, 0), UDim2.new(0.5, -6, 0, 48), function()
+	button(footer, "Credits", UDim2.new(1, -88, 0, 0), UDim2.fromOffset(88, 44), function()
 		selectedPage = "Credits"
 		renderCredits()
-	end)
-	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-		scroll.CanvasSize = UDim2.fromOffset(0, layout.AbsoluteContentSize.Y + 8)
 	end)
 end
 
@@ -396,7 +393,11 @@ function TitleMenuController.init(remotes: any)
 	local overlay = Instance.new("Frame")
 	overlay.Size = UDim2.fromScale(1, 1)
 	overlay.BackgroundColor3 = Theme.Colors.bg
-	overlay.BackgroundTransparency = 0.06
+	overlay.BackgroundTransparency = 0.22
+	local shade = Instance.new("UIGradient")
+	shade.Color = ColorSequence.new(Theme.Colors.bg, Theme.Colors.surfaceRaised)
+	shade.Rotation = 32
+	shade.Parent = overlay
 	overlay.Active = true
 	overlay.Parent = gui
 	local card = Instance.new("Frame")
@@ -406,7 +407,6 @@ function TitleMenuController.init(remotes: any)
 	card.BackgroundColor3 = Theme.Colors.bgPanel
 	Theme.applyPanelStyle(card, true)
 	card.Parent = overlay
-	addCorner(card, Theme.Radius.lg)
 	local constraint = Instance.new("UISizeConstraint")
 	constraint.MinSize = Vector2.new(200, 200)
 	constraint.MaxSize = Vector2.new(680, 740)
@@ -416,7 +416,8 @@ function TitleMenuController.init(remotes: any)
 		cityMark.AnchorPoint = Vector2.zero
 		cityMark.Position = UDim2.fromOffset(Theme.Space.md, 20)
 	end
-	label(card, "CITY FOUNDRY", UDim2.new(1, -72, 0, 50), UDim2.fromOffset(64, 12), Theme.TextSize.title)
+	local title = label(card, "City Foundry", UDim2.new(1, -72, 0, 50), UDim2.fromOffset(56, 10), Theme.TextSize.title)
+	title.Font = Theme.Font.bold
 	messageLabel = label(card, "Loading…", UDim2.new(1, -32, 0, 34), UDim2.new(0, 16, 1, -42), Theme.TextSize.caption)
 	body = Instance.new("Frame")
 	body.Position = UDim2.fromOffset(16, 70)

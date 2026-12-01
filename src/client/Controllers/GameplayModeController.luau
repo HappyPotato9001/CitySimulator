@@ -4,8 +4,10 @@
 ]]
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Keybinds = require(script.Parent.Keybinds)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
@@ -15,6 +17,7 @@ local Theme = require(ReplicatedStorage.Shared.Theme)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 
 local CameraController = require(script.Parent.CameraController)
+local InteriorController = require(script.Parent.InteriorController)
 local PlacementController = require(script.Parent.PlacementController)
 local Notify = require(script.Parent.Parent.UI.Notify)
 local Components = require(script.Parent.Parent.UI.Components)
@@ -115,32 +118,32 @@ local function startAircraftInput()
 		local yaw = 0
 		local roll = 0
 		local ascend = 0
-		if keys[Enum.KeyCode.W] then
+		if Keybinds.held("throttle", keys) then
 			throttle += 1
 		end
-		if keys[Enum.KeyCode.S] then
+		if Keybinds.held("slow", keys) then
 			throttle -= 1
 		end
-		if keys[Enum.KeyCode.A] then
+		if Keybinds.held("yawLeft", keys) then
 			yaw -= 1
 		end
-		if keys[Enum.KeyCode.D] then
+		if Keybinds.held("yawRight", keys) then
 			yaw += 1
 		end
-		if keys[Enum.KeyCode.Q] then
+		if Keybinds.held("rollLeft", keys) then
 			roll -= 1
 		end
-		if keys[Enum.KeyCode.E] then
+		if Keybinds.held("rollRight", keys) then
 			roll += 1
 		end
-		if keys[Enum.KeyCode.Space] or keys[Enum.KeyCode.LeftShift] then
-			ascend += if keys[Enum.KeyCode.LeftShift] then -1 else 1
+		if Keybinds.held("ascend", keys) or Keybinds.held("descend", keys) then
+			ascend += if Keybinds.held("descend", keys) then -1 else 1
 		end
 		-- Pitch from mouse or I/K
-		if keys[Enum.KeyCode.I] then
+		if Keybinds.held("pitchUp", keys) then
 			pitch += 1
 		end
-		if keys[Enum.KeyCode.K] then
+		if Keybinds.held("pitchDown", keys) then
 			pitch -= 1
 		end
 		remotes.AircraftInput:FireServer(throttle, pitch, yaw, roll, ascend)
@@ -156,22 +159,26 @@ local function updateHud()
 	end
 	if promptLabel then
 		if mode == "Manager" then
-			promptLabel.Text = "Press M or Mode button → Citizen"
+			promptLabel.Text = ""
 		elseif mode == "Citizen" then
-			promptLabel.Text = "WASD walk · F interact · C citizen · G garage · V camera · M Manager"
+			promptLabel.Text = "WASD walk · " .. Keybinds.label("interact") .. " interact · " .. Keybinds.label("mode") .. " Manager"
 		elseif mode == "Drive" then
-			promptLabel.Text = "WASD drive · Space brake · F exit · G garage · M Manager"
+			promptLabel.Text = "WASD drive · Space brake · " .. Keybinds.label("interact") .. " exit"
 		elseif mode == "Fly" then
-			promptLabel.Text = "WASD move · Space up · Shift down · I/K pitch · Q/E roll · F exit"
+			promptLabel.Text = Keybinds.label("throttle") .. " throttle · " .. Keybinds.label("interact") .. " exit"
 		end
 	end
 	local bar = if modeHud then modeHud:FindFirstChild("ModeBar") else nil
-	if bar then
+	if bar and bar:IsA("GuiObject") then
+		bar.Visible = mode ~= "Manager"
 		for _, child in bar:GetChildren() do
 			if child:IsA("GuiButton") and child.Name ~= "Garage" then
 				Components.setSelected(child, child.Name == mode)
 			end
 		end
+	end
+	if modeLabel then
+		modeLabel.Visible = mode ~= "Manager"
 	end
 end
 
@@ -243,7 +250,10 @@ local function buildModeHud()
 	bar.Name = "ModeBar"
 	bar.AnchorPoint = Vector2.new(0.5, 1)
 	bar.Size = UDim2.new(1, -Theme.Space.xl, 0, Theme.Target.minTouch + Theme.Space.xs)
-	bar.Position = UDim2.new(0.5, 0, 1, -(Theme.Layout.toolbarHeight + Theme.Space.xxl + Theme.Space.sm))
+	bar.Position = UDim2.new(0.5, 0, 1, -Theme.Space.lg)
+	local barBounds = Instance.new("UISizeConstraint")
+	barBounds.MaxSize = Vector2.new(476, Theme.Target.minTouch + Theme.Space.xs)
+	barBounds.Parent = bar
 	bar.BackgroundColor3 = Theme.Colors.surfaceRaised
 	bar.BackgroundTransparency = 0.02
 	bar.BorderSizePixel = 0
@@ -461,7 +471,7 @@ function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y
 
 	if newMode == "Citizen" and not shownCitizenTip then
 		shownCitizenTip = true
-		Notify.push("Citizen Mode: walk the city · F interact · C inspect people · G garage", "info")
+		Notify.push("Citizen mode: walk up to a door or vehicle to interact.", "info")
 	end
 	if citizenPanel and newMode == "Manager" then
 		citizenPanel.Visible = false
@@ -473,77 +483,105 @@ function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y
 	end
 end
 
+local requestingMode = false
+local interacting = false
+
 function GameplayModeController.requestMode(target: string)
+	if requestingMode or interacting then
+		return
+	end
+	requestingMode = true
 	task.spawn(function()
 		local ok, result = pcall(function()
 			return remotes.SetGameplayMode:InvokeServer(target)
 		end)
-		if ok and result and result.ok then
-			GameplayModeController.applyMode(result.mode or target, result.spawn)
-			-- Auto-enter nearest vehicle when requesting Drive/Fly
-			if target == "Drive" or target == "Fly" then
-				task.wait(0.35)
-				local idResult = remotes.RequestNearestVehicle:InvokeServer(target)
-				if idResult and idResult.ok and idResult.vehicleId then
-					local enter = remotes.EnterVehicle:InvokeServer(idResult.vehicleId)
-					if enter and enter.ok then
-						Notify.push(enter.message or "Entered", "success")
-						if enter.kind == "Heli" or enter.kind == "Plane" then
-							mode = "Fly"
-							startAircraftInput()
-							updateHud()
-						else
-							mode = "Drive"
-							updateHud()
-						end
-					else
-						Notify.push((enter and enter.message) or "No vehicle nearby — walk to a car/pad", "warning")
-					end
-				else
-					Notify.push((idResult and idResult.message) or "Spawn near cars (center-south) or helipad", "info")
-				end
-			end
-			Notify.push("Switched to " .. target, "info")
-		else
-			Notify.push((result and result.message) or "Mode switch failed", "error")
+		if not ok or not result or not result.ok then
+			requestingMode = false
+			Notify.push((ok and result and result.message) or "Could not switch modes. Try again.", "error")
+			return
 		end
+		-- The server already positions the character on mode changes.
+		GameplayModeController.applyMode(result.mode or target)
+		if target ~= "Drive" and target ~= "Fly" then
+			requestingMode = false
+			return
+		end
+
+		local boarded, entry = pcall(function()
+			local nearby = remotes.RequestNearestVehicle:InvokeServer(target)
+			if not nearby or not nearby.ok or not nearby.vehicleId then
+				return nearby
+			end
+			return remotes.EnterVehicle:InvokeServer(nearby.vehicleId)
+		end)
+		if boarded and entry and entry.ok then
+			requestingMode = false
+			Notify.push(entry.message or "Vehicle ready", "success")
+			return
+		end
+		local returned, citizen = pcall(function()
+			return remotes.SetGameplayMode:InvokeServer("Citizen")
+		end)
+		if returned and citizen and citizen.ok then
+			GameplayModeController.applyMode("Citizen")
+		end
+		requestingMode = false
+		Notify.push(
+			if target == "Fly" then "Could not board an aircraft. Walk up to one and use its Pilot prompt."
+				else "Could not board a car. Walk up to a parked one and use its Drive prompt.",
+			"warning"
+		)
 	end)
 end
 
-function GameplayModeController.tryInteract()
-	if mode == "Manager" then
+local function boardNearbyVehicle(vehicleId: string)
+	local ok, result = pcall(function()
+		return remotes.EnterVehicle:InvokeServer(vehicleId)
+	end)
+	if not ok or not result or not result.ok then
+		Notify.push((ok and result and result.message) or "Could not board this vehicle. Try again.", "warning")
 		return
 	end
+	mode = if result.kind == "Car" then "Drive" else "Fly"
+	if mode == "Fly" then
+		startAircraftInput()
+	end
+	updateHud()
+	Notify.push(result.message or "Vehicle ready", "success")
+end
+
+function GameplayModeController.tryInteract()
+	if mode == "Manager" or requestingMode or interacting then
+		return
+	end
+	if mode == "Citizen" and InteriorController.tryInteract() then
+		return
+	end
+	interacting = true
 	task.spawn(function()
-		-- If in vehicle, exit
-		local exit = remotes.ExitVehicle:InvokeServer()
-		if exit and exit.ok then
+		local ok, result = pcall(function()
+			return remotes.ExitVehicle:InvokeServer()
+		end)
+		if not ok then
+			interacting = false
+			Notify.push("Could not reach the vehicle service. Try again.", "warning")
+			return
+		end
+		if result and result.ok then
+			interacting = false
 			Notify.push("Exited vehicle", "info")
 			GameplayModeController.requestMode("Citizen")
 			return
 		end
-		local exitInt = remotes.ExitInterior:InvokeServer()
-		if exitInt and exitInt.ok then
-			Notify.push("Back on the street", "info")
-			return
+		local found, nearby = pcall(function()
+			return remotes.RequestNearestVehicle:InvokeServer("Any")
+		end)
+		if found and nearby and nearby.ok and nearby.vehicleId then
+			boardNearbyVehicle(nearby.vehicleId)
+		else
+			Notify.push("Move closer to a door or parked vehicle to interact.", "info")
 		end
-		-- Enter nearest vehicle
-		local idResult = remotes.RequestNearestVehicle:InvokeServer("Any")
-		if idResult and idResult.ok and idResult.vehicleId then
-			local enter = remotes.EnterVehicle:InvokeServer(idResult.vehicleId)
-			if enter and enter.ok then
-				Notify.push(enter.message or "Entered", "success")
-				if enter.kind == "Car" then
-					mode = "Drive"
-				else
-					mode = "Fly"
-					startAircraftInput()
-				end
-				updateHud()
-				return
-			end
-		end
-		Notify.push("Nothing to interact with — approach a car, aircraft, or building entrance", "info")
+		interacting = false
 	end)
 end
 
@@ -565,33 +603,54 @@ end
 
 function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 	remotes = remoteMap
+	InteriorController.init(remoteMap)
+	local activePrompts: { [ProximityPrompt]: boolean } = {}
+	local function bindPrompt(prompt: ProximityPrompt)
+		if prompt.Name == "EnterInteriorPrompt" or prompt.Name == "ExitPrompt" or prompt.Name == "GaragePrompt"
+			or prompt.ActionText == GameplayModeConfig.DRIVE_PROMPT or prompt.ActionText == GameplayModeConfig.FLY_PROMPT
+		then
+			activePrompts[prompt] = true
+			prompt.KeyboardKeyCode = Keybinds.key("interact")
+		end
+	end
+	ProximityPromptService.PromptShown:Connect(bindPrompt)
+	ProximityPromptService.PromptHidden:Connect(function(prompt)
+		activePrompts[prompt] = nil
+	end)
+	Keybinds.changed:Connect(function()
+		for prompt in activePrompts do
+			bindPrompt(prompt)
+		end
+		updateHud()
+	end)
+	UserInputService.WindowFocusReleased:Connect(function()
+		table.clear(keys)
+	end)
 	buildModeHud()
 
-	remotes.GameplayModeChanged.OnClientEvent:Connect(function(payload)
-		if typeof(payload) == "table" and typeof(payload.mode) == "string" then
-			GameplayModeController.applyMode(payload.mode, payload.spawn)
-		end
-	end)
-
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or UserInputService:GetFocusedTextBox() then
+		if processed or Keybinds.isCapturing() or UserInputService:GetFocusedTextBox() then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.ButtonX and mode == "Citizen" then
+			InteriorController.tryInteract()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			keys[input.KeyCode] = true
-			if input.KeyCode == Enum.KeyCode.M then
+			if Keybinds.matches("mode", input.KeyCode) then
 				if mode == "Manager" then
 					GameplayModeController.requestMode("Citizen")
 				else
 					GameplayModeController.requestMode("Manager")
 				end
-			elseif input.KeyCode == Enum.KeyCode.F then
+			elseif Keybinds.matches("interact", input.KeyCode) then
 				GameplayModeController.tryInteract()
-			elseif input.KeyCode == Enum.KeyCode.G then
+			elseif mode ~= "Manager" and Keybinds.matches("garage", input.KeyCode) then
 				GameplayModeController.toggleGarage()
-			elseif input.KeyCode == Enum.KeyCode.C and mode ~= "Manager" then
+			elseif Keybinds.matches("citizen", input.KeyCode) and mode ~= "Manager" then
 				GameplayModeController.inspectNearestCitizen()
-			elseif input.KeyCode == Enum.KeyCode.V and mode ~= "Manager" then
+			elseif Keybinds.matches("perspective", input.KeyCode) and mode ~= "Manager" then
 				firstPerson = not firstPerson
 				applyCitizenCamera()
 				Notify.push(if firstPerson then "First person" else "Third person", "info")
@@ -604,58 +663,34 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 
-	-- ProximityPrompt wiring
-	Workspace.DescendantAdded:Connect(function(inst)
-		if inst:IsA("ProximityPrompt") then
-			inst.Triggered:Connect(function(who)
-				if who ~= player then
-					return
-				end
-				if inst.Name == "EnterInteriorPrompt" then
-					local bid = inst:GetAttribute("BuildingId")
-					if typeof(bid) == "string" then
+	-- Handle prompts already present at join as well as streamed instances.
+	ProximityPromptService.PromptTriggered:Connect(function(inst, who)
+		if who ~= player or requestingMode or Keybinds.isCapturing() then
+			return
+		end
+		if mode == "Citizen" and InteriorController.handlePrompt(inst) then
+			return
+		end
+		if inst.Name == "GaragePrompt" then
+			GameplayModeController.toggleGarage()
+		elseif
+			mode ~= "Manager"
+			and (inst.ActionText == GameplayModeConfig.DRIVE_PROMPT or inst.ActionText == GameplayModeConfig.FLY_PROMPT)
+		then
+			local parent = inst.Parent
+			if parent and parent:IsA("BasePart") then
+				local model = parent.Parent
+				if model and model:IsA("Model") then
+					local vid = model:GetAttribute("VehicleId")
+					if typeof(vid) == "string" and not interacting then
+						interacting = true
 						task.spawn(function()
-							local r = remotes.EnterInterior:InvokeServer(bid)
-							Notify.push((r and r.message) or "Enter", if r and r.ok then "success" else "error")
+							boardNearbyVehicle(vid)
+							interacting = false
 						end)
 					end
-				elseif inst.Name == "ExitPrompt" then
-					task.spawn(function()
-						local r = remotes.ExitInterior:InvokeServer()
-						Notify.push((r and r.message) or "Exit", if r and r.ok then "success" else "error")
-					end)
-				elseif inst.Name == "GaragePrompt" then
-					GameplayModeController.toggleGarage()
-				elseif
-					inst.ActionText == GameplayModeConfig.DRIVE_PROMPT
-					or inst.ActionText == GameplayModeConfig.FLY_PROMPT
-				then
-					local parent = inst.Parent
-					if parent and parent:IsA("BasePart") then
-						local model = parent.Parent
-						if model and model:IsA("Model") then
-							local vid = model:GetAttribute("VehicleId")
-							if typeof(vid) == "string" then
-								task.spawn(function()
-									local r = remotes.EnterVehicle:InvokeServer(vid)
-									if r and r.ok then
-										Notify.push(r.message or "Entered", "success")
-										if r.kind == "Car" then
-											mode = "Drive"
-										else
-											mode = "Fly"
-											startAircraftInput()
-										end
-										updateHud()
-									else
-										Notify.push((r and r.message) or "Failed", "error")
-									end
-								end)
-							end
-						end
-					end
 				end
-			end)
+			end
 		end
 	end)
 

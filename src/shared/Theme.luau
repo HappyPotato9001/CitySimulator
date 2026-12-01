@@ -152,7 +152,7 @@ end
 Theme.Layout = {
 	topBarHeight = 64,
 	toolbarHeight = 60, -- category dock — keep city view clear
-	contextPanelHeight = 140,
+	contextPanelHeight = 148,
 	panelWidth = 300,
 	notifyWidth = 300,
 	inspectWidth = 280,

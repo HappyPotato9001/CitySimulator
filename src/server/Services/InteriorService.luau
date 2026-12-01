@@ -1,284 +1,393 @@
 --!strict
---[[
-	Phase 11 — modular enterable interiors (teleport rooms).
-	Representative set only; extensible via INTERIOR_TYPES.
-]]
-
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
-local Config = require(ReplicatedStorage.Shared.Config)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local InteriorRules = require(ReplicatedStorage.Shared.InteriorRules)
 local Types = require(ReplicatedStorage.Shared.Types)
 
-local MapService = require(script.Parent.MapService)
 local BuildingService = require(script.Parent.BuildingService)
+local EnvironmentService = require(script.Parent.EnvironmentService)
+local InteriorRoom = require(script.Parent.InteriorRoom)
+local MapService = require(script.Parent.MapService)
+local TerrainService = require(script.Parent.TerrainService)
+local CitizenPresentationService = require(script.Parent.CitizenPresentationService)
 
 local InteriorService = {}
-
+type Room = { model: Model, origin: Vector3, slot: number, light: PointLight, occupants: number }
 type Session = {
-	buildingId: string,
+	id: string,
+	room: Room,
+	spawnSlot: number,
+	character: Model,
 	returnCFrame: CFrame,
-	interiorType: string,
+	died: RBXScriptConnection?,
 }
 
-local folder: Folder? = nil
-local rooms: { [string]: Model } = {} -- interiorType → room model
-local sessions: { [number]: Session } = {} -- userId
+local rooms: { [string]: Room } = {}
+local sessions: { [Player]: Session } = {}
+local pendingReturns: { [Player]: { cf: CFrame, previousCharacter: Model? } } = {}
+local folder: Folder
+local closed = false
+local lowQuality = false
+local readLowQuality: (() -> boolean)? = nil
 
-local function ensureFolder(): Folder
-	local city = MapService.getCityFolder()
-	local existing = city:FindFirstChild(GameplayModeConfig.FOLDER_INTERIORS)
-	if existing and existing:IsA("Folder") then
-		folder = existing
-		return existing
-	end
-	local f = Instance.new("Folder")
-	f.Name = GameplayModeConfig.FOLDER_INTERIORS
-	f.Parent = city
-	folder = f
-	return f
+local function doorwayFor(id: string): Attachment?
+	local model = BuildingService.getBuildingModel(id)
+	local entrance = model and model.Parent and model:FindFirstChild("Entrance")
+	local attachment = entrance and entrance:FindFirstChild("InteriorDoor")
+	return if attachment and attachment:IsA("Attachment") then attachment else nil
 end
 
-local function makeRoom(name: string, index: number, color: Color3): Model
-	local model = Instance.new("Model")
-	model.Name = "Interior_" .. name
-	local origin = Vector3.new(index * 60, GameplayModeConfig.INTERIOR_Y, 0)
-
-	local floor = Instance.new("Part")
-	floor.Name = "Floor"
-	floor.Anchored = true
-	floor.CanCollide = true
-	floor.Size = Vector3.new(28, 1, 28)
-	floor.Material = Enum.Material.Wood
-	floor.Color = Color3.fromRGB(120, 95, 70)
-	floor.Position = origin
-	floor.Parent = model
-
-	local ceiling = Instance.new("Part")
-	ceiling.Name = "Ceiling"
-	ceiling.Anchored = true
-	ceiling.CanCollide = true
-	ceiling.Size = Vector3.new(28, 0.5, 28)
-	ceiling.Material = Enum.Material.Concrete
-	ceiling.Color = Color3.fromRGB(200, 200, 205)
-	ceiling.Position = origin + Vector3.new(0, 10, 0)
-	ceiling.Parent = model
-
-	for _, wall in
-		{
-			{ Vector3.new(28, 10, 1), Vector3.new(0, 5, 14) },
-			{ Vector3.new(28, 10, 1), Vector3.new(0, 5, -14) },
-			{ Vector3.new(1, 10, 28), Vector3.new(14, 5, 0) },
-			{ Vector3.new(1, 10, 28), Vector3.new(-14, 5, 0) },
-		}
-	do
-		local w = Instance.new("Part")
-		w.Name = "Wall"
-		w.Anchored = true
-		w.CanCollide = true
-		w.Size = wall[1]
-		w.Color = color
-		w.Material = Enum.Material.SmoothPlastic
-		w.Position = origin + wall[2]
-		w.Parent = model
-	end
-
-	-- Door opening (gap on -Z) + exit pad
-	local exitPad = Instance.new("Part")
-	exitPad.Name = "ExitPad"
-	exitPad.Anchored = true
-	exitPad.CanCollide = true
-	exitPad.Size = Vector3.new(4, 0.3, 2)
-	exitPad.Color = Color3.fromRGB(80, 140, 200)
-	exitPad.Material = Enum.Material.Neon
-	exitPad.Position = origin + Vector3.new(0, 0.65, -12)
-	exitPad.Parent = model
-
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "ExitPrompt"
-	prompt.ActionText = GameplayModeConfig.EXIT_PROMPT
-	prompt.ObjectText = "Street"
-	prompt.MaxActivationDistance = 10
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = exitPad
-
-	-- Simple furniture
-	local tablePart = Instance.new("Part")
-	tablePart.Name = "Table"
-	tablePart.Anchored = true
-	tablePart.CanCollide = true
-	tablePart.Size = Vector3.new(6, 1.2, 3)
-	tablePart.Color = Color3.fromRGB(90, 70, 50)
-	tablePart.Material = Enum.Material.Wood
-	tablePart.Position = origin + Vector3.new(0, 1.1, 2)
-	tablePart.Parent = model
-
-	local light = Instance.new("PointLight")
-	light.Brightness = 1.5
-	light.Range = 24
-	light.Parent = ceiling
-
-	local spawn = Instance.new("Part")
-	spawn.Name = "Spawn"
-	spawn.Anchored = true
-	spawn.CanCollide = false
-	spawn.Transparency = 1
-	spawn.Size = Vector3.new(2, 1, 2)
-	spawn.Position = origin + Vector3.new(0, 3, -6)
-	spawn.Parent = model
-
-	model.PrimaryPart = floor
-	model:SetAttribute("InteriorType", name)
-	model.Parent = folder
-	return model
+local function rootFor(character: Model?): BasePart?
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	return if root and root:IsA("BasePart") then root else nil
 end
 
-local function resolveInteriorType(building: Types.BuildingData): string?
-	if building.zoneType == "Residential" then
-		if building.level >= 3 then
-			return "ApartmentLobby"
-		end
-		return "House"
-	elseif building.zoneType == "Commercial" then
-		if building.level >= 4 then
-			return "OfficeLobby"
-		end
-		return "Shop"
-	end
-	return nil
+local function move(root: BasePart, cf: CFrame)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = cf
 end
 
-function InteriorService.buildRooms()
-	ensureFolder()
-	if folder then
-		folder:ClearAllChildren()
-	end
-	rooms = {}
-	local defs = {
-		{ "House", Color3.fromRGB(210, 200, 185) },
-		{ "Shop", Color3.fromRGB(180, 200, 220) },
-		{ "OfficeLobby", Color3.fromRGB(160, 170, 185) },
-		{ "PoliceLobby", Color3.fromRGB(90, 110, 150) },
-		{ "HospitalLobby", Color3.fromRGB(230, 235, 240) },
-		{ "ApartmentLobby", Color3.fromRGB(190, 185, 175) },
-	}
-	for i, def in defs do
-		rooms[def[1]] = makeRoom(def[1], i, def[2])
-	end
-	print("[InteriorService] Rooms ready")
-end
-
-function InteriorService.canEnterBuilding(buildingId: string): (boolean, string?)
-	local b = BuildingService.getBuildingById(buildingId)
-	if not b then
-		return false, "Building not found"
-	end
-	local t = resolveInteriorType(b)
-	if not t or not rooms[t] then
-		return false, "No interior for this building"
-	end
-	return true, t
-end
-
-function InteriorService.enter(player: Player, buildingId: string): Types.ActionResult
-	if sessions[player.UserId] then
-		return { ok = false, message = "Already inside" }
-	end
-	local ok, interiorType = InteriorService.canEnterBuilding(buildingId)
-	if not ok or not interiorType then
-		return { ok = false, message = interiorType or "Cannot enter" }
-	end
-	local character = player.Character
-	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	if not hrp or not hrp:IsA("BasePart") then
-		return { ok = false, message = "No character" }
-	end
-	local room = rooms[interiorType]
-	local spawn = room:FindFirstChild("Spawn")
-	if not spawn or not spawn:IsA("BasePart") then
-		return { ok = false, message = "Interior missing spawn" }
-	end
-	sessions[player.UserId] = {
-		buildingId = buildingId,
-		returnCFrame = hrp.CFrame,
-		interiorType = interiorType,
-	}
-	hrp.CFrame = spawn.CFrame + Vector3.new(0, 2, 0)
-	return { ok = true, message = "Entered " .. interiorType, interiorType = interiorType } :: any
-end
-
-function InteriorService.exit(player: Player): Types.ActionResult
-	local session = sessions[player.UserId]
-	if not session then
-		return { ok = false, message = "Not inside" }
-	end
-	local character = player.Character
-	local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	if hrp and hrp:IsA("BasePart") then
-		hrp.CFrame = session.returnCFrame
-	end
-	sessions[player.UserId] = nil
-	return { ok = true, message = "Exited to street" }
-end
-
-function InteriorService.isInside(player: Player): boolean
-	return sessions[player.UserId] ~= nil
-end
-
-function InteriorService.releasePlayer(player: Player)
-	if sessions[player.UserId] then
-		InteriorService.exit(player)
-	end
-end
-
---- Attach ProximityPrompt to building models that support interiors.
-function InteriorService.attachEntrancePrompts()
-	local city = MapService.getCityFolder()
-	local buildingsFolder = city:FindFirstChild(Config.FOLDER_BUILDINGS)
-	if not buildingsFolder then
+local function retryReturn(player: Player, character: Model?)
+	local pending = pendingReturns[player]
+	if not pending or character == pending.previousCharacter then
 		return
 	end
-	for _, model in buildingsFolder:GetChildren() do
-		if model:IsA("Model") then
-			local body = model:FindFirstChild("Body")
-			if body and body:IsA("BasePart") then
-				local bid = body:GetAttribute("BuildingId")
-				if typeof(bid) == "string" then
-					local can, _ = InteriorService.canEnterBuilding(bid)
-					if can then
-						local existing = body:FindFirstChild("EnterInteriorPrompt")
-						if not existing then
-							local prompt = Instance.new("ProximityPrompt")
-							prompt.Name = "EnterInteriorPrompt"
-							prompt.ActionText = GameplayModeConfig.ENTER_PROMPT
-							prompt.ObjectText = "Building"
-							prompt.MaxActivationDistance = GameplayModeConfig.INTERACTION_DISTANCE
-							prompt.RequiresLineOfSight = false
-							prompt.Parent = body
-							prompt:SetAttribute("BuildingId", bid)
-						end
-					end
-				end
+	local root = rootFor(character)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid and humanoid.Health > 0 and pcall(move, root, pending.cf) then
+		pendingReturns[player] = nil
+	end
+end
+
+local function returnAt(door: Attachment, root: BasePart, character: Model): CFrame
+	local facing = door.WorldCFrame.LookVector
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { character }
+	overlap.RespectCanCollide = true
+	for _, distance in { 2.5, 4, 6 } do
+		local point = door.WorldPosition + facing * distance
+		local x, z = GridUtil.worldToGrid(point)
+		if GridUtil.inBounds(x, z) then
+			local y = TerrainService.getWorldY(x, z) + GameplayModeConfig.CITIZEN_SPAWN_HEIGHT
+			local cf = CFrame.lookAlong(Vector3.new(point.X, y, point.Z), facing)
+			if #workspace:GetPartBoundsInBox(cf, Vector3.new(2.6, 4.2, 2.6), overlap) == 0 then
+				return cf
 			end
 		end
 	end
+	return root.CFrame + Vector3.new(0, 0.5, 0)
 end
 
-function InteriorService.init()
-	InteriorService.buildRooms()
-	Players.PlayerRemoving:Connect(function(player)
-		InteriorService.releasePlayer(player)
+local function updateStats()
+	if not RunService:IsStudio() then
+		return
+	end
+	local count, occupants, parts = 0, 0, 0
+	for _, room in rooms do
+		count += 1
+		occupants += room.occupants
+		for _, instance in room.model:GetDescendants() do
+			if instance:IsA("BasePart") then
+				parts += 1
+			end
+		end
+	end
+	folder:SetAttribute("ActiveInteriors", count)
+	folder:SetAttribute("InteriorOccupants", occupants)
+	folder:SetAttribute("InteriorParts", parts)
+end
+
+local function finish(player: Player, respawn: boolean)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	local root = rootFor(player.Character)
+	local returned = root ~= nil
+		and player.Character == session.character
+		and not respawn
+		and pcall(move, root, session.returnCFrame)
+	if not returned and player.Parent == Players then
+		pendingReturns[player] = {
+			cf = session.returnCFrame,
+			previousCharacter = if respawn then session.character else nil,
+		}
+	end
+	sessions[player] = nil
+	if session.died then
+		session.died:Disconnect()
+	end
+	player:SetAttribute("InteriorName", nil)
+	player:SetAttribute("InteriorDetails", nil)
+	local room = session.room
+	room.occupants -= 1
+	if room.occupants == 0 then
+		rooms[session.id] = nil
+		room.model:Destroy()
+	end
+	updateStats()
+end
+
+function InteriorService.evacuateAll()
+	for player in sessions do
+		finish(player, false)
+	end
+end
+
+local function refreshQuality()
+	local reader = readLowQuality
+	if reader then
+		local low = reader()
+		if low and not lowQuality then
+			InteriorService.evacuateAll()
+		end
+		lowQuality = low
+	end
+end
+
+local function evacuateBuilding(id: string)
+	for player, session in sessions do
+		if session.id == id then
+			finish(player, false)
+		end
+	end
+end
+
+local function describe(building: Types.BuildingData): string
+	if building.zoneType == "Residential" then
+		return string.format("Residents %d / %d", building.occupied, building.capacity)
+	end
+	local jobs = string.format("Jobs filled %d / %d", building.occupied, building.capacity)
+	if building.level < 4 then
+		return (if building.operational then "Open · " else "Closed · ") .. jobs
+	end
+	return jobs
+end
+
+function InteriorService.enter(player: Player, buildingId: any): Types.ActionResult
+	if not InteriorRules.validId(buildingId) then
+		return { ok = false, message = "Invalid building" }
+	end
+	if closed or not folder or not folder.Parent then
+		return { ok = false, message = "Building entry is unavailable right now" }
+	end
+	if pendingReturns[player] then
+		return { ok = false, message = "Returning to the street. Try again shortly." }
+	end
+	if sessions[player] then
+		return { ok = false, message = "You are already inside" }
+	end
+	local building = BuildingService.getBuildingById(buildingId)
+	local door = doorwayFor(buildingId)
+	if not building or building.largeBuilding or not door then
+		return { ok = false, message = "This entrance is no longer available" }
+	end
+	local character = player.Character
+	local root = rootFor(character)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not root or root.Anchored or not humanoid or humanoid.Health <= 0 or humanoid.SeatPart then
+		return { ok = false, message = "Walk up to the door on foot" }
+	end
+	local offset = root.Position - door.WorldPosition
+	if
+		not InteriorRules.canReach(
+			offset.Magnitude,
+			offset:Dot(door.WorldCFrame.LookVector),
+			GameplayModeConfig.INTERACTION_DISTANCE
+		)
+	then
+		return { ok = false, message = "Move closer to the front door" }
+	end
+
+	refreshQuality()
+	local room = rooms[buildingId]
+	local taken: { [number]: boolean } = {}
+	local count = 0
+	for _, active in rooms do
+		taken[active.slot] = true
+		count += 1
+	end
+	if not InteriorRules.canAdmit(lowQuality, count, if room then room.occupants else 0, room ~= nil) then
+		return { ok = false, message = "This interior is too busy. Try again shortly." }
+	end
+	local roomLimit, occupantLimit = InteriorRules.limits(lowQuality)
+	local occupiedSpawns: { [number]: boolean } = {}
+	if room then
+		for _, session in sessions do
+			if session.room == room then
+				occupiedSpawns[session.spawnSlot] = true
+			end
+		end
+	end
+	local spawnSlot = InteriorRules.firstFreeSlot(occupiedSpawns, occupantLimit)
+	if not spawnSlot then
+		return { ok = false, message = "This interior is too busy. Try again shortly." }
+	end
+	local kind = if building.zoneType == "Residential"
+		then (if building.level >= 3 then "Apartments" else "Home")
+		else (if building.level >= 4 then "Office" else "Shop")
+	local title = kind
+	local modelName = (BuildingService.getBuildingModel(buildingId) :: Model):GetAttribute("DisplayName")
+	if typeof(modelName) == "string" then
+		title = modelName
+	end
+	local returnCFrame = returnAt(door, root, character)
+	if not room then
+		local slot = InteriorRules.firstFreeSlot(taken, roomLimit)
+		if not slot then
+			return { ok = false, message = "This interior is too busy. Try again shortly." }
+		end
+		local origin = Vector3.new(slot * 64, GameplayModeConfig.INTERIOR_Y, 0)
+		local model = Instance.new("Model")
+		model.Name = "Interior_" .. buildingId
+		local ok, light = pcall(function()
+			local _, roomLight = InteriorRoom.build(
+				model,
+				origin,
+				kind,
+				title,
+				building.styleSeed or building.x * 131 + building.z,
+				lowQuality
+			)
+			roomLight.Brightness = if EnvironmentService.isNight() then 1.6 else 0.95
+			if not lowQuality and building.occupied > 0 then
+				CitizenPresentationService.addInteriorFigure(model, origin + Vector3.new(9, 1.6, -1))
+			end
+			model.Parent = folder
+			return roomLight
+		end)
+		if not ok then
+			model:Destroy()
+			warn("[InteriorService] Room generation failed", light)
+			return { ok = false, message = "This room could not be opened. Try again shortly." }
+		end
+		room = { model = model, origin = origin, slot = slot, light = light, occupants = 0 }
+		rooms[buildingId] = room
+	end
+
+	local session: Session =
+		{ id = buildingId, room = room, spawnSlot = spawnSlot, character = character, returnCFrame = returnCFrame }
+	sessions[player] = session
+	room.occupants += 1
+	session.died = humanoid.Died:Connect(function()
+		finish(player, true)
 	end)
-	-- Periodic prompt attach for new buildings
-	task.spawn(function()
-		while true do
-			task.wait(8)
-			pcall(InteriorService.attachEntrancePrompts)
+	local x = ((spawnSlot - 1) % 4 - 1.5) * 2.6
+	local z = if spawnSlot > 4 then -4 else -7
+	local ok = pcall(move, root, CFrame.new(room.origin + Vector3.new(x, 3.6, z)) * CFrame.Angles(0, math.pi, 0))
+	if not ok then
+		finish(player, false)
+		return { ok = false, message = "Could not enter this building" }
+	end
+	player:SetAttribute("InteriorDetails", describe(building))
+	player:SetAttribute("InteriorName", title)
+	updateStats()
+	return { ok = true, message = "Entered " .. title }
+end
+
+function InteriorService.exit(player: Player): Types.ActionResult
+	if not sessions[player] then
+		return { ok = false, message = "You are already outside" }
+	end
+	finish(player, false)
+	return { ok = true, message = "Returned to the street" }
+end
+
+function InteriorService.isInside(player: Player): boolean
+	return sessions[player] ~= nil
+end
+
+local function watchPlayer(player: Player)
+	player.CharacterRemoving:Connect(function()
+		finish(player, true)
+	end)
+	player.CharacterAdded:Connect(function(character)
+		local cf = pendingReturns[player]
+		if not cf then
+			return
+		end
+		character:WaitForChild("HumanoidRootPart", 5)
+		if player.Character == character and pendingReturns[player] == cf then
+			retryReturn(player, character)
 		end
 	end)
-	print("[InteriorService] Ready")
+end
+
+function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, sessionEnded: () -> boolean)
+	local city = MapService.getCityFolder()
+	folder = Instance.new("Folder")
+	folder.Name = GameplayModeConfig.FOLDER_INTERIORS
+	folder.Parent = city
+	BuildingService.setBeforeDemolish(evacuateBuilding)
+
+	Players.PlayerAdded:Connect(watchPlayer)
+	for _, player in Players:GetPlayers() do
+		watchPlayer(player)
+	end
+	local function endSession(leaving: Player?)
+		closed = true
+		InteriorService.evacuateAll()
+		for _, guest in Players:GetPlayers() do
+			if guest ~= leaving then
+				guest:SetAttribute("InteriorCitySessionEnded", true)
+			end
+		end
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		finish(player, false)
+		pendingReturns[player] = nil
+		if getOwner() == player then
+			endSession(player)
+		end
+	end)
+	game:BindToClose(function()
+		closed = true
+		InteriorService.evacuateAll()
+	end)
+
+	readLowQuality = isLow
+	refreshQuality()
+	task.spawn(function()
+		while true do
+			task.wait(0.5)
+			if not folder.Parent then
+				InteriorService.evacuateAll()
+			end
+			for player in pendingReturns do
+				retryReturn(player, player.Character)
+			end
+			refreshQuality()
+			if sessionEnded() and not closed then
+				endSession(nil)
+			end
+			local night = EnvironmentService.isNight()
+			for player, session in sessions do
+				local root = rootFor(player.Character)
+				local building = BuildingService.getBuildingById(session.id)
+				if not root or player.Character ~= session.character then
+					finish(player, true)
+				elseif
+					not folder.Parent
+					or not session.room.model.Parent
+					or not session.room.model:FindFirstChild("Floor")
+					or not building
+					or (root.Position - session.room.origin).Magnitude > 24
+				then
+					finish(player, false)
+				else
+					session.room.light.Brightness = if night then 1.6 else 0.95
+					player:SetAttribute("InteriorDetails", describe(building))
+				end
+			end
+		end
+	end)
+	updateStats()
 end
 
 return InteriorService

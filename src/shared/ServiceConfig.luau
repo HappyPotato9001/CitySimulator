@@ -258,6 +258,7 @@ ServiceConfig.DISTRICT_COLORS = {
 -- Disasters (optional, controlled)
 ----------------------------------------------------------------------
 ServiceConfig.DISASTERS_ENABLED = true
+ServiceConfig.EARLY_DISASTER_GRACE_DAYS = 120
 ServiceConfig.DISASTER_COOLDOWN_TICKS = 40
 ServiceConfig.STORM_CHANCE = 0.04
 ServiceConfig.STORM_DURATION_TICKS = 3

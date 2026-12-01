@@ -1,0 +1,9 @@
+--!strict
+-- Approved sound IDs can be assigned here. Empty slots remain silent.
+return {
+	click = "",
+	place = "",
+	bulldoze = "",
+	milestone = "",
+	alert = "",
+}

@@ -501,6 +501,18 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		zoneTypesByCell[zone.x .. "," .. zone.z] = zone.zoneType
 	end
 	local hasLargeBuilding = false
+	local largeFootprintCells: { [string]: boolean } = {}
+	if sourceVersion == 5 and typeof(blob.buildings) == "table" then
+		for _, building in blob.buildings do
+			if
+				typeof(building) == "table"
+				and building.largeBuilding ~= nil
+				and (not VALID_ZONES[building.zoneType] or building.zoneType ~= "Commercial")
+			then
+				return nil, { "Office tower record is invalid" }
+			end
+		end
+	end
 	if typeof(blob.buildings) == "table" then
 		for _, b in blob.buildings do
 			if #buildings >= SaveConfig.MAX_BUILDINGS then
@@ -516,6 +528,9 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local id = if typeof(b.id) == "string" then b.id else ("b" .. tostring(#buildings + 1))
 				local cellKey = x .. "," .. z
 				local largeBuilding = b.largeBuilding
+				if sourceVersion == 5 and largeFootprintCells[cellKey] and largeBuilding == nil then
+					return nil, { "Office tower footprint overlaps another building record" }
+				end
 				if originalVersion == 4 and largeBuilding ~= nil then
 					return nil, { "Large buildings require save schema v5" }
 				end
@@ -537,6 +552,13 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 						or roadSeen[cellKey]
 					then
 						return nil, { "Office tower anchor is invalid or occupied" }
+					end
+					if
+						clampInt(b.level, 1, Config.BUILDING_MAX_LEVEL, 1) ~= Config.BUILDING_MAX_LEVEL
+						or clampInt(b.capacity, 1, 500, Config.BUILDING_LEVELS[Config.BUILDING_MAX_LEVEL].capacity)
+							~= Config.BUILDING_LEVELS[Config.BUILDING_MAX_LEVEL].capacity
+					then
+						return nil, { "Office tower jobs must use the existing level 5 capacity" }
 					end
 					hasLargeBuilding = true
 				end
@@ -572,10 +594,12 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 								or roadSeen[footprintKey]
 								or (footprintKey ~= cellKey and bCells[footprintKey])
 								or zoneTypesByCell[footprintKey] ~= "Commercial"
+								or largeFootprintCells[footprintKey]
 							then
 								return nil, { "Office tower footprint is incomplete or overlaps another item" }
 							end
 							bCells[footprintKey] = true
+							largeFootprintCells[footprintKey] = true
 						end
 						safeBuilding.largeBuilding = {
 							templateId = LargeBuildingRules.TEMPLATE_ID,
@@ -588,6 +612,27 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		end
 	end
 	blob.buildings = buildings
+	if hasLargeBuilding then
+		for _, conduits in blob.utilities.conduits do
+			for _, cell in conduits do
+				if largeFootprintCells[cell.x .. "," .. cell.z] then
+					return nil, { "Office tower overlaps a utility conduit" }
+				end
+			end
+		end
+		for _, facility in blob.utilities.facilities do
+			local def = UtilityConfig.FACILITIES[facility.kind]
+			if def then
+				for dx = 0, def.size - 1 do
+					for dz = 0, def.size - 1 do
+						if largeFootprintCells[(facility.originX + dx) .. "," .. (facility.originZ + dz)] then
+							return nil, { "Office tower overlaps a utility facility" }
+						end
+					end
+				end
+			end
+		end
+	end
 	if sourceVersion == 5 and not hasLargeBuilding then
 		return nil, { "Save schema v5 requires at least one large building" }
 	elseif sourceVersion < 5 and hasLargeBuilding then
@@ -609,6 +654,9 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(s.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(s.z, 0, Config.MAP_CELLS - 1, -1)
 				local id = if typeof(s.id) == "string" then s.id else ("S" .. tostring(#stops + 1))
+				if sourceVersion == 5 and largeFootprintCells[x .. "," .. z] then
+					return nil, { "Office tower footprint overlaps a bus stop" }
+				end
 				if x >= 0 and z >= 0 and not stopIds[id] and not roadSeen[x .. "," .. z] then
 					stopIds[id] = true
 					table.insert(stops, {

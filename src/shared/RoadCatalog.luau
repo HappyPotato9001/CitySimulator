@@ -39,6 +39,7 @@ export type RoadTypeDef = {
 }
 
 RoadCatalog.DEFAULT = "Standard" :: RoadTypeId
+RoadCatalog.FIRST_CITY_ROAD = "Local" :: RoadTypeId
 
 RoadCatalog.TYPES = {
 	Local = {

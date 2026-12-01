@@ -10,6 +10,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
+local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
 
 local GridService = require(script.Parent.GridService)
 local EconomyService = require(script.Parent.EconomyService)
@@ -17,6 +19,7 @@ local MapService = require(script.Parent.MapService)
 local BuildingVisualFactory = require(script.Parent.BuildingVisualFactory)
 
 local BuildingService = {}
+local FirstCityRules = require(ReplicatedStorage.Shared.FirstCityRules)
 
 local buildings: { [string]: Types.BuildingData } = {}
 local buildingsByCell: { [Types.CellKey]: string } = {}
@@ -49,6 +52,18 @@ local function demandFor(zoneType: Types.ZoneType): number
 		return cachedDemand.commercial
 	end
 	return cachedDemand.industrial
+end
+
+local function hasBuildingRoadAccess(data: Types.BuildingData): boolean
+	if data.largeBuilding then
+		return LargeBuildingRules.hasValidFrontage(
+			data.x,
+			data.z,
+			data.largeBuilding.rotation,
+			GridService.hasEligibleZoningRoad
+		)
+	end
+	return GridService.hasRoadAccess(data.x, data.z)
 end
 
 local function statusLabel(status: Types.BuildingStatus): string
@@ -126,7 +141,11 @@ local function computeStatus(
 	zoneType: Types.ZoneType?,
 	current: Types.BuildingData?
 ): Types.BuildingStatus
-	if not GridService.hasRoadAccess(x, z) then
+	if current and current.largeBuilding then
+		if not hasBuildingRoadAccess(current) then
+			return "NoRoad"
+		end
+	elseif not GridService.hasRoadAccess(x, z) then
 		return "NoRoad"
 	end
 	if current and current.status == "Abandoned" then
@@ -196,12 +215,26 @@ function BuildingService.getBuildingById(id: string): Types.BuildingData?
 	return buildings[id]
 end
 
+function BuildingService.getBuildingModel(id: string): Model?
+	return buildingModels[id]
+end
+
+local beforeDemolish: ((string) -> ())? = nil
+
+function BuildingService.setBeforeDemolish(callback: (string) -> ())
+	beforeDemolish = callback
+end
+
 function BuildingService.getBuildingAt(x: number, z: number): Types.BuildingData?
 	local id = buildingsByCell[GridUtil.cellKey(x, z)]
 	if not id then
 		return nil
 	end
 	return buildings[id]
+end
+
+function BuildingService.hasRoadAccess(data: Types.BuildingData): boolean
+	return hasBuildingRoadAccess(data)
 end
 
 function BuildingService.getBuildings(): { [string]: Types.BuildingData }
@@ -255,7 +288,7 @@ function BuildingService.computeAggregates(): Types.CityAggregates
 		if data.status == "Abandoned" then
 			agg.abandonedCount += 1
 		end
-		if GridService.hasRoadAccess(data.x, data.z) then
+		if hasBuildingRoadAccess(data) then
 			roadOk += 1
 		end
 
@@ -402,29 +435,156 @@ function BuildingService.removeBuilding(x: number, z: number, doRefund: boolean)
 		return false
 	end
 	local data = buildings[id]
+	if not data then
+		return false
+	end
 	local model = buildingModels[id]
+	if beforeDemolish then
+		beforeDemolish(id)
+	end
 	if model then
 		model:Destroy()
 	end
 	buildings[id] = nil
 	buildingModels[id] = nil
-	buildingsByCell[key] = nil
-	GridService.setBuilding(x, z, nil)
-
 	local ZoningService = require(script.Parent.ZoningService)
-	ZoningService.setBuildingId(x, z, nil)
+	local occupiedCells = if data.largeBuilding then LargeBuildingRules.cells(data.x, data.z) else { { x = data.x, z = data.z } }
+	for _, cell in occupiedCells do
+		local cellKey = GridUtil.cellKey(cell.x, cell.z)
+		buildingsByCell[cellKey] = nil
+		GridService.setBuilding(cell.x, cell.z, nil)
+		ZoningService.setBuildingId(cell.x, cell.z, nil)
+	end
 
-	if doRefund and data then
-		local refund = math.floor(Config.ZONE_COST_PER_CELL * Config.BULLDOZE_BUILDING_REFUND_PERCENT)
+	if doRefund then
+		local baseCost = if data.largeBuilding
+			then LargeBuildingRules.constructionCost(Config.ZONE_COST_PER_CELL)
+			else Config.ZONE_COST_PER_CELL
+		local refund = LargeBuildingRules.demolitionRefund(baseCost, Config.BULLDOZE_BUILDING_REFUND_PERCENT)
 		EconomyService.refund(refund, "Building demolition refund")
+	end
+	if data.largeBuilding then
+		require(script.Parent.ConstructionHistoryService).clear()
 	end
 
 	recountToEconomy()
-	local zone = ZoningService.getZone(x, z)
-	if zone then
-		updateLotIndicator(x, z, computeStatus(x, z, zone.zoneType, nil))
+	for _, cell in occupiedCells do
+		local zone = ZoningService.getZone(cell.x, cell.z)
+		if zone then
+			updateLotIndicator(cell.x, cell.z, computeStatus(cell.x, cell.z, zone.zoneType, nil))
+		end
 	end
 	return true
+end
+
+function BuildingService.placeOfficeTower(
+	_player: Player,
+	x: number,
+	z: number,
+	rotation: number
+): Types.ActionResult
+	if not ReleaseConfig.ENABLE_LARGE_BUILDINGS then
+		return { ok = false, message = "Large buildings are not available yet" }
+	end
+	if
+		typeof(x) ~= "number"
+		or typeof(z) ~= "number"
+		or typeof(rotation) ~= "number"
+		or x % 1 ~= 0
+		or z % 1 ~= 0
+	then
+		return { ok = false, message = "Invalid tower placement request" }
+	end
+	if not GridUtil.inBounds(x, z) or not LargeBuildingRules.isRotation(rotation) then
+		return { ok = false, message = "Choose a valid tower position and rotation" }
+	end
+	local ZoningService = require(script.Parent.ZoningService)
+	local function inspectCell(cellX: number, cellZ: number): LargeBuildingRules.CellState
+		local occ = GridService.get(cellX, cellZ)
+		local zone = ZoningService.getZone(cellX, cellZ)
+		return {
+			zoneType = if zone then zone.zoneType else nil,
+			hasRoad = occ.hasRoad,
+			hasBuilding = occ.buildingId ~= nil,
+			hasUtility = occ.utilityConduit ~= nil or occ.utilityFacilityId ~= nil,
+			hasBusStop = occ.busStopId ~= nil,
+		}
+	end
+	local ok, reason = LargeBuildingRules.validatePlacement(
+		x,
+		z,
+		rotation,
+		Config.MAP_CELLS,
+		inspectCell,
+		GridService.hasEligibleZoningRoad
+	)
+	if not ok then
+		return { ok = false, message = reason or "Invalid tower site" }
+	end
+
+	local level = Config.BUILDING_MAX_LEVEL
+	local levelInfo = Config.BUILDING_LEVELS[level]
+	local cost = LargeBuildingRules.constructionCost(Config.ZONE_COST_PER_CELL)
+	if not EconomyService.canAfford(cost) then
+		return { ok = false, message = "Insufficient funds", cost = cost }
+	end
+	local id = string.format("b%d", nextId)
+	local data: Types.BuildingData = {
+		id = id,
+		x = x,
+		z = z,
+		zoneType = "Commercial",
+		level = level,
+		capacity = levelInfo.capacity,
+		occupied = 0,
+		status = "Ok",
+		upgradeProgress = 0,
+		abandonmentProgress = 0,
+		landValue = Config.LAND_VALUE_BASE,
+		operational = true,
+		styleSeed = x * 73856093 + z * 19349663 + nextId * 83492791,
+		largeBuilding = { templateId = LargeBuildingRules.TEMPLATE_ID, rotation = rotation },
+		utilities = {
+			powerConnected = false,
+			powerSupplied = false,
+			waterConnected = false,
+			waterSupplied = false,
+			sewageConnected = false,
+			sewageCollected = false,
+			powerDemand = 0,
+			waterDemand = 0,
+			sewageOutput = 0,
+			activityMultiplier = 1,
+		},
+	}
+	local buildOk, modelOrError = pcall(BuildingVisualFactory.build, data)
+	if not buildOk then
+		warn("[BuildingService] Office tower visual creation failed:", modelOrError)
+		return { ok = false, message = "The tower could not be built here. No money was taken." }
+	end
+	local model = modelOrError :: Model
+	if not EconomyService.trySpend(cost, "Office tower construction") then
+		model:Destroy()
+		return { ok = false, message = "Insufficient funds", cost = cost }
+	end
+
+	require(script.Parent.ConstructionHistoryService).clear()
+	nextId += 1
+	buildings[id] = data
+	for _, cell in LargeBuildingRules.cells(x, z) do
+		buildingsByCell[GridUtil.cellKey(cell.x, cell.z)] = id
+		GridService.setBuilding(cell.x, cell.z, id)
+		ZoningService.setBuildingId(cell.x, cell.z, id)
+	end
+	model.Parent = buildingsFolder()
+	buildingModels[id] = model
+	recountToEconomy()
+	return {
+		ok = true,
+		message = "Office tower placed. Jobs and occupancy use the city simulation.",
+		cost = cost,
+		money = EconomyService.getMoney(),
+	}
 end
 
 function BuildingService.spawnBuilding(
@@ -626,7 +786,7 @@ end
 --- Gradual residential occupancy + abandonment / recovery for all buildings.
 function BuildingService.updateOccupancyAndAbandonment()
 	for _, data in buildings do
-		local roadOk = GridService.hasRoadAccess(data.x, data.z)
+		local roadOk = hasBuildingRoadAccess(data)
 		local d = demandFor(data.zoneType)
 
 		-- Status / abandonment
@@ -764,6 +924,13 @@ end
 function BuildingService.growthTick()
 	local ZoningService = require(script.Parent.ZoningService)
 	local lots = ZoningService.getDevelopableLots()
+	local homes = 0
+	for _, building in buildings do
+		if building.zoneType == "Residential" then
+			homes += 1
+			break
+		end
+	end
 
 	for i = #lots, 2, -1 do
 		local j = math.random(1, i)
@@ -785,9 +952,14 @@ function BuildingService.growthTick()
 		updateLotIndicator(lot.x, lot.z, nil)
 
 		local chance = Config.GROW_BASE_CHANCE * (d / 100)
-		if math.random() <= chance then
+		if FirstCityRules.firstHome(lot.zoneType == "Residential", homes, d, Config.FIRST_HOME_MIN_DEMAND)
+			or math.random() <= chance
+		then
 			if BuildingService.spawnBuilding(lot.x, lot.z, lot.zoneType, 1) then
 				grown += 1
+				if lot.zoneType == "Residential" then
+					homes += 1
+				end
 			end
 		end
 		if grown >= Config.BUILDING_GROW_MAX_PER_TICK then
@@ -836,6 +1008,7 @@ function BuildingService.exportBuildings(): {
 		landValue: number,
 		operational: boolean,
 		styleSeed: number?,
+		largeBuilding: { templateId: string, rotation: number }?,
 	}
 }
 	local list = {}
@@ -854,6 +1027,7 @@ function BuildingService.exportBuildings(): {
 			landValue = b.landValue,
 			operational = b.operational,
 			styleSeed = b.styleSeed,
+			largeBuilding = if b.largeBuilding then table.clone(b.largeBuilding) else nil,
 		})
 	end
 	return list
@@ -874,6 +1048,7 @@ function BuildingService.restoreBuilding(raw: {
 	landValue: number,
 	operational: boolean,
 	styleSeed: number?,
+	largeBuilding: { templateId: string, rotation: number }?,
 }): boolean
 	local x, z = math.floor(raw.x), math.floor(raw.z)
 	if not GridUtil.inBounds(x, z) then
@@ -881,6 +1056,36 @@ function BuildingService.restoreBuilding(raw: {
 	end
 	if GridService.hasBuilding(x, z) or GridService.hasRoad(x, z) then
 		return false
+	end
+	if raw.largeBuilding and not ReleaseConfig.ENABLE_LARGE_BUILDINGS then
+		return false
+	end
+	local footprintCells = if raw.largeBuilding then LargeBuildingRules.cells(x, z) else { { x = x, z = z } }
+	local ZoningService = require(script.Parent.ZoningService)
+	if raw.largeBuilding then
+		if
+			raw.zoneType ~= "Commercial"
+			or raw.largeBuilding.templateId ~= LargeBuildingRules.TEMPLATE_ID
+			or not LargeBuildingRules.isRotation(raw.largeBuilding.rotation)
+		then
+			return false
+		end
+		for _, cell in footprintCells do
+			local occ = GridService.get(cell.x, cell.z)
+			local zone = ZoningService.getZone(cell.x, cell.z)
+			if
+				not GridUtil.inBounds(cell.x, cell.z)
+				or occ.hasRoad
+				or occ.buildingId
+				or occ.utilityConduit
+				or occ.utilityFacilityId
+				or occ.busStopId
+				or not zone
+				or zone.zoneType ~= "Commercial"
+			then
+				return false
+			end
+		end
 	end
 	local level = math.clamp(math.floor(raw.level), 1, Config.BUILDING_MAX_LEVEL)
 	local levelInfo = Config.BUILDING_LEVELS[level]
@@ -916,6 +1121,9 @@ function BuildingService.restoreBuilding(raw: {
 		landValue = math.clamp(math.floor(raw.landValue or Config.LAND_VALUE_BASE), 0, 100),
 		operational = raw.operational ~= false,
 		styleSeed = raw.styleSeed or (x * 73856093 + z * 19349663),
+		largeBuilding = if raw.largeBuilding
+			then { templateId = raw.largeBuilding.templateId, rotation = raw.largeBuilding.rotation }
+			else nil,
 		utilities = {
 			powerConnected = false,
 			powerSupplied = false,
@@ -931,15 +1139,18 @@ function BuildingService.restoreBuilding(raw: {
 	}
 
 	-- Ensure zone exists
-	local ZoningService = require(script.Parent.ZoningService)
-	if not ZoningService.getZone(x, z) then
+	if raw.largeBuilding and not ZoningService.getZone(x, z) then
+		return false
+	elseif not ZoningService.getZone(x, z) then
 		ZoningService.restoreZones({ { x = x, z = z, zoneType = raw.zoneType, buildingId = nil } })
 	end
 
 	buildings[id] = data
-	buildingsByCell[GridUtil.cellKey(x, z)] = id
-	GridService.setBuilding(x, z, id)
-	ZoningService.setBuildingId(x, z, id)
+	for _, cell in footprintCells do
+		buildingsByCell[GridUtil.cellKey(cell.x, cell.z)] = id
+		GridService.setBuilding(cell.x, cell.z, id)
+		ZoningService.setBuildingId(cell.x, cell.z, id)
+	end
 	rebuildVisual(data)
 	return true
 end

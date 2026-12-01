@@ -155,6 +155,7 @@ function ZoningService.placeZones(
 	end
 
 	local newCells = {}
+	local blocked: Types.GridCoord? = nil
 	for _, cell in cells do
 		local existing = zoneData[GridUtil.cellKey(cell.x, cell.z)]
 		if existing and existing.zoneType == zt and not existing.buildingId then
@@ -165,8 +166,8 @@ function ZoningService.placeZones(
 		if can then
 			-- Replacing a different empty zone is allowed.
 			table.insert(newCells, cell)
-		elseif reason and not GridService.hasRoad(cell.x, cell.z) and not GridService.hasBuilding(cell.x, cell.z) then
-			-- ignore
+		elseif reason and not blocked then
+			blocked = cell
 		end
 	end
 
@@ -180,6 +181,9 @@ function ZoningService.placeZones(
 	end
 
 	if #placeable == 0 then
+		if blocked then
+			return { ok = false, message = "No valid cells to zone", blockedX = blocked.x, blockedZ = blocked.z }
+		end
 		return { ok = false, message = "No valid cells to zone" }
 	end
 
@@ -268,12 +272,16 @@ function ZoningService.getAllZones(): { [Types.CellKey]: Types.ZoneCellData }
 	return zoneData
 end
 
-function ZoningService.getZoneCount(): number
-	local n = 0
-	for _ in zoneData do
-		n += 1
+function ZoningService.getZoneCount(): (number, number)
+	local total = 0
+	local residential = 0
+	for _, cell in zoneData do
+		total += 1
+		if cell.zoneType == "Residential" then
+			residential += 1
+		end
 	end
-	return n
+	return total, residential
 end
 
 --- Empty zoned lots suitable for development.

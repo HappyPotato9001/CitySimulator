@@ -11,13 +11,64 @@ local Workspace = game:GetService("Workspace")
 
 print("[Client] City Simulator boot starting...")
 
+local function showStartupError(message: string)
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui", 5)
+	if not playerGui or playerGui:FindFirstChild("CityStartupError") then
+		return
+	end
+	local errorGui = Instance.new("ScreenGui")
+	errorGui.Name = "CityStartupError"
+	errorGui.ResetOnSpawn = false
+	errorGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	errorGui.DisplayOrder = 1100
+
+	local backdrop = Instance.new("Frame")
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(20, 45, 52)
+	backdrop.BorderSizePixel = 0
+	backdrop.Active = true
+	backdrop.Parent = errorGui
+
+	local title = Instance.new("TextLabel")
+	title.AnchorPoint = Vector2.new(0.5, 1)
+	title.Position = UDim2.fromScale(0.5, 0.47)
+	title.Size = UDim2.new(0.9, 0, 0, 38)
+	title.BackgroundTransparency = 1
+	title.Text = "Could not open City Foundry"
+	title.TextColor3 = Color3.fromRGB(248, 236, 215)
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	local textSize = Instance.new("UITextSizeConstraint")
+	textSize.MaxTextSize = 28
+	textSize.Parent = title
+	title.Parent = backdrop
+
+	local details = Instance.new("TextLabel")
+	details.AnchorPoint = Vector2.new(0.5, 0)
+	details.Position = UDim2.fromScale(0.5, 0.5)
+	details.Size = UDim2.new(0.84, 0, 0, 64)
+	details.BackgroundTransparency = 1
+	details.Text = message .. " Leave and rejoin to try again."
+	details.TextWrapped = true
+	details.TextColor3 = Color3.fromRGB(184, 207, 202)
+	details.Font = Enum.Font.Gotham
+	details.TextSize = 16
+	details.Parent = backdrop
+	errorGui.Parent = playerGui
+end
+
 local Shared = ReplicatedStorage:WaitForChild("Shared", 30)
 if not Shared then
 	warn("[Client] ReplicatedStorage.Shared missing — is Rojo connected and Live Sync on?")
+	showStartupError("This server did not finish starting.")
 	return
 end
 
-local function safeRequire(mod: Instance, label: string): any?
+local function safeRequire(mod: Instance?, label: string): any?
+	if not mod then
+		warn("[Client] Missing module:", label)
+		return nil
+	end
 	local ok, result = pcall(require, mod)
 	if not ok then
 		warn("[Client] Failed to require", label, ":", result)
@@ -30,12 +81,14 @@ local Remotes = safeRequire(Shared:WaitForChild("Remotes", 10), "Remotes")
 local Config = safeRequire(Shared:WaitForChild("Config", 10), "Config")
 if not Remotes or not Config then
 	warn("[Client] Critical shared modules missing — aborting client boot")
+	showStartupError("This server did not finish starting.")
 	return
 end
 
 local Controllers = script:WaitForChild("Controllers", 10)
 if not Controllers then
 	warn("[Client] Controllers folder missing under Client LocalScript")
+	showStartupError("The city interface could not load.")
 	return
 end
 
@@ -72,6 +125,7 @@ end)
 if not remotesOk or not remotesOrErr then
 	warn("[Client] CityRemotes unavailable:", remotesOrErr)
 	warn("[Client] Ensure the server finished boot (look for '[Server] Map + CityRemotes ready').")
+	showStartupError("The city server did not respond.")
 	return
 end
 local remotes = remotesOrErr
@@ -109,11 +163,13 @@ if UIController and UIController.init then
 	local ok, err = pcall(UIController.init, remotes)
 	if not ok then
 		warn("[Client] UIController.init failed:", err)
+		showStartupError("The city interface could not load.")
 		return
 	end
 	print("[Client] City HUD initialized")
 else
 	warn("[Client] UIController missing — no HUD will appear")
+	showStartupError("The city interface could not load.")
 	return
 end
 
@@ -121,7 +177,10 @@ if TitleMenuController and TitleMenuController.init then
 	local ok, err = pcall(TitleMenuController.init, remotes)
 	if not ok then
 		warn("[Client] TitleMenuController.init failed:", err)
+		showStartupError("The list of cities could not load.")
 	end
+else
+	showStartupError("The list of cities could not load.")
 end
 
 local player = Players.LocalPlayer

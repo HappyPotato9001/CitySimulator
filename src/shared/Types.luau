@@ -173,6 +173,7 @@ export type ToolId =
 	| "MegaConvention"
 	| "MegaUniversity"
 	| "MegaCentralPark"
+	| "OfficeTower2x2"
 	| "PlantTree"
 
 export type GridCoord = {
@@ -576,6 +577,7 @@ export type CityStateSnapshot = {
 	tickIntervalSeconds: number,
 	roadCount: number,
 	zoneCount: number,
+	residentialZoneCount: number,
 	utilities: UtilityCityStats?,
 	traffic: TrafficCityStats?,
 	busRoutes: { BusRouteInfo }?,
@@ -640,6 +642,8 @@ export type SelectionInfo = {
 
 export type ActionResult = {
 	ok: boolean,
+	blockedX: number?,
+	blockedZ: number?,
 	message: string?,
 	cost: number?,
 	money: number?,
