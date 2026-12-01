@@ -12,9 +12,9 @@
 - [x] 1.3 Confirm every earlier "forbidden area" claim by diff, not by report; fix or revert any violation in its own commit.
 
 ### Stage 2: Items Prompt B marked BLOCKED
-- [ ] 2.1 Mobile default quality (was Stage 3.7): new mobile players start on Low/Medium without changing any existing player's saved setting and without a schema bump; prove via Lune tests (existing saves keep stored value, v1–v5 unchanged, saved `2` stays `2`, missing field default documented).
-- [ ] 2.2 Logging in save and economy services (was Stage 6.2): replace noisy/per-tick prints with `Log.luau` only (zero logic/return/error changes; prove by diff + `rojo build` + all Lune suites).
-- [ ] 2.3 Broke-with-no-income (was Stage 4.6): write `ECONOMY_RECOVERY_PROPOSAL.md` with 2–3 options (exploit risk, EconomyService hook, server validation, frequency, economic effect) and STOP implementing any money source.
+- [x] 2.1 Mobile default quality (was Stage 3.7): new mobile players start on Low/Medium without changing any existing player's saved setting and without a schema bump; prove via Lune tests (existing saves keep stored value, v1–v5 unchanged, saved `2` stays `2`, missing field default documented).
+- [x] 2.2 Logging in save and economy services (was Stage 6.2): replace noisy/per-tick prints with `Log.luau` only (zero logic/return/error changes; prove by diff + `rojo build` + all Lune suites).
+- [x] 2.3 Broke-with-no-income (was Stage 4.6): write `ECONOMY_RECOVERY_PROPOSAL.md` with 2–3 options (exploit risk, EconomyService hook, server validation, frequency, economic effect) and STOP implementing any money source. *(HARD STOP — design proposal written; zero economy/money code implemented pending user approval.)*
 
 ### Stage 3: Remote and security re-audit
 - [ ] 3.1 Rebuild remote audit table for EVERY RemoteEvent/RemoteFunction (`type`, `range`, `NaN/inf`, `bounds`, `permission`, per-player `rate limit`, caller).
@@ -60,3 +60,15 @@
   8. `SetTutorialProgress` post-`SaveDataService.setTutorialProgress` (`ReleaseAnalytics.record(player, "TutorialComplete", true)`) — read-only telemetry.
   9. Ready banner prints switched to `Log.debug` — logging only.
 - **1.3 Forbidden area claim verification:** Confirmed by raw `git diff`; `BuildingVisualFactory.luau` touched only single-cell `build()` behind `ENABLE_FACADE_STYLES = false` (`buildOfficeTower` untouched). Zero violations found; no reverts needed.
+
+### Stage 2: Prompt B Blocked Items Closeout (`6b330e2`, `24ccbd8`, `af9c21b`, `ECONOMY_RECOVERY_PROPOSAL.md`)
+- **2.1 Mobile Default Quality (`6b330e2`, tests `24ccbd8`)**:
+  - `SaveValidator.luau`: `defaultSettings().visualQuality = nil` (no schema bump, already optional `number?` in `Types.PlayerSettings`); `validate()` preserves explicit saved values `1`/`2`/`3` verbatim (`2` stays `2`) and keeps missing fields `nil` (documented runtime fallback `VisualConfig.DEFAULT_QUALITY` = `2` Medium).
+  - `FirstCityRules.luau`: Added pure `resolveInitialVisualQuality(savedQuality, isMobile, isNewCity)` returning `(1, true)` ONLY when `savedQuality == nil and isNewCity and isMobile`, `(saved, false)` for any saved quality, and `(2, false)` otherwise.
+  - `UIController.luau`: In `applySaveStatus`, resolves once on new mobile cities (`status.ready and status.isOwner and status.message == "New city created"` and `TouchEnabled and not KeyboardEnabled`) and persists once via existing `SetPlayerSettings` (silent).
+  - Verification (`24ccbd8`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors, `luau-analyze FirstCityRules.luau tests/FirstCityRules.test.luau` exit 0, `SaveValidator.test.luau`: **28 checks passed**, `FirstCityRules.test.luau`: passed, all 8 Lune suites exit 0. Studio mobile check → `Not run`.
+- **2.2 Logging in Save & Economy Services (`af9c21b`)**:
+  - `EconomyService.luau` (7 `print` → `Log.debug` + `Log` require) and `SaveDataService.luau` (3 `print` → `Log.debug` + `Log` require). Verified by `git diff` that ZERO logic, return values, or error paths changed.
+  - Verification (`af9c21b`): `rojo build` exit 0, `stylua --check src tests` exit 0, `selene` 0 errors (1 pre-existing warning on `lockThread`), all 8 Lune suites exit 0.
+- **2.3 Broke-with-no-income (HARD STOP — proposal only)**:
+  - Authored `ECONOMY_RECOVERY_PROPOSAL.md` comparing Option A (1x Emergency Bond `$5k` + `10%` fee), Option B (Upkeep Freeze + `75%` Emergency Bulldoze — zero new remote/save field), and Option C (1x Empty-Map `$1k` Stipend). Zero money/economy implementation written.
