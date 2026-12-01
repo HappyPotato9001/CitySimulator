@@ -3,7 +3,7 @@
 ### Stage 0: Orient
 
 - [x] 0.1 Report branch, git status, stashes, which commits exist for slots/migration/title menu.
-- [ ] 0.2 Create a working branch from the committed slot work (never from an unreviewed stash). Confirm the base in two lines.
+- [x] 0.2 Create a working branch from the committed slot work (never from an unreviewed stash). Confirm the base in two lines.
 
 ### Stage 1: Land slots and migration (stash: `slot-migration-pending-review-delete-race` on `codex/slot-migration-pending-review`; apply selectively, hunk by hunk)
 
@@ -117,3 +117,8 @@ Observed Rojo output:
 
     Building project 'CitySimulator'
     Built project to CitySimulator.rbxlx
+
+### 0.2 Branch base
+
+Created codex/release-candidate-verified at 3e09aa3, the existing descendant of 94c4fd0 and 64cc764.
+The later v5 validator was already committed. Existing worktree edits carried forward. No stash was applied.
