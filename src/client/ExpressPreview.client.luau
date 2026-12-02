@@ -121,26 +121,26 @@ for i = 1, 3 do
 	local car = Instance.new("Model")
 	car.Name = if i == 2 then "Coach" else "DrivingCar"
 	car.Parent = scene
-	local body = part(car, "Shell", Vector3.new(7.6, 5, 18), CFrame.new(), pearl, Enum.Material.SmoothPlastic)
+	local body = part(car, "Shell", Vector3.new(8.6, 8.5, 18), CFrame.new(), pearl, Enum.Material.SmoothPlastic)
 	car.PrimaryPart = body
-	part(car, "RoofCap", Vector3.new(6.4, 0.48, 17.6), CFrame.new(0, 2.74, 0), roofGray, Enum.Material.SmoothPlastic)
-	part(car, "UnderbodySkirt", Vector3.new(6.8, 1.0, 8.6), CFrame.new(0, -2.85, 0), darkMetal, Enum.Material.Metal)
+	part(car, "RoofCap", Vector3.new(7.4, 0.55, 17.6), CFrame.new(0, 4.52, 0), roofGray, Enum.Material.SmoothPlastic)
+	part(car, "UnderbodySkirt", Vector3.new(7.4, 1.0, 8.6), CFrame.new(0, -4.55, 0), darkMetal, Enum.Material.Metal)
 	for _, endSign in { -1, 1 } do
 		part(
 			car,
 			"HvacPod",
-			Vector3.new(3.2, 0.45, 2.8),
-			CFrame.new(0, 3.2, endSign * 4.2),
+			Vector3.new(3.4, 0.5, 2.8),
+			CFrame.new(0, 5.0, endSign * 4.2),
 			roofGray,
 			Enum.Material.Metal
 		)
-		part(car, "Bogie", Vector3.new(5, 1.2, 3), CFrame.new(0, -2.9, endSign * 6), darkMetal, Enum.Material.Metal)
+		part(car, "Bogie", Vector3.new(5.2, 1.2, 3), CFrame.new(0, -4.65, endSign * 6), darkMetal, Enum.Material.Metal)
 		for _, axle in { -0.95, 0.95 } do
 			part(
 				car,
 				"Wheelset",
 				Vector3.new(4.3, 1.1, 1.1),
-				CFrame.new(0, -3.05, endSign * 6 + axle),
+				CFrame.new(0, -4.8, endSign * 6 + axle),
 				steel,
 				Enum.Material.Metal,
 				"Cylinder"
@@ -151,16 +151,16 @@ for i = 1, 3 do
 		part(
 			car,
 			"WaistStripe",
-			Vector3.new(0.12, 0.48, 18),
-			CFrame.new(side * 3.81, -0.65, 0),
+			Vector3.new(0.12, 0.55, 18),
+			CFrame.new(side * 4.32, -0.9, 0),
 			stripe,
 			Enum.Material.Metal
 		)
 		part(
 			car,
 			"RoofAccentStripe",
-			Vector3.new(0.12, 0.24, 18),
-			CFrame.new(side * 3.81, 2.25, 0),
+			Vector3.new(0.12, 0.28, 18),
+			CFrame.new(side * 4.32, 3.85, 0),
 			stripe,
 			Enum.Material.Metal
 		)
@@ -168,26 +168,26 @@ for i = 1, 3 do
 			part(
 				car,
 				"Door",
-				Vector3.new(0.1, 3.8, 2.2),
-				CFrame.new(side * 3.81, -0.35, doorZ),
+				Vector3.new(0.12, 7.0, 3.8),
+				CFrame.new(side * 4.32, -0.65, doorZ),
 				doorShade,
 				Enum.Material.SmoothPlastic
 			)
 			part(
 				car,
 				"DoorGlass",
-				Vector3.new(0.14, 1.45, 1.4),
-				CFrame.new(side * 3.82, 0.5, doorZ),
+				Vector3.new(0.15, 2.4, 2.2),
+				CFrame.new(side * 4.33, 0.9, doorZ),
 				glass,
 				Enum.Material.Glass
 			)
 		end
-		for _, wz in { -3.4, -1.15, 1.15, 3.4 } do
+		for _, wz in { -2.85, -0.95, 0.95, 2.85 } do
 			part(
 				car,
 				"Window",
-				Vector3.new(0.12, 1.55, 1.85),
-				CFrame.new(side * 3.82, 0.95, wz),
+				Vector3.new(0.12, 2.2, 1.55),
+				CFrame.new(side * 4.33, 1.25, wz),
 				glass,
 				Enum.Material.Glass
 			)
@@ -196,29 +196,29 @@ for i = 1, 3 do
 	if i ~= 2 then
 		local direction = if i == 1 then -1 else 1
 		local yaw = if direction == -1 then 0 else math.pi
-		local nose = CFrame.new(0, -0.45, direction * 11) * CFrame.Angles(0, yaw, 0)
-		part(car, "Sloped cab", Vector3.new(7.5, 4.1, 4.2), nose, pearl, Enum.Material.SmoothPlastic, "Wedge")
+		local nose = CFrame.new(0, -0.65, direction * 11.3) * CFrame.Angles(0, yaw, 0)
+		part(car, "Sloped cab", Vector3.new(8.4, 7.2, 4.6), nose, pearl, Enum.Material.SmoothPlastic, "Wedge")
 		part(
 			car,
 			"NoseSkirt",
-			Vector3.new(7.4, 0.7, 3.8),
-			nose * CFrame.new(0, -2.35, 0.1),
+			Vector3.new(8.2, 0.8, 4.2),
+			nose * CFrame.new(0, -3.9, 0.1),
 			darkMetal,
 			Enum.Material.Metal
 		)
 		part(
 			car,
 			"Windscreen",
-			Vector3.new(5.8, 0.12, 2.0),
-			nose * CFrame.new(0, 1.02, 1.0) * CFrame.Angles(-math.rad(44), 0, 0),
+			Vector3.new(6.4, 0.14, 2.8),
+			nose * CFrame.new(0, 1.5, 0.85) * CFrame.Angles(-math.rad(54), 0, 0),
 			glass,
 			Enum.Material.Glass
 		)
 		part(
 			car,
 			"DestBoard",
-			Vector3.new(3.2, 0.34, 0.16),
-			nose * CFrame.new(0, 1.85, 1.85),
+			Vector3.new(3.4, 0.4, 0.16),
+			nose * CFrame.new(0, 2.95, 1.8),
 			amberLed,
 			Enum.Material.Neon
 		)
@@ -227,27 +227,27 @@ for i = 1, 3 do
 			part(
 				car,
 				"Headlamp",
-				Vector3.new(0.85, 0.32, 0.18),
-				nose * CFrame.new(side * 2.35, -1.75, -2.08),
+				Vector3.new(0.95, 0.38, 0.18),
+				nose * CFrame.new(side * 2.4, -2.9, -2.32),
 				lampColor,
 				Enum.Material.Neon
 			)
 			part(
 				car,
 				"CabSideWindow",
-				Vector3.new(0.14, 1.35, 1.4),
-				CFrame.new(side * 3.8, 0.85, direction * 8.15),
+				Vector3.new(0.14, 2.0, 1.6),
+				CFrame.new(side * 4.32, 1.25, direction * 8.15),
 				glass,
 				Enum.Material.Glass
 			)
 		end
 	else
-		part(car, "PantographBase", Vector3.new(2.2, 0.25, 2.2), CFrame.new(0, 3.1, 0), darkMetal, Enum.Material.Metal)
+		part(car, "PantographBase", Vector3.new(2.2, 0.25, 2.2), CFrame.new(0, 4.9, 0), darkMetal, Enum.Material.Metal)
 		part(
 			car,
 			"PantographLowerArm",
 			Vector3.new(0.18, 0.18, 2.2),
-			CFrame.new(0, 3.65, 0.55) * CFrame.Angles(math.rad(32), 0, 0),
+			CFrame.new(0, 5.45, 0.55) * CFrame.Angles(math.rad(32), 0, 0),
 			steel,
 			Enum.Material.Metal
 		)
@@ -255,7 +255,7 @@ for i = 1, 3 do
 			car,
 			"PantographUpperArm",
 			Vector3.new(0.16, 0.16, 2.1),
-			CFrame.new(0, 4.45, 0.45) * CFrame.Angles(-math.rad(28), 0, 0),
+			CFrame.new(0, 6.25, 0.45) * CFrame.Angles(-math.rad(28), 0, 0),
 			steel,
 			Enum.Material.Metal
 		)
@@ -263,7 +263,7 @@ for i = 1, 3 do
 			car,
 			"PantographHead",
 			Vector3.new(3.4, 0.14, 0.35),
-			CFrame.new(0, 4.95, -0.45),
+			CFrame.new(0, 6.75, -0.45),
 			darkMetal,
 			Enum.Material.Metal
 		)
@@ -276,9 +276,9 @@ for _ = 1, 2 do
 	local gw = Instance.new("Model")
 	gw.Name = "Gangway"
 	gw.Parent = scene
-	local bellows = part(gw, "Bellows", Vector3.new(5.2, 3.8, 1.9), CFrame.new(), darkMetal, Enum.Material.Fabric)
+	local bellows = part(gw, "Bellows", Vector3.new(6.2, 7.0, 1.9), CFrame.new(), darkMetal, Enum.Material.Fabric)
 	gw.PrimaryPart = bellows
-	part(gw, "Coupler", Vector3.new(1.2, 0.5, 2.2), CFrame.new(0, -2.35, 0), steel, Enum.Material.Metal)
+	part(gw, "Coupler", Vector3.new(1.2, 0.5, 2.2), CFrame.new(0, -4.0, 0), steel, Enum.Material.Metal)
 	table.insert(gangways, gw)
 end
 
@@ -289,11 +289,11 @@ local function positionCars()
 		local front = frame(d + 6)
 		local rear = frame(d - 6)
 		local cf = CFrame.lookAt((front.Position + rear.Position) / 2, front.Position, frame(d).UpVector)
-		car:PivotTo(cf * CFrame.new(0, 3.58, 0))
+		car:PivotTo(cf * CFrame.new(0, 5.35, 0))
 	end
 	for g, gw in gangways do
 		local midD = distance - (g - 0.5) * circuit.carSpacing
-		gw:PivotTo(frame(midD) * CFrame.new(0, 3.58, 0))
+		gw:PivotTo(frame(midD) * CFrame.new(0, 5.35, 0))
 	end
 end
 positionCars()

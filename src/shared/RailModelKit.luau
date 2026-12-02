@@ -85,43 +85,43 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 		return makePart(model, name, size, cf, color, mat, false, shape)
 	end
 
-	local shell = add("Shell", Vector3.new(8, 5.4, 18), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
+	local shell = add("Shell", Vector3.new(8.6, 8.5, 18), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
 	model.PrimaryPart = shell
 
 	if t == "Far" then
-		add("Roof", Vector3.new(6.8, 0.5, 17.6), CFrame.new(0, 2.95, 0), roofCol, Enum.Material.SmoothPlastic)
+		add("Roof", Vector3.new(7.4, 0.55, 17.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
 		add(
 			"NoseFront",
-			Vector3.new(7.8, 4.2, 3),
-			CFrame.new(0, -0.5, -10.5),
+			Vector3.new(8.4, 7.2, 4.0),
+			CFrame.new(0, -0.65, -11.0),
 			bodyCol,
 			Enum.Material.SmoothPlastic,
 			"Wedge"
 		)
 		add(
 			"NoseBack",
-			Vector3.new(7.8, 4.2, 3),
-			CFrame.new(0, -0.5, 10.5) * CFrame.Angles(0, math.pi, 0),
+			Vector3.new(8.4, 7.2, 4.0),
+			CFrame.new(0, -0.65, 11.0) * CFrame.Angles(0, math.pi, 0),
 			bodyCol,
 			Enum.Material.SmoothPlastic,
 			"Wedge"
 		)
-		add("Stripe", Vector3.new(8.1, 0.5, 18), CFrame.new(0, -0.6, 0), stripeCol, Enum.Material.Metal)
+		add("Stripe", Vector3.new(8.7, 0.55, 18), CFrame.new(0, -0.9, 0), stripeCol, Enum.Material.Metal)
 		return model, count
 	end
 
-	add("RoofCap", Vector3.new(6.8, 0.5, 17.6), CFrame.new(0, 2.95, 0), roofCol, Enum.Material.SmoothPlastic)
-	add("Underframe", Vector3.new(7.0, 1.0, 10.0), CFrame.new(0, -3.0, 0), DARK_METAL, Enum.Material.Metal)
+	add("RoofCap", Vector3.new(7.4, 0.55, 17.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
+	add("Underframe", Vector3.new(7.4, 1.0, 10.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
 
 	for _, endSign in { -1, 1 } do
-		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -3.1, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
+		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
 		local yaw = if endSign == -1 then 0 else math.pi
-		local noseCf = CFrame.new(0, -0.55, endSign * 10.5) * CFrame.Angles(0, yaw, 0)
-		add("CabNose", Vector3.new(7.8, 4.3, 3.0), noseCf, bodyCol, Enum.Material.SmoothPlastic, "Wedge")
+		local noseCf = CFrame.new(0, -0.65, endSign * 11.0) * CFrame.Angles(0, yaw, 0)
+		add("CabNose", Vector3.new(8.4, 7.2, 4.0), noseCf, bodyCol, Enum.Material.SmoothPlastic, "Wedge")
 		add(
 			"Windscreen",
-			Vector3.new(5.8, 0.14, 1.8),
-			noseCf * CFrame.new(0, 0.9, 0.7) * CFrame.Angles(-math.rad(46), 0, 0),
+			Vector3.new(6.4, 0.14, 2.8),
+			noseCf * CFrame.new(0, 1.5, 0.85) * CFrame.Angles(-math.rad(56), 0, 0),
 			GLASS,
 			Enum.Material.Glass
 		)
@@ -130,42 +130,42 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 			for _, side in { -1, 1 } do
 				add(
 					"Headlamp",
-					Vector3.new(0.9, 0.34, 0.18),
-					noseCf * CFrame.new(side * 2.2, -1.7, -1.52),
+					Vector3.new(0.95, 0.38, 0.18),
+					noseCf * CFrame.new(side * 2.4, -2.9, -2.02),
 					lampColor,
 					Enum.Material.Neon
 				)
 				add(
 					"CabSideWindow",
-					Vector3.new(0.14, 1.4, 1.4),
-					CFrame.new(side * 4.02, 0.85, endSign * 8.1),
+					Vector3.new(0.14, 2.0, 1.6),
+					CFrame.new(side * 4.32, 1.25, endSign * 8.1),
 					GLASS,
 					Enum.Material.Glass
 				)
 			end
 			add(
 				"NoseSkirt",
-				Vector3.new(7.6, 0.7, 2.8),
-				noseCf * CFrame.new(0, -2.4, 0.1),
+				Vector3.new(8.2, 0.8, 3.6),
+				noseCf * CFrame.new(0, -3.9, 0.1),
 				DARK_METAL,
 				Enum.Material.Metal
 			)
-			add("Coupler", Vector3.new(1.2, 0.5, 1.4), noseCf * CFrame.new(0, -2.9, -1.5), STEEL, Enum.Material.Metal)
+			add("Coupler", Vector3.new(1.2, 0.5, 1.4), noseCf * CFrame.new(0, -4.4, -2.0), STEEL, Enum.Material.Metal)
 		else
 			add(
 				"Headlamp",
-				Vector3.new(4.8, 0.3, 0.18),
-				noseCf * CFrame.new(0, -1.7, -1.52),
+				Vector3.new(5.2, 0.34, 0.18),
+				noseCf * CFrame.new(0, -2.9, -2.02),
 				lampColor,
 				Enum.Material.Neon
 			)
 		end
 		if t == "Medium" or t == "High" then
-			add("HvacPod", Vector3.new(3.2, 0.45, 2.8), CFrame.new(0, 3.4, endSign * 4.2), roofCol, Enum.Material.Metal)
+			add("HvacPod", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, endSign * 4.2), roofCol, Enum.Material.Metal)
 			add(
 				"DestBoard",
-				Vector3.new(3.2, 0.32, 0.16),
-				noseCf * CFrame.new(0, 1.75, 1.35),
+				Vector3.new(3.4, 0.4, 0.16),
+				noseCf * CFrame.new(0, 2.95, 1.55),
 				AMBER_LED,
 				Enum.Material.Neon
 			)
@@ -173,7 +173,7 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 				add(
 					"Wheelset",
 					Vector3.new(4.3, 1.1, 1.1),
-					CFrame.new(0, -3.25, endSign * 6.0 + axle),
+					CFrame.new(0, -4.8, endSign * 6.0 + axle),
 					STEEL,
 					Enum.Material.Metal,
 					"Cylinder"
@@ -182,8 +182,8 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 			if t == "Medium" then
 				add(
 					"CabSideWindow",
-					Vector3.new(8.08, 1.3, 1.4),
-					CFrame.new(0, 0.85, endSign * 8.1),
+					Vector3.new(8.68, 1.9, 1.6),
+					CFrame.new(0, 1.25, endSign * 8.1),
 					GLASS,
 					Enum.Material.Glass
 				)
@@ -194,16 +194,16 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 	for _, side in { -1, 1 } do
 		add(
 			"WaistStripe",
-			Vector3.new(0.12, 0.5, 18),
-			CFrame.new(side * 4.02, -0.65, 0),
+			Vector3.new(0.12, 0.55, 18),
+			CFrame.new(side * 4.32, -0.9, 0),
 			stripeCol,
 			Enum.Material.Metal
 		)
 		if t == "High" then
 			add(
 				"RoofAccentStripe",
-				Vector3.new(0.12, 0.24, 18),
-				CFrame.new(side * 4.02, 2.35, 0),
+				Vector3.new(0.12, 0.28, 18),
+				CFrame.new(side * 4.32, 3.85, 0),
 				stripeCol,
 				Enum.Material.Metal
 			)
@@ -211,16 +211,16 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 		for _, doorZ in { -6.1, 6.1 } do
 			add(
 				"Door",
-				Vector3.new(0.1, 4.0, 2.4),
-				CFrame.new(side * 4.02, -0.35, doorZ),
+				Vector3.new(0.12, 7.0, 4.0),
+				CFrame.new(side * 4.32, -0.65, doorZ),
 				accentCol,
 				Enum.Material.SmoothPlastic
 			)
 			if t == "Medium" or t == "High" then
 				add(
 					"DoorGlass",
-					Vector3.new(0.14, 1.45, 1.4),
-					CFrame.new(side * 4.03, 0.5, doorZ),
+					Vector3.new(0.15, 2.4, 2.4),
+					CFrame.new(side * 4.33, 0.9, doorZ),
 					GLASS,
 					Enum.Material.Glass
 				)
@@ -229,27 +229,27 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 		if t == "Low" then
 			add(
 				"WindowStrip",
-				Vector3.new(0.12, 1.5, 8.8),
-				CFrame.new(side * 4.03, 0.95, 0),
+				Vector3.new(0.12, 2.2, 7.6),
+				CFrame.new(side * 4.33, 1.25, 0),
 				GLASS,
 				Enum.Material.Glass
 			)
 		elseif t == "Medium" then
-			for _, wz in { -2.2, 2.2 } do
+			for _, wz in { -1.9, 1.9 } do
 				add(
 					"Window",
-					Vector3.new(0.12, 1.55, 3.4),
-					CFrame.new(side * 4.03, 0.95, wz),
+					Vector3.new(0.12, 2.2, 3.0),
+					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
 			end
 		else
-			for _, wz in { -3.4, -1.15, 1.15, 3.4 } do
+			for _, wz in { -2.85, -0.95, 0.95, 2.85 } do
 				add(
 					"Window",
-					Vector3.new(0.12, 1.55, 1.85),
-					CFrame.new(side * 4.03, 0.95, wz),
+					Vector3.new(0.12, 2.2, 1.55),
+					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
@@ -281,27 +281,27 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		return makePart(model, name, size, cf, color, mat, false, shape)
 	end
 
-	local shell = add("Shell", Vector3.new(8, 5.4, 24), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
+	local shell = add("Shell", Vector3.new(8.6, 8.5, 24), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
 	model.PrimaryPart = shell
-	add("Underframe", Vector3.new(7.0, 1.0, 12.0), CFrame.new(0, -3.0, 0), DARK_METAL, Enum.Material.Metal)
+	add("Underframe", Vector3.new(7.4, 1.0, 12.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
 
 	if t == "Far" then
-		add("Roof", Vector3.new(6.8, 0.5, 23.6), CFrame.new(0, 2.95, 0), roofCol, Enum.Material.SmoothPlastic)
-		add("Stripe", Vector3.new(8.1, 0.5, 24), CFrame.new(0, -0.6, 0), stripeCol, Enum.Material.Metal)
+		add("Roof", Vector3.new(7.4, 0.55, 23.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
+		add("Stripe", Vector3.new(8.7, 0.55, 24), CFrame.new(0, -0.9, 0), stripeCol, Enum.Material.Metal)
 		return model, count
 	end
 
-	add("RoofCap", Vector3.new(6.8, 0.5, 23.6), CFrame.new(0, 2.95, 0), roofCol, Enum.Material.SmoothPlastic)
+	add("RoofCap", Vector3.new(7.4, 0.55, 23.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
 	for _, endSign in { -1, 1 } do
-		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -3.1, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
-		add("Coupler", Vector3.new(1.2, 0.5, 1.4), CFrame.new(0, -3.0, endSign * 12.5), STEEL, Enum.Material.Metal)
+		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
+		add("Coupler", Vector3.new(1.2, 0.5, 1.4), CFrame.new(0, -4.5, endSign * 12.5), STEEL, Enum.Material.Metal)
 		if t == "Medium" or t == "High" then
-			add("HvacPod", Vector3.new(3.2, 0.45, 2.8), CFrame.new(0, 3.4, endSign * 5.2), roofCol, Enum.Material.Metal)
+			add("HvacPod", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, endSign * 5.2), roofCol, Enum.Material.Metal)
 			for _, axle in { -0.95, 0.95 } do
 				add(
 					"Wheelset",
 					Vector3.new(4.3, 1.1, 1.1),
-					CFrame.new(0, -3.25, endSign * 7.5 + axle),
+					CFrame.new(0, -4.8, endSign * 7.5 + axle),
 					STEEL,
 					Enum.Material.Metal,
 					"Cylinder"
@@ -310,40 +310,40 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		end
 	end
 	if t == "Medium" or t == "High" then
-		add("Bellows", Vector3.new(5.2, 3.8, 1.2), CFrame.new(0, 0, -12.4), DARK_METAL, Enum.Material.Fabric)
+		add("Bellows", Vector3.new(6.0, 7.0, 1.2), CFrame.new(0, -0.35, -12.4), DARK_METAL, Enum.Material.Fabric)
 	end
 	if t == "High" then
-		add("PantographBase", Vector3.new(2.2, 0.25, 2.2), CFrame.new(0, 3.3, 0), DARK_METAL, Enum.Material.Metal)
+		add("PantographBase", Vector3.new(2.2, 0.25, 2.2), CFrame.new(0, 4.9, 0), DARK_METAL, Enum.Material.Metal)
 		add(
 			"PantographLowerArm",
 			Vector3.new(0.18, 0.18, 2.2),
-			CFrame.new(0, 3.85, 0.55) * CFrame.Angles(math.rad(32), 0, 0),
+			CFrame.new(0, 5.45, 0.55) * CFrame.Angles(math.rad(32), 0, 0),
 			STEEL,
 			Enum.Material.Metal
 		)
 		add(
 			"PantographUpperArm",
 			Vector3.new(0.16, 0.16, 2.1),
-			CFrame.new(0, 4.65, 0.45) * CFrame.Angles(-math.rad(28), 0, 0),
+			CFrame.new(0, 6.25, 0.45) * CFrame.Angles(-math.rad(28), 0, 0),
 			STEEL,
 			Enum.Material.Metal
 		)
-		add("PantographHead", Vector3.new(3.4, 0.14, 0.35), CFrame.new(0, 5.15, -0.45), DARK_METAL, Enum.Material.Metal)
+		add("PantographHead", Vector3.new(3.4, 0.14, 0.35), CFrame.new(0, 6.75, -0.45), DARK_METAL, Enum.Material.Metal)
 	end
 
 	for _, side in { -1, 1 } do
 		add(
 			"WaistStripe",
-			Vector3.new(0.12, 0.5, 24),
-			CFrame.new(side * 4.02, -0.65, 0),
+			Vector3.new(0.12, 0.55, 24),
+			CFrame.new(side * 4.32, -0.9, 0),
 			stripeCol,
 			Enum.Material.Metal
 		)
 		if t == "High" then
 			add(
 				"RoofAccentStripe",
-				Vector3.new(0.12, 0.24, 24),
-				CFrame.new(side * 4.02, 2.35, 0),
+				Vector3.new(0.12, 0.28, 24),
+				CFrame.new(side * 4.32, 3.85, 0),
 				stripeCol,
 				Enum.Material.Metal
 			)
@@ -351,16 +351,16 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		for _, doorZ in { -7.5, 7.5 } do
 			add(
 				"Door",
-				Vector3.new(0.1, 4.0, 2.4),
-				CFrame.new(side * 4.02, -0.35, doorZ),
+				Vector3.new(0.12, 7.0, 4.0),
+				CFrame.new(side * 4.32, -0.65, doorZ),
 				accentCol,
 				Enum.Material.SmoothPlastic
 			)
 			if t == "Medium" or t == "High" then
 				add(
 					"DoorGlass",
-					Vector3.new(0.14, 1.45, 1.4),
-					CFrame.new(side * 4.03, 0.5, doorZ),
+					Vector3.new(0.15, 2.4, 2.4),
+					CFrame.new(side * 4.33, 0.9, doorZ),
 					GLASS,
 					Enum.Material.Glass
 				)
@@ -369,27 +369,27 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		if t == "Low" then
 			add(
 				"WindowStrip",
-				Vector3.new(0.12, 1.5, 11.4),
-				CFrame.new(side * 4.03, 0.95, 0),
+				Vector3.new(0.12, 2.2, 10.4),
+				CFrame.new(side * 4.33, 1.25, 0),
 				GLASS,
 				Enum.Material.Glass
 			)
 		elseif t == "Medium" then
-			for _, wz in { -3.0, 3.0 } do
+			for _, wz in { -2.6, 2.6 } do
 				add(
 					"Window",
-					Vector3.new(0.12, 1.55, 4.2),
-					CFrame.new(side * 4.03, 0.95, wz),
+					Vector3.new(0.12, 2.2, 3.8),
+					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
 			end
 		else
-			for _, wz in { -4.5, -1.5, 1.5, 4.5 } do
+			for _, wz in { -4.05, -1.35, 1.35, 4.05 } do
 				add(
 					"Window",
-					Vector3.new(0.12, 1.55, 2.2),
-					CFrame.new(side * 4.03, 0.95, wz),
+					Vector3.new(0.12, 2.2, 2.0),
+					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
@@ -430,7 +430,7 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 	add(
 		"Canopy",
 		Vector3.new(8.5, 0.4, 32),
-		CFrame.new(-4, 9.2, 0),
+		CFrame.new(-4, 12.2, 0),
 		Color3.fromRGB(204, 210, 214),
 		Enum.Material.Metal,
 		false
@@ -469,14 +469,14 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 
 	local postOffsets = if t == "Low" then { -12, 12 } else { -12, 0, 12 }
 	for _, pz in postOffsets do
-		add("CanopyPost", Vector3.new(0.45, 7.2, 0.45), CFrame.new(-7.6, 5.6, pz), STEEL, Enum.Material.Metal, true)
-		add("CanopyPost", Vector3.new(0.45, 7.2, 0.45), CFrame.new(-1.2, 5.6, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.45, 10.2, 0.45), CFrame.new(-7.6, 7.1, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.45, 10.2, 0.45), CFrame.new(-1.2, 7.1, pz), STEEL, Enum.Material.Metal, true)
 	end
 	if t == "Low" then
 		return model, count
 	end
 
-	add("FasciaStripe", Vector3.new(0.2, 0.5, 32), CFrame.new(0.25, 9.2, 0), stripeCol, Enum.Material.Metal, false)
+	add("FasciaStripe", Vector3.new(0.2, 0.5, 32), CFrame.new(0.25, 12.2, 0), stripeCol, Enum.Material.Metal, false)
 	add("TicketRoof", Vector3.new(3.2, 0.3, 4.4), CFrame.new(-7.5, 6.35, 10), stripeCol, Enum.Material.Metal, false)
 	for _, bz in { 0, 8 } do
 		add(
