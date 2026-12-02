@@ -244,6 +244,7 @@ function RailService.placeStation(
 		kind = kind,
 	})
 	spawnStationModel(tag, anchorX, anchorZ, heading)
+	RailSimulationService.syncShuttleForStations(stations)
 	graphRevision += 1
 	return { ok = true, message = "Rail station placed" }
 end
@@ -284,6 +285,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 				pruneLinesForStation(stn.anchorX, stn.anchorZ)
 				releaseTag(tag)
 				destroyModel(tag)
+				RailSimulationService.syncShuttleForStations(stations)
 				local refund = RailPlacementRules.demolishRefund(stn.kind)
 				if refund > 0 then
 					EconomyService.refund(refund, "demolish_rail_station")
@@ -347,6 +349,7 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 	for _, line in rail.lines do
 		table.insert(lines, table.clone(line))
 	end
+	RailSimulationService.syncShuttleForStations(stations)
 	graphRevision += 1
 end
 

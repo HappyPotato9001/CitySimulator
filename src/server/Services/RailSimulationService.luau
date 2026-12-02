@@ -6,7 +6,13 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
+local Config = require(ReplicatedStorage.Shared.Config)
+local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
+local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 
@@ -41,12 +47,51 @@ export type TrainSnapshot = {
 local trains: { [string]: TrainRuntime } = {}
 local blockLocks: { [string]: string } = {}
 local nextTrainSeq = 0
+local shuttleConn: RBXScriptConnection? = nil
+local shuttleModels: { Model } = {}
+local activeShuttleId: string? = nil
+
+local function stopShuttleLoop()
+	if shuttleConn then
+		shuttleConn:Disconnect()
+		shuttleConn = nil
+	end
+	for _, model in shuttleModels do
+		model:Destroy()
+	end
+	shuttleModels = {}
+	if activeShuttleId then
+		RailSimulationService.despawnTrain(activeShuttleId)
+		activeShuttleId = nil
+	end
+end
+
+local function ensureTrainsFolder(): Folder
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local parent: Instance = if city then city else Workspace
+	local rail = parent:FindFirstChild("Rail")
+	if not rail then
+		local r = Instance.new("Folder")
+		r.Name = "Rail"
+		r.Parent = parent
+		rail = r
+	end
+	local trainsFolder = (rail :: Instance):FindFirstChild("Trains")
+	if trainsFolder and trainsFolder:IsA("Folder") then
+		return trainsFolder
+	end
+	local created = Instance.new("Folder")
+	created.Name = "Trains"
+	created.Parent = rail
+	return created
+end
 
 function RailSimulationService.init()
 	RailSimulationService.clearAll()
 end
 
 function RailSimulationService.clearAll()
+	stopShuttleLoop()
 	for id in trains do
 		RailSimulationRules.releaseBlocks(blockLocks, id, nil)
 	end
@@ -168,6 +213,57 @@ function RailSimulationService.getSnapshots(): { TrainSnapshot }
 		})
 	end
 	return out
+end
+
+local function stationTrackWorldPos(stn: { anchorX: number, anchorZ: number, heading: number }): Vector3
+	local fx, fz = RailPlacementRules.headingVector(stn.heading)
+	local center = GridUtil.gridToWorld(stn.anchorX + fx * 6.5, stn.anchorZ + fz * 6.5, 0)
+	return (CFrame.new(center) * CFrame.Angles(0, -math.rad(stn.heading), 0)) * Vector3.new(5, 0, 0)
+end
+
+function RailSimulationService.syncShuttleForStations(
+	stationList: { { anchorX: number, anchorZ: number, heading: number } }
+)
+	stopShuttleLoop()
+	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 then
+		return
+	end
+	local startPos = stationTrackWorldPos(stationList[1])
+	local endPos = stationTrackWorldPos(stationList[2])
+	local delta = endPos - startPos
+	if delta.Magnitude < 24 then
+		return
+	end
+	local dir = delta.Unit
+	local id = RailSimulationService.spawnShuttle("shuttle_1", delta.Magnitude, 4)
+	if not id then
+		return
+	end
+	activeShuttleId = id
+
+	local folder = ensureTrainsFolder()
+	local leadCar = RailModelKit.buildPowerCar(1, "Medium")
+	leadCar.Parent = folder
+	local coachCar = RailModelKit.buildTrailerCar(1, "Medium")
+	coachCar.Parent = folder
+	shuttleModels = { leadCar, coachCar }
+
+	local function positionShuttle()
+		local runtime = trains[id]
+		if not runtime then
+			return
+		end
+		local pos = startPos + dir * runtime.distance
+		local cf = CFrame.lookAt(pos, pos + dir) * CFrame.new(0, 5.35, 0)
+		leadCar:PivotTo(cf)
+		coachCar:PivotTo(cf * CFrame.new(0, 0, 22))
+	end
+
+	positionShuttle()
+	shuttleConn = RunService.Heartbeat:Connect(function(dt)
+		RailSimulationService.step(dt, false)
+		positionShuttle()
+	end)
 end
 
 return RailSimulationService
