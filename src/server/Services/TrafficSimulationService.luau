@@ -10,10 +10,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Log = require(ReplicatedStorage.Shared.Log)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
+local EnvironmentService = require(script.Parent.EnvironmentService)
 local MapService = require(script.Parent.MapService)
 local RoadNetworkService = require(script.Parent.RoadNetworkService)
 local RoadService = require(script.Parent.RoadService)
@@ -41,6 +43,7 @@ type VehicleRecord = {
 	emergencyIncidentId: string?,
 	arrived: boolean?,
 	speedMult: number?,
+	visualWheelAngle: number?,
 	_stopCleared: boolean?,
 	dwellNext: boolean?,
 	visualCategory: string?,
@@ -118,7 +121,9 @@ local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?): Model?
 	model:SetAttribute("Category", v.category)
 	model:SetAttribute("Emergency", if forceEmergency or v.emergencyIncidentId then true else nil)
 	model:SetAttribute("IncidentId", v.emergencyIncidentId)
-	if model.PrimaryPart then
+	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
+		VehicleVisualKit.applyPaint(model, v.id, v.color)
+	elseif model.PrimaryPart then
 		model.PrimaryPart.Color = v.color
 	end
 	VehicleVisualKit.setLowDetail(model, lowDetailVisuals)
@@ -134,6 +139,7 @@ local function releaseVisual(v: VehicleRecord)
 		return
 	end
 	v.model = nil
+	v.visualWheelAngle = nil
 	activeVisualCount = math.max(0, activeVisualCount - 1)
 	local cat = v.visualCategory or v.category
 	v.visualCategory = nil
@@ -159,8 +165,27 @@ local function updateVisual(v: VehicleRecord)
 	local lane = if v.isBus then -1 else 1
 	local pos, yaw = worldOnRoad(cur, nxt, v.progress, lane)
 	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	local night: boolean? = nil
+	local wheelAngle: number? = nil
+	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
+		night = EnvironmentService.isNight()
+		wheelAngle = v.visualWheelAngle or 0
+		if v.status ~= "Waiting" and v.status ~= "Dwell" and not lowDetailVisuals and v.visualWheelAngle ~= nil then
+			local distance = (cf.Position - v.model:GetPivot().Position).Magnitude
+			local radius = v.model.PrimaryPart.Size.X * 0.08
+			wheelAngle = (wheelAngle - distance / radius) % (2 * math.pi)
+		end
+		v.visualWheelAngle = wheelAngle
+	end
 	v.model:PivotTo(cf)
-	VehicleVisualKit.layoutAnchored(v.model, cf, v.status == "Waiting" or v.status == "Dwell", lowDetailVisuals)
+	VehicleVisualKit.layoutAnchored(
+		v.model,
+		cf,
+		v.status == "Waiting" or v.status == "Dwell",
+		lowDetailVisuals,
+		night,
+		wheelAngle
+	)
 end
 
 local function occupy(key: Types.CellKey, id: string)

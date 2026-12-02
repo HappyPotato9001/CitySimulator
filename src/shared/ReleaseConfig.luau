@@ -14,6 +14,7 @@ local ReleaseConfig = {
 	ENABLE_SCALE_PROBE = false,
 	ENABLE_EXPRESS_PREVIEW = false,
 	ENABLE_TRAINS = false,
+	ENABLE_VEHICLE_VISUALS = false,
 	ENABLE_TOWER_INTERIORS = false,
 	ENABLE_HUD_LAYOUT = false,
 }

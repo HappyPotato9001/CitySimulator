@@ -139,6 +139,25 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 	return body
 end
 
+--- Refresh all painted surfaces when a pooled model is assigned a new vehicle.
+function VehicleVisualKit.applyPaint(model: Model, vehicleId: string, color: Color3)
+	local seed = 0
+	for index = 1, #vehicleId do
+		seed = (seed * 31 + string.byte(vehicleId, index)) % 97
+	end
+	local shade = (seed % 5 - 2) * 0.045
+	local target = if shade >= 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
+	local paint = color:Lerp(target, math.abs(shade))
+	local body = model.PrimaryPart
+	if body then
+		body.Color = paint
+	end
+	local cab = model:FindFirstChild("Cab")
+	if cab and cab:IsA("BasePart") then
+		cab.Color = paint:Lerp(Color3.new(1, 1, 1), 0.15)
+	end
+end
+
 --- Toggles cosmetic wheel/bumper visibility for Low-tier LOD.
 function VehicleVisualKit.setLowDetail(model: Model, lowDetail: boolean)
 	if model:GetAttribute("LowDetail") == lowDetail then
@@ -153,7 +172,14 @@ function VehicleVisualKit.setLowDetail(model: Model, lowDetail: boolean)
 end
 
 --- Positions child cosmetics relative to body CFrame (AI traffic).
-function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: boolean?, lowDetail: boolean?)
+function VehicleVisualKit.layoutAnchored(
+	model: Model,
+	cf: CFrame,
+	waiting: boolean?,
+	lowDetail: boolean?,
+	night: boolean?,
+	wheelAngle: number?
+)
 	local body = model.PrimaryPart
 	if not body then
 		return
@@ -177,12 +203,16 @@ function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: bool
 			local along = child:GetAttribute("WheelAlong") :: number
 			child.CFrame = cf
 				* CFrame.new(side * body.Size.X * 0.52, -body.Size.Y * 0.38, along * body.Size.Z)
-				* CFrame.Angles(spin, 0, math.rad(90))
+				* (if wheelAngle ~= nil then CFrame.Angles(wheelAngle, 0, 0) else CFrame.Angles(spin, 0, math.rad(90)))
 		elseif child:GetAttribute("Headlight") then
 			child.CFrame = cf * CFrame.new(0, -body.Size.Y * 0.05, -body.Size.Z * 0.48)
+			if night ~= nil then
+				child.Material = if night then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				child.Transparency = if night then 0.12 else 0.45
+			end
 		elseif child:GetAttribute("Taillight") then
 			child.CFrame = cf * CFrame.new(0, -body.Size.Y * 0.05, body.Size.Z * 0.48)
-			child.Transparency = if waiting then 0.1 else 0.5
+			child.Transparency = if waiting then 0.1 elseif night then 0.28 else 0.5
 		elseif child:GetAttribute("Lightbar") then
 			child.CFrame = cf * CFrame.new(0, body.Size.Y * 0.55, 0)
 		elseif child:GetAttribute("Bumper") then

@@ -343,6 +343,7 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 
 Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
 
+<<<<<<< HEAD
 ## Desktop Play Solo observation — December 1, 2026
 
 The local place showed the three-slot picker and created a temporary Studio city. The guide selected Local Road, a single road segment was accepted, and the guide advanced to residential zoning. One lot adjacent to the road was accepted and produced the first-home and First Steps notifications. The guide advanced to Connect electricity. The run resumed an existing session, so it supplies no first-home timing measurement. At the narrow Studio viewport the camera left much of the buildable map offscreen and several toolbar labels were truncated. Utilities, interior entry, mobile emulation, two-client behavior and live saves remain Not run for this observation.
@@ -377,3 +378,14 @@ In a disposable Studio place, check the baseline with ENABLE_PILOT_ENTRANCES off
 
 ## Citizen scale sweep — Not run
 Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an already-local accessorized R15 dummy. Capture all six rows and the final restoration verdict. Observe the 0.12 preview for detached accessories, missing limbs and distorted proportions. Walkability, collision and camera remain separate tests.
+
+## Vehicle upgrade pilot
+
+| Order | Studio check | Result |
+| --- | --- | --- |
+| 1 | With flags off, compare fleet, garage, trips, caps and existing vehicle UI against a disposable 9ac3a7f baseline. | Not run |
+| 2 | Enable ENABLE_VEHICLE_VISUALS. Observe repeated vehicle pool reuse and check that cabs match current body paint. Board and exit existing car, helicopter and airplane. Repeat takeoff and landing; record whether every exit reaches safe ground. | Not run |
+| 3 | In landscape phone emulation, verify prompt reach, garage navigation and how to leave each vehicle. Repeat on a physical phone. Check gamepad entry, driving and exit separately. | Not run |
+| 4 | With two clients, check simultaneous boarding, driver disconnect, respawn, mode switch and host leave. Try nearby pedestrian and AI contact in the disposable city. Watch for occupied vehicles that never release. | Not run |
+| 5 | Compare Low, Medium and High at the same city size. Record active AI and Part counts, then capture desktop and mid-range mobile frame time with 80 AI vehicles. Run a long session and check pooled model counts after trips finish and roads are removed. | Not run |
+| 6 | Once mechanics are available, exercise roads, sidewalks, grass, elevated roads, rain, flipping, recovery, braking, intersections, emergency yielding, bus dwell and trade trip parity. | Not run |
