@@ -59,6 +59,7 @@ local MegaProjectService = require(script.Parent.MegaProjectService)
 local LandscapingService = require(script.Parent.LandscapingService)
 local ConstructionHistoryService = require(script.Parent.ConstructionHistoryService)
 local PlayableVehicleService = require(script.Parent.PlayableVehicleService)
+local RailService = require(script.Parent.RailService)
 
 local SaveDataService = {}
 
@@ -358,8 +359,9 @@ local function captureBlob(): Types.SaveBlobV1
 	local now = os.time()
 	local play = playtimeSeconds + math.max(0, now - sessionStartedAt)
 	local buildings = BuildingService.exportBuildings()
+	local rail = if ReleaseConfig.ENABLE_TRAINS then RailService.exportState() else nil
 	local blob: Types.SaveBlobV1 = {
-		schemaVersion = SaveValidator.schemaVersionForBlob(buildings, nil),
+		schemaVersion = SaveValidator.schemaVersionForBlob(buildings, rail),
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else 0,
 		createdAt = if createdAt > 0 then createdAt else now,
@@ -420,6 +422,7 @@ local function captureBlob(): Types.SaveBlobV1
 		megaProjects = MegaProjectService.exportState(),
 		megaNextId = MegaProjectService.getNextId(),
 		landscaping = LandscapingService.exportState(),
+		rail = rail,
 	}
 	return SlotMigrationCore.attachMarkerForSave(blob, activeMigrationMarker)
 end
@@ -467,6 +470,7 @@ local function clearWorld()
 	DisasterService.clearAll()
 	MegaProjectService.clearAll()
 	LandscapingService.clearAll()
+	RailService.clearAll()
 	ConstructionHistoryService.clear()
 	SupplyChainService.init()
 	EconomicPolicyService.init(remotes)
@@ -559,6 +563,7 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	EnvironmentService.restoreState(blob.environment)
 	MegaProjectService.restoreState(blob.megaProjects, blob.megaNextId)
 	LandscapingService.restoreState(blob.landscaping)
+	RailService.restoreState(blob.rail)
 	ConstructionHistoryService.clear()
 	if playerSettings.streetFurniture == false then
 		StreetFurnitureService.setEnabled(false)
