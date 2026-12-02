@@ -8,6 +8,9 @@ for _, case in
 	}
 do
 	local side, top, fits = clearance(case[1], case[2])
-	assert(math.abs(side - case[3]) < 1e-9 and math.abs(top - case[4]) < 1e-9 and fits == case[5])
+	assert(
+		math.abs(side - case[3]) < 1e-9 and math.abs(top - case[4]) < 1e-9 and fits == case[5],
+		"Incorrect doorway clearance"
+	)
 end
 print("PASS four doorway clearance cases")
