@@ -312,3 +312,56 @@ SlotDeletionCore.test.luau exit=0 :: 17 pure deletion checks passed
 SlotMigrationCore.test.luau exit=0 :: 27 pure migration checks passed
 SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
 ~~~
+
+## Trains Implementation Queue (Stages 2–7)
+- [x] Stage 2: Save compatibility first (lazy v6 rail schema, `RailSaveRules`, `ENABLE_TRAINS = false`, fail-closed flag-off loader, `SaveValidator.test.luau` v1–v6 checks, `PUBLISHING.md` rollback runbook)
+- [ ] Stage 3: Track and station placement
+- [ ] Stage 4: Models
+- [ ] Stage 5: Automatic and scheduled running
+- [ ] Stage 6: Player driving
+- [ ] Stage 7: Tests and docs
+
+## Stage 2: Save compatibility first
+- Added `ReleaseConfig.ENABLE_TRAINS = false` (`src/shared/ReleaseConfig.luau`), bumped `SaveConfig.SCHEMA_VERSION = 6` (`LEGACY_SCHEMA_VERSION = 4` unchanged), and added `MAX_RAIL_SEGMENTS = 4000`, `MAX_RAIL_STATIONS = 64`, `MAX_RAIL_LINES = 16` (`src/shared/SaveConfig.luau`).
+- Created `src/shared/RailSaveRules.luau` (pure Luau validator for optional `rail = { segments, stations, lines }`, zero Roblox APIs) and wired lazy v6 support into `src/shared/Types.luau`, `src/shared/SaveValidator.luau`, and `src/server/Services/SaveDataService.luau` (flag OFF refuses rail saves fail-closed with zero writes; old v4/v5 loaders fail closed on v6; slot/migration/lease/key code untouched).
+- Added v1–v6 rail save-compatibility checks to `tests/SaveValidator.test.luau` (49 checks passed) and documented the Rail v6 rollback runbook in `PUBLISHING.md`.
+- Studio runtime save/load checks remain **Not run**.
+
+### Rojo (exit 0)
+~~~text
+Building project 'CitySimulator'
+Built project to CitySimulator.rbxlx
+~~~
+### StyLua (exit 0)
+~~~text
+STYLUA_EXIT=0
+~~~
+### Selene (0 errors, 3 pre-existing warnings; SELENE_EXIT=1)
+~~~text
+warning[shadowing]: shadowing variable `c` (SaveValidator.luau:756, 835)
+warning[unused_variable]: lockThread is assigned a value, but never used (SaveDataService.luau:97)
+Results:
+0 errors
+3 warnings
+0 parse errors
+~~~
+### Analyzer (exit 0 on RailSaveRules.luau, ReleaseConfig.luau, SaveConfig.luau)
+~~~text
+ANALYZE_EXIT=0
+~~~
+### Lune (12/13 exit 0; 1 expected baseline-diff guard)
+~~~text
+Architecture.test.luau exit=0 :: Architecture: 330 catalog/level/tier cases passed for determinism, detail caps, and flag-off behavior
+EmergencyBondRules.test.luau exit=0 :: EmergencyBondRules: 21 checks passed
+ExpressCircuit.test.luau exit=0 :: PASS express loop joins, tangent, bank bounds, part budgets, and gangway spacing
+FacadeStyle.test.luau exit=0 :: PASS variant functional equivalence & seed determinism passed
+FirstCityRules.test.luau exit=0 :: PASS mobile default visualQuality preserves saved values and applies only to new mobile cities
+InteriorRules.test.luau exit=0 :: 25 interior checks passed
+LargeBuildingRules.test.luau exit=0 :: 14 large-building rule checks passed
+PilotEntranceBaseline.test.luau exit=1 :: Pilot parity review required for src/shared/SaveValidator.luau (expected baseline-diff guard against 9ac3a7f triggered solely by approved Stage 2 edits to SaveValidator.luau and SaveDataService.luau; all 8 simulation/economy files remain untouched)
+SaveValidator.test.luau exit=0 :: 49 SaveValidator v1-v6 checks passed
+ScaleProbeClearance.test.luau exit=0 :: PASS four doorway clearance cases
+SlotDeletionCore.test.luau exit=0 :: 17 pure deletion checks passed
+SlotMigrationCore.test.luau exit=0 :: 27 pure migration checks passed
+SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
+~~~

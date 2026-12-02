@@ -113,6 +113,13 @@ The RC closeout pass (`0.2.0`) built the place (`CitySimulator.rbxlx`), verified
 - **Rollback after any v5 save requires the pre-v5 slot backup:** Older v4 server builds fail closed on schema v5 (`Save schema 5 is newer than supported 4`) instead of stripping `largeBuilding` and flattening the 2×2 tower into a 1×1 cell. If you roll back to a v4 build after saving a v5 city, restore the pre-v5 slot backup via conditional `UpdateAsync`.
 - **Flag-OFF preservation on v5 builds:** Setting `ENABLE_LARGE_BUILDINGS = false` on a v5-aware build refuses loading any city containing a tower with a plain-language message, releases the lease, and never clears or autosaves over the slot, preserving all tower data intact.
 
+### Rail (v6 saves) rollback runbook
+
+- `ReleaseConfig.ENABLE_TRAINS` defaults to `false`. Ordinary cities without rail continue saving lazily at schema **v4** (or **v5** if they contain a 2×2 tower); only saves containing rail segments, stations, or lines write schema **v6**.
+- **Back up before enabling the flag:** Before turning `ENABLE_TRAINS = true` in the test experience, export or back up any pre-v6 test slot you want to preserve.
+- **Rollback after any v6 save requires the pre-v6 slot backup:** Older v4/v5 server builds fail closed on schema v6 (`Save schema 6 is newer than supported 4/5`) instead of stripping `rail`. If you roll back to a pre-v6 build after saving a v6 rail city, restore the pre-v6 slot backup via conditional `UpdateAsync`.
+- **Flag-OFF preservation on v6 builds:** Setting `ENABLE_TRAINS = false` on a v6-aware build refuses loading any city containing rail data with a plain-language message, releases the lease, and never clears or autosaves over the slot, preserving all rail data intact.
+
 ### Phase 18 interior release gate
 
 Before public release, run the [single-cell interior test matrix](TEST_PLAN.md#single-cell-interiors-phase-18), including emulator touch controls, gamepad, demolition evacuation, and the Normal/Low limits. Test host-leave Return to Menu in a private published experience. Studio cannot verify Roblox teleports. All interior runtime and release checks remain **Not run**.
