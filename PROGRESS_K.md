@@ -315,7 +315,7 @@ SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
 
 ## Trains Implementation Queue (Stages 2–7)
 - [x] Stage 2: Save compatibility first (lazy v6 rail schema, `RailSaveRules`, `ENABLE_TRAINS = false`, fail-closed flag-off loader, `SaveValidator.test.luau` v1–v6 checks, `PUBLISHING.md` rollback runbook)
-- [ ] Stage 3: Track and station placement
+- [x] Stage 3: Track and station placement (`RailPlacementRules`, `RailService`, `SaveDataService` rail export/restore/clear, `RailPlacementRules.test.luau`)
 - [ ] Stage 4: Models
 - [ ] Stage 5: Automatic and scheduled running
 - [ ] Stage 6: Player driving
@@ -364,4 +364,35 @@ ScaleProbeClearance.test.luau exit=0 :: PASS four doorway clearance cases
 SlotDeletionCore.test.luau exit=0 :: 17 pure deletion checks passed
 SlotMigrationCore.test.luau exit=0 :: 27 pure migration checks passed
 SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
+~~~
+
+## Stage 3: Track and station placement
+- Created pure `src/shared/RailPlacementRules.luau` (3-cell straight corridor, 6-cell curve swept clearance, 5×14 `SmallHalt` footprint, bounds, overlap, tangent-continuous `nextCell`/`areConnected`, zero-cost pilot rates, `UNDO_SUPPORTED = false`).
+- Created server-authoritative `src/server/Services/RailService.luau` gated by `ReleaseConfig.ENABLE_TRAINS = false` (maintains a separate rail graph and cell reservations, rejects roads/zones/buildings/facilities/out-of-bounds/overlaps, prunes lines on station demolition, delegates any non-zero cost/refund to `EconomyService`) and wired `exportState`/`restoreState`/`clearAll` into `src/server/Services/SaveDataService.luau`.
+- Added `tests/RailPlacementRules.test.luau` (30 checks passed) and re-verified `tests/SaveValidator.test.luau` (49 checks passed). Studio placement checks remain **Not run**.
+
+### Rojo (exit 0)
+~~~text
+Building project 'CitySimulator'
+Built project to CitySimulator.rbxlx
+~~~
+### StyLua (exit 0)
+~~~text
+STYLUA_EXIT=0
+~~~
+### Selene (exit 0 — 0 errors, 0 warnings)
+~~~text
+Results:
+0 errors
+0 warnings
+0 parse errors
+~~~
+### Analyzer (exit 0 on RailPlacementRules.luau)
+~~~text
+ANALYZE_EXIT=0
+~~~
+### Lune (exit 0 on RailPlacementRules.test.luau and SaveValidator.test.luau)
+~~~text
+RailPlacementRules: 30 checks passed
+49 SaveValidator v1-v6 checks passed
 ~~~
