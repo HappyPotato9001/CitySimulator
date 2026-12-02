@@ -317,7 +317,7 @@ SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
 - [x] Stage 2: Save compatibility first (lazy v6 rail schema, `RailSaveRules`, `ENABLE_TRAINS = false`, fail-closed flag-off loader, `SaveValidator.test.luau` v1–v6 checks, `PUBLISHING.md` rollback runbook)
 - [x] Stage 3: Track and station placement (`RailPlacementRules`, `RailService`, `SaveDataService` rail export/restore/clear, `RailPlacementRules.test.luau`)
 - [x] Stage 4: Models (`RailModelRules`, `RailModelKit` procedural cars/halt/track/crossing with Part ceilings and tier reductions, `RailModelRules.test.luau`)
-- [ ] Stage 5: Automatic and scheduled running
+- [x] Stage 5: Automatic and scheduled running (`RailSimulationRules`, `RailSimulationService`, shuttle dwell/block locking/snapshots, `RailSimulationRules.test.luau`)
 - [ ] Stage 6: Player driving
 - [ ] Stage 7: Tests and docs
 
@@ -401,7 +401,7 @@ RailPlacementRules: 30 checks passed
 - [x] Stage 2: Save compatibility first (lazy v6 rail schema, `RailSaveRules`, `ENABLE_TRAINS = false`, fail-closed flag-off loader, `SaveValidator.test.luau` v1–v6 checks, `PUBLISHING.md` rollback runbook)
 - [x] Stage 3: Track and station placement (`RailPlacementRules`, `RailService`, `SaveDataService` rail export/restore/clear, `RailPlacementRules.test.luau`)
 - [x] Stage 4: Models (`RailModelRules`, `RailModelKit` procedural cars/halt/track/crossing with Part ceilings and tier reductions, `RailModelRules.test.luau`)
-- [ ] Stage 5: Automatic and scheduled running
+- [x] Stage 5: Automatic and scheduled running (`RailSimulationRules`, `RailSimulationService`, shuttle dwell/block locking/snapshots, `RailSimulationRules.test.luau`)
 - [ ] Stage 6: Player driving
 - [ ] Stage 7: Tests and docs
 
@@ -515,4 +515,34 @@ ANALYZE_EXIT=0
 ### Lune (exit 0 on RailModelRules.test.luau)
 ~~~text
 RailModelRules: 47 checks passed
+~~~
+
+## Stage 5: Automatic and scheduled running
+- Created pure `src/shared/RailSimulationRules.luau` (`CRUISE_SPEED = 16`, `ACCEL = 4`, `BRAKE = 8`, `STOP_MARGIN = 4`, `stoppingDistance`, `stepKinematics`, atomic sorted `tryReserveBlocks` / owner-checked `releaseBlocks`, single-pass `breakDeadlock` preserving occupied blocks, `nextDepartureTime`, `crossingState`, and `MAX_TRAINS_NORMAL = 2` / `MAX_TRAINS_LOW = 1`).
+- Created server-authoritative `src/server/Services/RailSimulationService.luau` gated by `ReleaseConfig.ENABLE_TRAINS = false` (manages transient shuttles, block reservations, dwell/reversal, compact `getSnapshots()` with no raw `CFrame` replication, and cleanup on `RailService.clearAll()`). Zero modifications to road traffic statistics or economy.
+- Added `tests/RailSimulationRules.test.luau` (18 checks passed). Studio runtime checks remain **Not run**.
+
+### Rojo (exit 0)
+~~~text
+Building project 'CitySimulator'
+Built project to CitySimulator.rbxlx
+~~~
+### StyLua (exit 0)
+~~~text
+STYLUA_EXIT=0
+~~~
+### Selene (exit 0 — 0 errors, 0 warnings)
+~~~text
+Results:
+0 errors
+0 warnings
+0 parse errors
+~~~
+### Analyzer (exit 0 on RailSimulationRules.luau)
+~~~text
+ANALYZE_EXIT=0
+~~~
+### Lune (exit 0 on RailSimulationRules.test.luau)
+~~~text
+RailSimulationRules: 18 checks passed
 ~~~
