@@ -14,6 +14,7 @@ for _, name in
 		"UtilityConfig",
 		"LargeBuildingRules",
 		"EmergencyBondRules",
+		"RailSaveRules",
 		"SaveValidator",
 	}
 do
@@ -239,4 +240,103 @@ do -- Emergency bond fields: additive, optional, no schema bump
 	)
 end
 
-print(string.format("%d SaveValidator v1-v5 checks passed", checks))
+do -- Rail v6 lazy schema compatibility (additive, flag-off fail-closed, corrupt rejection)
+	check("trains flag defaults OFF", releaseConfig.ENABLE_TRAINS == false)
+
+	local function makeRailData()
+		return {
+			segments = {
+				{ x = 10, z = 10, heading = 0, shape = "Straight" },
+				{ x = 11, z = 10, heading = 90, shape = "CurveRight" },
+			},
+			stations = {
+				{ anchorX = 10, anchorZ = 10, heading = 0, kind = "SmallHalt" },
+				{ anchorX = 12, anchorZ = 10, heading = 0, kind = "SmallHalt" },
+			},
+			lines = {
+				{
+					id = "L1",
+					stopAnchors = { { x = 10, z = 10 }, { x = 12, z = 10 } },
+					trainCount = 1,
+					dwellSeconds = 6,
+					headwaySeconds = 60,
+				},
+			},
+		}
+	end
+
+	check("ordinary city selects v4", validator.schemaVersionForBlob({}, nil) == 4)
+	check(
+		"tower-only city selects v5",
+		validator.schemaVersionForBlob({ { largeBuilding = { templateId = "office_tower_2x2", rotation = 0 } } }, nil)
+			== 5
+	)
+	check("rail-only city selects v6", validator.schemaVersionForBlob({}, makeRailData()) == 6)
+	check(
+		"tower+rail city selects v6",
+		validator.schemaVersionForBlob(
+			{ { largeBuilding = { templateId = "office_tower_2x2", rotation = 0 } } },
+			makeRailData()
+		) == 6
+	)
+
+	local railCity = validator.createEmpty(42, "Rail City")
+	railCity.rail = makeRailData()
+	railCity.schemaVersion = validator.schemaVersionForBlob(railCity.buildings, railCity.rail)
+	local encodedRail = serde.encode("json", railCity)
+	local roundTrip, issues = validator.validate(serde.decode("json", encodedRail), 42)
+	check(
+		"v6 rail JSON round-trip validates cleanly",
+		roundTrip ~= nil and #issues == 0 and roundTrip.schemaVersion == 6 and #roundTrip.rail.stations == 2
+	)
+	check("flag OFF refuses v6 rail city", not validator.canLoadRail(roundTrip and roundTrip.rail, false))
+	check("flag ON permits v6 rail city", validator.canLoadRail(roundTrip and roundTrip.rail, true))
+
+	local mixedCity = makeTowerCity()
+	mixedCity.rail = makeRailData()
+	mixedCity.schemaVersion = validator.schemaVersionForBlob(mixedCity.buildings, mixedCity.rail)
+	local mixedOut, mixedIssues = validator.validate(serde.decode("json", serde.encode("json", mixedCity)), 42)
+	check(
+		"mixed v6 tower+rail round-trip validates cleanly",
+		mixedOut ~= nil
+			and #mixedIssues == 0
+			and mixedOut.schemaVersion == 6
+			and mixedOut.buildings[1].largeBuilding ~= nil
+	)
+
+	local oldV4, errV4 = validator.migrate(serde.decode("json", encodedRail), 4)
+	local oldV5, errV5 = validator.migrate(serde.decode("json", encodedRail), 5)
+	check("old v4 loader rejects v6", oldV4 == nil and typeof(errV4) == "string")
+	check("old v5 loader rejects v6", oldV5 == nil and typeof(errV5) == "string")
+
+	local badShape = serde.decode("json", encodedRail)
+	badShape.rail.segments[1].shape = "Spiral"
+	check("rejects unknown rail shape", (validator.validate(badShape, 42)) == nil)
+
+	local badStation = serde.decode("json", encodedRail)
+	badStation.rail.stations[1].kind = "Spaceport"
+	check("rejects unknown station kind", (validator.validate(badStation, 42)) == nil)
+
+	local dupStation = serde.decode("json", encodedRail)
+	dupStation.rail.stations[2].anchorX = dupStation.rail.stations[1].anchorX
+	dupStation.rail.stations[2].anchorZ = dupStation.rail.stations[1].anchorZ
+	check("rejects duplicate station anchor", (validator.validate(dupStation, 42)) == nil)
+
+	local missingStop = serde.decode("json", encodedRail)
+	missingStop.rail.lines[1].stopAnchors[2].x = 99
+	check("rejects line referencing missing station", (validator.validate(missingStop, 42)) == nil)
+
+	local smuggledV4 = validator.createEmpty(42, "Smuggled v4")
+	smuggledV4.rail = makeRailData()
+	check("rejects v4 save containing rail", (validator.validate(smuggledV4, 42)) == nil)
+
+	local smuggledV5 = makeTowerCity()
+	smuggledV5.rail = makeRailData()
+	check("rejects v5 save containing rail", (validator.validate(smuggledV5, 42)) == nil)
+
+	local emptyV6 = validator.createEmpty(42, "Empty v6")
+	emptyV6.schemaVersion = 6
+	check("rejects v6 save with no rail data", (validator.validate(emptyV6, 42)) == nil)
+end
+
+print(string.format("%d SaveValidator v1-v6 checks passed", checks))
