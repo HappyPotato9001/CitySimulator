@@ -9,6 +9,7 @@ local ReleaseConfig = {
 	ENABLE_LARGE_BUILDINGS = false,
 	ENABLE_FACADE_STYLES = false,
 	ENABLE_BUILDING_REMAKE = false,
+	ENABLE_VEHICLE_VISUALS = false,
 	ENABLE_TOWER_INTERIORS = false,
 	ENABLE_HUD_LAYOUT = false,
 }

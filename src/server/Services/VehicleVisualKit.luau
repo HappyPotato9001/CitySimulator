@@ -139,6 +139,25 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 	return body
 end
 
+--- Refresh all painted surfaces when a pooled model is assigned a new vehicle.
+function VehicleVisualKit.applyPaint(model: Model, vehicleId: string, color: Color3)
+	local seed = 0
+	for index = 1, #vehicleId do
+		seed = (seed * 31 + string.byte(vehicleId, index)) % 97
+	end
+	local shade = (seed % 5 - 2) * 0.045
+	local target = if shade >= 0 then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
+	local paint = color:Lerp(target, math.abs(shade))
+	local body = model.PrimaryPart
+	if body then
+		body.Color = paint
+	end
+	local cab = model:FindFirstChild("Cab")
+	if cab and cab:IsA("BasePart") then
+		cab.Color = paint:Lerp(Color3.new(1, 1, 1), 0.15)
+	end
+end
+
 --- Toggles cosmetic wheel/bumper visibility for Low-tier LOD.
 function VehicleVisualKit.setLowDetail(model: Model, lowDetail: boolean)
 	if model:GetAttribute("LowDetail") == lowDetail then

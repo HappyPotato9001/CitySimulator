@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Log = require(ReplicatedStorage.Shared.Log)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -118,7 +119,9 @@ local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?): Model?
 	model:SetAttribute("Category", v.category)
 	model:SetAttribute("Emergency", if forceEmergency or v.emergencyIncidentId then true else nil)
 	model:SetAttribute("IncidentId", v.emergencyIncidentId)
-	if model.PrimaryPart then
+	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
+		VehicleVisualKit.applyPaint(model, v.id, v.color)
+	elseif model.PrimaryPart then
 		model.PrimaryPart.Color = v.color
 	end
 	VehicleVisualKit.setLowDetail(model, lowDetailVisuals)
