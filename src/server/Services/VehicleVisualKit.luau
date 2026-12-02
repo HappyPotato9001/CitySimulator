@@ -172,7 +172,13 @@ function VehicleVisualKit.setLowDetail(model: Model, lowDetail: boolean)
 end
 
 --- Positions child cosmetics relative to body CFrame (AI traffic).
-function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: boolean?, lowDetail: boolean?)
+function VehicleVisualKit.layoutAnchored(
+	model: Model,
+	cf: CFrame,
+	waiting: boolean?,
+	lowDetail: boolean?,
+	night: boolean?
+)
 	local body = model.PrimaryPart
 	if not body then
 		return
@@ -199,9 +205,13 @@ function VehicleVisualKit.layoutAnchored(model: Model, cf: CFrame, waiting: bool
 				* CFrame.Angles(spin, 0, math.rad(90))
 		elseif child:GetAttribute("Headlight") then
 			child.CFrame = cf * CFrame.new(0, -body.Size.Y * 0.05, -body.Size.Z * 0.48)
+			if night ~= nil then
+				child.Material = if night then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				child.Transparency = if night then 0.12 else 0.45
+			end
 		elseif child:GetAttribute("Taillight") then
 			child.CFrame = cf * CFrame.new(0, -body.Size.Y * 0.05, body.Size.Z * 0.48)
-			child.Transparency = if waiting then 0.1 else 0.5
+			child.Transparency = if waiting then 0.1 elseif night then 0.28 else 0.5
 		elseif child:GetAttribute("Lightbar") then
 			child.CFrame = cf * CFrame.new(0, body.Size.Y * 0.55, 0)
 		elseif child:GetAttribute("Bumper") then

@@ -15,6 +15,7 @@ local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
+local EnvironmentService = require(script.Parent.EnvironmentService)
 local MapService = require(script.Parent.MapService)
 local RoadNetworkService = require(script.Parent.RoadNetworkService)
 local RoadService = require(script.Parent.RoadService)
@@ -163,7 +164,11 @@ local function updateVisual(v: VehicleRecord)
 	local pos, yaw = worldOnRoad(cur, nxt, v.progress, lane)
 	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
 	v.model:PivotTo(cf)
-	VehicleVisualKit.layoutAnchored(v.model, cf, v.status == "Waiting" or v.status == "Dwell", lowDetailVisuals)
+	local night: boolean? = nil
+	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
+		night = EnvironmentService.isNight()
+	end
+	VehicleVisualKit.layoutAnchored(v.model, cf, v.status == "Waiting" or v.status == "Dwell", lowDetailVisuals, night)
 end
 
 local function occupy(key: Types.CellKey, id: string)
