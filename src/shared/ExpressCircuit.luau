@@ -1,6 +1,18 @@
 --!strict
 -- Arc-length parameterization of the dedicated express test circuit.
-local Circuit = { radius = 40, straight = 128, speed = 64 }
+local Circuit = {
+	radius = 40,
+	straight = 128,
+	speed = 64,
+	carSpacing = 19.8,
+	partBudgets = {
+		drivingCar = 39,
+		coach = 35,
+		gangway = 2,
+		maxDrivingCar = 64,
+		maxCoach = 52,
+	},
+}
 local arc = math.pi * Circuit.radius
 Circuit.length = 2 * (Circuit.straight + arc)
 
