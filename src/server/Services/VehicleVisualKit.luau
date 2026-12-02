@@ -177,7 +177,8 @@ function VehicleVisualKit.layoutAnchored(
 	cf: CFrame,
 	waiting: boolean?,
 	lowDetail: boolean?,
-	night: boolean?
+	night: boolean?,
+	wheelAngle: number?
 )
 	local body = model.PrimaryPart
 	if not body then
@@ -202,7 +203,7 @@ function VehicleVisualKit.layoutAnchored(
 			local along = child:GetAttribute("WheelAlong") :: number
 			child.CFrame = cf
 				* CFrame.new(side * body.Size.X * 0.52, -body.Size.Y * 0.38, along * body.Size.Z)
-				* CFrame.Angles(spin, 0, math.rad(90))
+				* (if wheelAngle ~= nil then CFrame.Angles(wheelAngle, 0, 0) else CFrame.Angles(spin, 0, math.rad(90)))
 		elseif child:GetAttribute("Headlight") then
 			child.CFrame = cf * CFrame.new(0, -body.Size.Y * 0.05, -body.Size.Z * 0.48)
 			if night ~= nil then
