@@ -9,6 +9,7 @@ local SaveConfig = require(script.Parent.SaveConfig)
 local ReleaseConfig = require(script.Parent.ReleaseConfig)
 local UtilityConfig = require(script.Parent.UtilityConfig)
 local LargeBuildingRules = require(script.Parent.LargeBuildingRules)
+local RailSaveRules = require(script.Parent.RailSaveRules)
 local Types = require(script.Parent.Types)
 
 local SaveValidator = {}
@@ -242,6 +243,21 @@ end
 
 function SaveValidator.canLoadLargeBuildings(buildings: { any }, featureEnabled: boolean): boolean
 	return featureEnabled or not SaveValidator.containsLargeBuildings(buildings)
+end
+
+function SaveValidator.containsRailData(rail: any): boolean
+	return RailSaveRules.hasRailData(rail)
+end
+
+function SaveValidator.canLoadRail(rail: any, featureEnabled: boolean): boolean
+	return RailSaveRules.canLoadRail(rail, featureEnabled)
+end
+
+function SaveValidator.schemaVersionForBlob(buildings: { any }, rail: any): number
+	if RailSaveRules.hasRailData(rail) then
+		return SaveConfig.SCHEMA_VERSION
+	end
+	return SaveValidator.schemaVersionForBuildings(buildings)
 end
 
 function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBlobV1?, { string })
@@ -540,7 +556,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local id = if typeof(b.id) == "string" then b.id else ("b" .. tostring(#buildings + 1))
 				local cellKey = x .. "," .. z
 				local largeBuilding = b.largeBuilding
-				if sourceVersion == 5 and largeFootprintCells[cellKey] and largeBuilding == nil then
+				if sourceVersion >= 5 and largeFootprintCells[cellKey] and largeBuilding == nil then
 					return nil, { "Office tower footprint overlaps another building record" }
 				end
 				if originalVersion == 4 and largeBuilding ~= nil then
@@ -548,7 +564,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				end
 				if largeBuilding ~= nil then
 					if
-						sourceVersion ~= 5
+						sourceVersion < 5
 						or typeof(largeBuilding) ~= "table"
 						or largeBuilding.templateId ~= LargeBuildingRules.TEMPLATE_ID
 						or not LargeBuildingRules.isRotation(largeBuilding.rotation)
@@ -666,7 +682,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(s.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(s.z, 0, Config.MAP_CELLS - 1, -1)
 				local id = if typeof(s.id) == "string" then s.id else ("S" .. tostring(#stops + 1))
-				if sourceVersion == 5 and largeFootprintCells[x .. "," .. z] then
+				if sourceVersion >= 5 and largeFootprintCells[x .. "," .. z] then
 					return nil, { "Office tower footprint overlaps a bus stop" }
 				end
 				if x >= 0 and z >= 0 and not stopIds[id] and not roadSeen[x .. "," .. z] then
@@ -973,6 +989,27 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		end
 	end
 	blob.landscaping = landscapeList
+
+	-- Optional rail network (schema v6; active trains remain transient)
+	if blob.rail ~= nil then
+		if typeof(originalVersion) ~= "number" or originalVersion < 6 then
+			return nil, { "Rail data requires save schema v6" }
+		end
+		local safeRail, railErr = RailSaveRules.validate(
+			blob.rail,
+			Config.MAP_CELLS,
+			SaveConfig.MAX_RAIL_SEGMENTS,
+			SaveConfig.MAX_RAIL_STATIONS,
+			SaveConfig.MAX_RAIL_LINES
+		)
+		if railErr then
+			return nil, { railErr }
+		end
+		blob.rail = safeRail
+	end
+	if sourceVersion == 6 and not RailSaveRules.hasRailData(blob.rail) then
+		return nil, { "Save schema v6 requires rail data" }
+	end
 
 	return blob, issues
 end

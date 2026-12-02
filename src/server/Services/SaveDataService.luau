@@ -359,7 +359,7 @@ local function captureBlob(): Types.SaveBlobV1
 	local play = playtimeSeconds + math.max(0, now - sessionStartedAt)
 	local buildings = BuildingService.exportBuildings()
 	local blob: Types.SaveBlobV1 = {
-		schemaVersion = SaveValidator.schemaVersionForBuildings(buildings),
+		schemaVersion = SaveValidator.schemaVersionForBlob(buildings, nil),
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else 0,
 		createdAt = if createdAt > 0 then createdAt else now,
@@ -1249,6 +1249,21 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 				EconomyService.setOwnerPlayer(nil)
 				lastMessage =
 					"This city has a large office tower, but large buildings are disabled in this version. No data was changed."
+				broadcastStatus(nil)
+				EconomyService.notify(player, lastMessage, "error")
+				loadingPlayer = nil
+				activeSlot = nil
+				lobbyPlayer = nil
+				return false, lastMessage
+			end
+			if not SaveValidator.canLoadRail(blob.rail, ReleaseConfig.ENABLE_TRAINS) then
+				loading = false
+				loadSucceeded = false
+				releaseLock()
+				ownerPlayer = nil
+				EconomyService.setOwnerPlayer(nil)
+				lastMessage =
+					"This city has rail tracks or stations, but trains are disabled in this version. No data was changed."
 				broadcastStatus(nil)
 				EconomyService.notify(player, lastMessage, "error")
 				loadingPlayer = nil
