@@ -342,3 +342,14 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 5. Switch host quality to Low. Verify the one-room, four-occupant limits, rejection message, and counts on the Interiors folder. Toggle all relevant flags independently. Use copies of an older disposable save to verify identical city values when comparing builds.
 
 Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
+
+## Vehicle upgrade pilot
+
+| Order | Studio check | Result |
+| --- | --- | --- |
+| 1 | With flags off, compare fleet, garage, trips, caps and existing vehicle UI against a disposable 9ac3a7f baseline. | Not run |
+| 2 | Enable ENABLE_VEHICLE_VISUALS. Observe repeated vehicle pool reuse and check that cabs match current body paint. Board and exit existing car, helicopter and airplane. Repeat takeoff and landing; record whether every exit reaches safe ground. | Not run |
+| 3 | In landscape phone emulation, verify prompt reach, garage navigation and how to leave each vehicle. Repeat on a physical phone. Check gamepad entry, driving and exit separately. | Not run |
+| 4 | With two clients, check simultaneous boarding, driver disconnect, respawn, mode switch and host leave. Try nearby pedestrian and AI contact in the disposable city. Watch for occupied vehicles that never release. | Not run |
+| 5 | Compare Low, Medium and High at the same city size. Record active AI and Part counts, then capture desktop and mid-range mobile frame time with 80 AI vehicles. Run a long session and check pooled model counts after trips finish and roads are removed. | Not run |
+| 6 | Once mechanics are available, exercise roads, sidewalks, grass, elevated roads, rain, flipping, recovery, braking, intersections, emergency yielding, bus dwell and trade trip parity. | Not run |
