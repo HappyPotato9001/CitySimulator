@@ -19,7 +19,7 @@ local stripe = Color3.fromRGB(17, 111, 113)
 local function frame(distance: number): CFrame
 	local x, z, dx, dz, bank = circuit.sample(distance)
 	local pos = Vector3.new(x, 8, centerZ + z)
-	return CFrame.lookAt(pos, pos + Vector3.new(dx, 0, dz)) * CFrame.Angles(0, 0, bank)
+	return CFrame.lookAt(pos, pos + Vector3.new(dx, 0, dz)) * CFrame.Angles(0, 0, -bank)
 end
 
 local function part(
