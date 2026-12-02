@@ -558,7 +558,7 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 	local frameSize = if math.abs(faceDir.Z) > math.abs(faceDir.X)
 		then Vector3.new(doorW + 0.25, doorH + 0.2, 0.1)
 		else Vector3.new(0.1, doorH + 0.2, doorW + 0.25)
-	part(
+	local doorFrame = part(
 		model,
 		"DoorFrame",
 		frameSize,
@@ -576,6 +576,18 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		Enum.Material.SmoothPlastic,
 		{ castShadow = false }
 	)
+	if ReleaseConfig.ENABLE_PILOT_ENTRANCES and not abandoned then
+		if data.zoneType == "Residential" and data.level <= 2 then
+			doorFrame.Material = Enum.Material.WoodPlanks
+			doorFrame.Color = Color3.fromRGB(153, 114, 79)
+			entrance.Material = Enum.Material.Wood
+		elseif data.zoneType == "Commercial" then
+			doorFrame.Material = if data.level >= 4 then Enum.Material.Metal else Enum.Material.Wood
+			doorFrame.Color = if data.level >= 4 then Color3.fromRGB(151, 162, 169) else color
+			entrance.Material = Enum.Material.Glass
+			entrance.Color = Color3.fromRGB(54, 78, 87)
+		end
+	end
 	if
 		data.zoneType == "Residential"
 		or data.zoneType == "Commercial"

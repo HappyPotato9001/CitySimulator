@@ -824,6 +824,8 @@ export type SaveBlobV1 = {
 	}?,
 	megaNextId: number?,
 	landscaping: { { x: number, z: number } }?,
+	-- Optional rail network (schema v6; active trains remain transient)
+	rail: any?,
 }
 
 -- Alias kept for migration code that still names the blob V1

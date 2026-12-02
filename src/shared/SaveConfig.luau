@@ -6,8 +6,8 @@
 
 local SaveConfig = {}
 
-SaveConfig.SCHEMA_VERSION = 5 -- Phase 18: optional large-building footprints
-SaveConfig.LEGACY_SCHEMA_VERSION = 4 -- Saves without large buildings remain v4.
+SaveConfig.SCHEMA_VERSION = 6 -- v5: large buildings; v6: optional rail tracks/stations/lines
+SaveConfig.LEGACY_SCHEMA_VERSION = 4 -- Saves without large buildings or rail remain v4.
 SaveConfig.DATASTORE_NAME = "CitySimulator_City_v1"
 SaveConfig.LOCK_STORE_NAME = "CitySimulator_Lock_v1"
 SaveConfig.SLOT_INDEX_STORE_NAME = "CitySimulator_SlotIndex_v1"
@@ -29,6 +29,9 @@ SaveConfig.MAX_CONDUITS = 20_000
 SaveConfig.MAX_FACILITIES = 500
 SaveConfig.MAX_BUS_STOPS = 200
 SaveConfig.MAX_BUS_ROUTES = 50
+SaveConfig.MAX_RAIL_SEGMENTS = 4_000
+SaveConfig.MAX_RAIL_STATIONS = 64
+SaveConfig.MAX_RAIL_LINES = 16
 SaveConfig.MAX_CIVIC = 400
 SaveConfig.MAX_DISTRICTS = 24
 SaveConfig.MAX_TERRAIN_CELLS = 20_000

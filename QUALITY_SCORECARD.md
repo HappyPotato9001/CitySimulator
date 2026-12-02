@@ -76,3 +76,7 @@ The local release check rebuilt the place, validated both PNG sizes and ran nine
 ## Building remake verification
 
 Lune verified 330 combinations for the detail kit's determinism, added-Part ceilings and flag-off behavior. Source comparison against d265883 showed identical catalog and core simulation files. Live simulation equivalence, geometry review and interior evacuation remain **Not run**.
+
+## Single-cell entrance pilot
+
+ENABLE_PILOT_ENTRANCES defaults off. The pilot reuses existing Parts and materials for residential, shop and office entrances. Studio appearance, frame time and entry checks are Not run. See WALKIN_BUILDINGS_DESIGN.md for the scale decision.

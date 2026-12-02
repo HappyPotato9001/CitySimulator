@@ -38,3 +38,7 @@ Scenarios, leaderboards, virtual-cursor Gamepad grid placement, and additional p
 ## Building remake pilot
 
 Added default-off architectural details for zoned, civic and tourism buildings and a factory office entry path. Studio checks are pending.
+
+## Single-cell entrance pilot
+
+ENABLE_PILOT_ENTRANCES defaults off. The pilot reuses existing Parts and materials for residential, shop and office entrances. Studio appearance, frame time and entry checks are Not run. See WALKIN_BUILDINGS_DESIGN.md for the scale decision.

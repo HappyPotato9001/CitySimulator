@@ -59,6 +59,7 @@ local MegaProjectService = require(script.Parent.MegaProjectService)
 local LandscapingService = require(script.Parent.LandscapingService)
 local ConstructionHistoryService = require(script.Parent.ConstructionHistoryService)
 local PlayableVehicleService = require(script.Parent.PlayableVehicleService)
+local RailService = require(script.Parent.RailService)
 
 local SaveDataService = {}
 
@@ -358,8 +359,9 @@ local function captureBlob(): Types.SaveBlobV1
 	local now = os.time()
 	local play = playtimeSeconds + math.max(0, now - sessionStartedAt)
 	local buildings = BuildingService.exportBuildings()
+	local rail = if ReleaseConfig.ENABLE_TRAINS then RailService.exportState() else nil
 	local blob: Types.SaveBlobV1 = {
-		schemaVersion = SaveValidator.schemaVersionForBuildings(buildings),
+		schemaVersion = SaveValidator.schemaVersionForBlob(buildings, rail),
 		cityName = cityName,
 		ownerUserId = if ownerPlayer then ownerPlayer.UserId else 0,
 		createdAt = if createdAt > 0 then createdAt else now,
@@ -420,6 +422,7 @@ local function captureBlob(): Types.SaveBlobV1
 		megaProjects = MegaProjectService.exportState(),
 		megaNextId = MegaProjectService.getNextId(),
 		landscaping = LandscapingService.exportState(),
+		rail = rail,
 	}
 	return SlotMigrationCore.attachMarkerForSave(blob, activeMigrationMarker)
 end
@@ -467,6 +470,7 @@ local function clearWorld()
 	DisasterService.clearAll()
 	MegaProjectService.clearAll()
 	LandscapingService.clearAll()
+	RailService.clearAll()
 	ConstructionHistoryService.clear()
 	SupplyChainService.init()
 	EconomicPolicyService.init(remotes)
@@ -559,6 +563,7 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	EnvironmentService.restoreState(blob.environment)
 	MegaProjectService.restoreState(blob.megaProjects, blob.megaNextId)
 	LandscapingService.restoreState(blob.landscaping)
+	RailService.restoreState(blob.rail)
 	ConstructionHistoryService.clear()
 	if playerSettings.streetFurniture == false then
 		StreetFurnitureService.setEnabled(false)
@@ -1249,6 +1254,21 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 				EconomyService.setOwnerPlayer(nil)
 				lastMessage =
 					"This city has a large office tower, but large buildings are disabled in this version. No data was changed."
+				broadcastStatus(nil)
+				EconomyService.notify(player, lastMessage, "error")
+				loadingPlayer = nil
+				activeSlot = nil
+				lobbyPlayer = nil
+				return false, lastMessage
+			end
+			if not SaveValidator.canLoadRail(blob.rail, ReleaseConfig.ENABLE_TRAINS) then
+				loading = false
+				loadSucceeded = false
+				releaseLock()
+				ownerPlayer = nil
+				EconomyService.setOwnerPlayer(nil)
+				lastMessage =
+					"This city has rail tracks or stations, but trains are disabled in this version. No data was changed."
 				broadcastStatus(nil)
 				EconomyService.notify(player, lastMessage, "error")
 				loadingPlayer = nil

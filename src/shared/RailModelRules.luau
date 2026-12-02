@@ -1,0 +1,110 @@
+--!strict
+--[[
+	Pure Part budgets, tier reductions, and deterministic livery rules for trains,
+	tracks, halts, and level crossings. Zero Roblox APIs so Lune can test directly.
+]]
+
+local RailModelRules = {}
+
+export type QualityTier = "Low" | "Medium" | "High" | "Far"
+export type Rgb = { number }
+
+export type Livery = {
+	name: string,
+	body: Rgb,
+	stripe: Rgb,
+	roof: Rgb,
+	accent: Rgb,
+}
+
+export type TierBudget = {
+	Far: number,
+	Low: number,
+	Medium: number,
+	High: number,
+}
+
+RailModelRules.TIERS = { "Far", "Low", "Medium", "High" } :: { QualityTier }
+
+RailModelRules.CEILINGS = {
+	powerCar = { Far = 5, Low = 28, Medium = 46, High = 64 },
+	trailer = { Far = 4, Low = 22, Medium = 36, High = 52 },
+	smallHalt = { Far = 8, Low = 24, Medium = 42, High = 60 },
+	trackSegment = { Far = 2, Low = 4, Medium = 8, High = 12 },
+	crossingKit = { Far = 2, Low = 6, Medium = 12, High = 18 },
+} :: { [string]: TierBudget }
+
+RailModelRules.TWO_CAR_TRAIN_CEILINGS = {
+	Far = 9,
+	Low = 50,
+	Medium = 82,
+	High = 116,
+} :: TierBudget
+
+local LIVERIES: { Livery } = {
+	{
+		name = "PearlTeal",
+		body = { 224, 231, 227 },
+		stripe = { 17, 111, 113 },
+		roof = { 174, 182, 184 },
+		accent = { 196, 206, 204 },
+	},
+	{
+		name = "IvoryCobalt",
+		body = { 235, 236, 232 },
+		stripe = { 34, 86, 158 },
+		roof = { 176, 184, 194 },
+		accent = { 205, 212, 220 },
+	},
+	{
+		name = "SilverCrimson",
+		body = { 214, 220, 224 },
+		stripe = { 172, 42, 46 },
+		roof = { 154, 162, 168 },
+		accent = { 190, 196, 202 },
+	},
+	{
+		name = "MistAmber",
+		body = { 228, 226, 218 },
+		stripe = { 196, 118, 28 },
+		roof = { 166, 168, 164 },
+		accent = { 204, 202, 194 },
+	},
+	{
+		name = "SlateEmerald",
+		body = { 210, 218, 216 },
+		stripe = { 28, 128, 86 },
+		roof = { 150, 160, 158 },
+		accent = { 188, 198, 195 },
+	},
+	{
+		name = "SandIndigo",
+		body = { 232, 226, 214 },
+		stripe = { 62, 68, 148 },
+		roof = { 168, 166, 162 },
+		accent = { 208, 204, 196 },
+	},
+}
+
+local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
+	Far = { powerCar = 5, trailer = 4, smallHalt = 6, trackSegment = 2, crossingKit = 2 },
+	Low = { powerCar = 19, trailer = 15, smallHalt = 14, trackSegment = 4, crossingKit = 6 },
+	Medium = { powerCar = 35, trailer = 28, smallHalt = 24, trackSegment = 7, crossingKit = 10 },
+	High = { powerCar = 49, trailer = 38, smallHalt = 36, trackSegment = 11, crossingKit = 16 },
+}
+
+function RailModelRules.liveryForSeed(seed: number): Livery
+	local normalized = if typeof(seed) == "number"
+			and seed == seed
+			and math.abs(seed) < math.huge
+		then math.abs(math.floor(seed))
+		else 0
+	local idx = (normalized % #LIVERIES) + 1
+	return LIVERIES[idx]
+end
+
+function RailModelRules.partCounts(tier: QualityTier): { [string]: number }
+	return COUNTS_BY_TIER[tier] or COUNTS_BY_TIER.Medium
+end
+
+return RailModelRules
