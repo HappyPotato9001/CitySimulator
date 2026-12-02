@@ -473,3 +473,5 @@ PASS soft-delete backup retention is at least 30 days
 PASS migrationStageKey fits within 50 chars for 16-digit UserId
 28 pure slot checks passed
 ~~~
+
+Retest: StyLua exit 0. Selene: 0 errors / 0 warnings / 0 parse errors. Lune: PASS four doorway clearance cases.
