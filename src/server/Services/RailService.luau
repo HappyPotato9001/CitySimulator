@@ -16,6 +16,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 
 local BuildingService = require(script.Parent.BuildingService)
 local EconomyService = require(script.Parent.EconomyService)
+local RailSimulationService = require(script.Parent.RailSimulationService)
 local RoadService = require(script.Parent.RoadService)
 local UtilityService = require(script.Parent.UtilityService)
 local ZoningService = require(script.Parent.ZoningService)
@@ -84,6 +85,7 @@ function RailService.clearAll()
 	lines = {}
 	reservedCells = {}
 	graphRevision += 1
+	RailSimulationService.clearAll()
 end
 
 function RailService.getGraphRevision(): number

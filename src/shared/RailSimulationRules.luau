@@ -1,0 +1,159 @@
+--!strict
+--[[
+	Pure train kinematics, block reservation, deadlock breaker, timetable, and
+	level-crossing state rules. Zero Roblox APIs so Lune can test directly.
+]]
+
+local RailSimulationRules = {}
+
+RailSimulationRules.CRUISE_SPEED = 16 -- studs/s
+RailSimulationRules.ACCEL = 4 -- studs/s^2
+RailSimulationRules.BRAKE = 8 -- studs/s^2
+RailSimulationRules.STOP_MARGIN = 4 -- studs before berth marker
+RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
+RailSimulationRules.MAX_TRAINS_NORMAL = 2
+RailSimulationRules.MAX_TRAINS_LOW = 1
+RailSimulationRules.MAX_CARS_PER_TRAIN = 2
+
+export type WaitingTrain = {
+	trainId: string,
+	waitedSeconds: number,
+	unenteredBlocks: { string },
+}
+
+export type CrossingState = "Clear" | "Draining" | "Closed"
+
+function RailSimulationRules.stoppingDistance(speed: number): number
+	if typeof(speed) ~= "number" or speed ~= speed or speed <= 0 then
+		return 0
+	end
+	return (speed * speed) / (2 * RailSimulationRules.BRAKE)
+end
+
+function RailSimulationRules.stepKinematics(
+	pos: number,
+	speed: number,
+	targetStop: number,
+	dt: number,
+	maxSpeed: number?
+): (number, number, boolean)
+	local clampedDt = math.clamp(dt, 0, 0.25)
+	if clampedDt <= 0 then
+		return pos, math.max(0, speed), (targetStop - pos) <= 0.05
+	end
+	local remaining = targetStop - pos
+	if remaining <= 0.05 then
+		return targetStop, 0, true
+	end
+
+	local cruise = math.max(0, maxSpeed or RailSimulationRules.CRUISE_SPEED)
+	local curSpeed = math.max(0, speed)
+	local stopDist = RailSimulationRules.stoppingDistance(curSpeed)
+
+	local nextSpeed: number
+	if remaining <= stopDist + RailSimulationRules.STOP_MARGIN then
+		nextSpeed = math.max(0, curSpeed - RailSimulationRules.BRAKE * clampedDt)
+		if nextSpeed == 0 and remaining > 0.05 then
+			nextSpeed = math.min(2, remaining / clampedDt)
+		end
+	else
+		nextSpeed = math.min(cruise, curSpeed + RailSimulationRules.ACCEL * clampedDt)
+	end
+
+	local nextPos = math.min(targetStop, pos + nextSpeed * clampedDt)
+	if targetStop - nextPos <= 0.05 then
+		return targetStop, 0, true
+	end
+	return nextPos, nextSpeed, false
+end
+
+function RailSimulationRules.tryReserveBlocks(
+	locks: { [string]: string },
+	trainId: string,
+	blockIds: { string }
+): boolean
+	if #blockIds == 0 then
+		return true
+	end
+	local sorted = table.clone(blockIds)
+	table.sort(sorted)
+	for _, blockId in sorted do
+		local owner = locks[blockId]
+		if owner ~= nil and owner ~= trainId then
+			return false
+		end
+	end
+	for _, blockId in sorted do
+		locks[blockId] = trainId
+	end
+	return true
+end
+
+function RailSimulationRules.releaseBlocks(locks: { [string]: string }, trainId: string, blockIds: { string }?)
+	if blockIds then
+		for _, blockId in blockIds do
+			if locks[blockId] == trainId then
+				locks[blockId] = nil
+			end
+		end
+		return
+	end
+	for blockId, owner in locks do
+		if owner == trainId then
+			locks[blockId] = nil
+		end
+	end
+end
+
+--- Single-pass deterministic breaker: cancels only unentered reservations of the
+--- newest-waiting train (smallest waitedSeconds) so occupied blocks are never freed.
+function RailSimulationRules.breakDeadlock(waiting: { WaitingTrain }, locks: { [string]: string }): string?
+	if #waiting < 2 then
+		return nil
+	end
+	local victim: WaitingTrain? = nil
+	for _, entry in waiting do
+		if
+			victim == nil
+			or entry.waitedSeconds < victim.waitedSeconds
+			or (entry.waitedSeconds == victim.waitedSeconds and entry.trainId > victim.trainId)
+		then
+			victim = entry
+		end
+	end
+	if not victim then
+		return nil
+	end
+	RailSimulationRules.releaseBlocks(locks, victim.trainId, victim.unenteredBlocks)
+	return victim.trainId
+end
+
+function RailSimulationRules.nextDepartureTime(
+	simTime: number,
+	dwellSeconds: number,
+	headwaySeconds: number,
+	lastDeparture: number?
+): number
+	local minReady = simTime + math.max(0, dwellSeconds)
+	if lastDeparture == nil or headwaySeconds <= 0 then
+		return minReady
+	end
+	local slot = lastDeparture + headwaySeconds
+	if slot >= minReady then
+		return slot
+	end
+	-- Late train gets the next feasible departure without trying to catch up retroactively.
+	return minReady
+end
+
+function RailSimulationRules.crossingState(trainApproaching: boolean, crossingOccupiedByRoad: boolean): CrossingState
+	if not trainApproaching then
+		return "Clear"
+	end
+	if crossingOccupiedByRoad then
+		return "Draining"
+	end
+	return "Closed"
+end
+
+return RailSimulationRules
