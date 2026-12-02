@@ -266,3 +266,49 @@ PASS soft-delete backup retention is at least 30 days
 PASS migrationStageKey fits within 50 chars for 16-digit UserId
 28 pure slot checks passed
 ~~~
+
+
+## Express rail preview — detailed trainset and viaduct upgrade
+- Upgraded `src/client/ExpressPreview.client.luau` (still gated by `RunService:IsStudio()` and `ReleaseConfig.ENABLE_EXPRESS_PREVIEW = false`):
+  - Viaduct: added outer `Parapet` safety curbs, `Sleeper` cross-ties every 2nd segment, and `PierCap` beams atop piers.
+  - Trainset: added tapered `RoofCap`, `HvacPod` roof units, `UnderbodySkirt`, cylindrical `Wheelset` axles (`4` per car), `RoofAccentStripe`, recessed `Door` + `DoorGlass` surrounds, split `Window` bays, cab `NoseSkirt` / `DestBoard` / `CabSideWindow` / split warm-white `Headlamp` and red tail lamps, roof `Pantograph*` assembly on the middle `Coach`, and 2 articulated `Gangway` models (`Bellows` + `Coupler`) positioned at midpoint frames.
+  - Part counts: `DrivingCar` = 39 (ceiling 64), `Coach` = 35 (ceiling 52), `Gangway` = 2 each (4 total).
+- Updated `src/shared/ExpressCircuit.luau` with `carSpacing` and `partBudgets` and extended `tests/ExpressCircuit.test.luau` to assert flag-off default, Part budget ceilings, and gangway midpoint continuity.
+- Studio visual appearance, performance, and runtime checks remain **Not run**.
+
+### Rojo (exit 0)
+~~~text
+Building project 'CitySimulator'
+Built project to CitySimulator.rbxlx
+~~~
+### StyLua (exit 0)
+~~~text
+STYLUA_EXIT=0
+~~~
+### Selene (exit 0)
+~~~text
+Results:
+0 errors
+0 warnings
+0 parse errors
+~~~
+### Analyzer (exit 0 on ExpressCircuit.luau)
+~~~text
+ANALYZE_EXIT=0
+~~~
+### Lune (exit 0 — all 13 suites)
+~~~text
+Architecture.test.luau exit=0 :: Architecture: 330 catalog/level/tier cases passed for determinism, detail caps, and flag-off behavior
+EmergencyBondRules.test.luau exit=0 :: EmergencyBondRules: 21 checks passed
+ExpressCircuit.test.luau exit=0 :: PASS express loop joins, tangent, bank bounds, part budgets, and gangway spacing
+FacadeStyle.test.luau exit=0 :: PASS variant functional equivalence & seed determinism passed
+FirstCityRules.test.luau exit=0 :: PASS mobile default visualQuality preserves saved values and applies only to new mobile cities
+InteriorRules.test.luau exit=0 :: 25 interior checks passed
+LargeBuildingRules.test.luau exit=0 :: 14 large-building rule checks passed
+PilotEntranceBaseline.test.luau exit=0 :: PASS pilot defaults off; baseline simulation and save source comparison
+SaveValidator.test.luau exit=0 :: 31 SaveValidator v1-v5 checks passed
+ScaleProbeClearance.test.luau exit=0 :: PASS four doorway clearance cases
+SlotDeletionCore.test.luau exit=0 :: 17 pure deletion checks passed
+SlotMigrationCore.test.luau exit=0 :: 27 pure migration checks passed
+SlotStorageCore.test.luau exit=0 :: 28 pure slot checks passed
+~~~
