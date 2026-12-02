@@ -343,7 +343,6 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 
 Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
 
-<<<<<<< HEAD
 ## Desktop Play Solo observation — December 1, 2026
 
 The local place showed the three-slot picker and created a temporary Studio city. The guide selected Local Road, a single road segment was accepted, and the guide advanced to residential zoning. One lot adjacent to the road was accepted and produced the first-home and First Steps notifications. The guide advanced to Connect electricity. The run resumed an existing session, so it supplies no first-home timing measurement. At the narrow Studio viewport the camera left much of the buildable map offscreen and several toolbar labels were truncated. Utilities, interior entry, mobile emulation, two-client behavior and live saves remain Not run for this observation.
