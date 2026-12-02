@@ -25,3 +25,7 @@ The original listing icon and cover are in release/. Capture gameplay screenshot
 ## Building kit assets
 
 The pilot uses original Parts and built-in materials. Optional future meshes require approval for each asset and a record of the source, author, license and permitted Roblox use.
+
+## Single-cell entrance pilot
+
+ENABLE_PILOT_ENTRANCES defaults off. The pilot reuses existing Parts and materials for residential, shop and office entrances. Studio appearance, frame time and entry checks are Not run. See WALKIN_BUILDINGS_DESIGN.md for the scale decision.

@@ -342,3 +342,7 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 5. Switch host quality to Low. Verify the one-room, four-occupant limits, rejection message, and counts on the Interiors folder. Toggle all relevant flags independently. Use copies of an older disposable save to verify identical city values when comparing builds.
 
 Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
+
+## Single-cell entrance fallback
+
+In a disposable Studio place, check the baseline with ENABLE_PILOT_ENTRANCES off, then enable it. Inspect a level 1–2 house, a commercial shop and a level 4–5 commercial office from the street. Check nearest-road alignment, appearance, entry, exit and restoration of the existing room. Repeat in landscape phone emulation with touch, two clients, Low quality and finally a frame-time capture. Test occupied demolition, character death, respawn, mode switch, host leave and shutdown. All Studio results: Not run. In-place traversal is blocked by floor area.

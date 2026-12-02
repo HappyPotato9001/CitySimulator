@@ -141,3 +141,7 @@ The stage and marked slot each undergo a separate JSON size check below 4,194,30
 ## Building remake pilot
 
 Keep ENABLE_BUILDING_REMAKE off until the Studio matrix in TEST_PLAN.md passes. Factory offices share the existing zoned-building interior lifecycle. Civic and attraction interiors require their own demolition and removal coverage before enabling entry.
+
+## Single-cell entrance pilot
+
+ENABLE_PILOT_ENTRANCES defaults off. The pilot reuses existing Parts and materials for residential, shop and office entrances. Studio appearance, frame time and entry checks are Not run. See WALKIN_BUILDINGS_DESIGN.md for the scale decision.
