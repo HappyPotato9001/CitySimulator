@@ -83,6 +83,7 @@ export type RemoteMap = {
 	RedoConstruction: RemoteFunction,
 	PlaceMegaProject: RemoteFunction,
 	PlaceOfficeTower: RemoteFunction,
+	PlaceRail: RemoteFunction,
 	PlaceTree: RemoteFunction,
 	GetConstructionHistory: RemoteFunction,
 	-- Phase 14
@@ -206,6 +207,7 @@ function Remotes.initServer(): RemoteMap
 		RedoConstruction = ensureRemoteFunction(folder, "RedoConstruction"),
 		PlaceMegaProject = ensureRemoteFunction(folder, "PlaceMegaProject"),
 		PlaceOfficeTower = ensureRemoteFunction(folder, "PlaceOfficeTower"),
+		PlaceRail = ensureRemoteFunction(folder, "PlaceRail"),
 		PlaceTree = ensureRemoteFunction(folder, "PlaceTree"),
 		GetConstructionHistory = ensureRemoteFunction(folder, "GetConstructionHistory"),
 		DismissCityEvent = ensureRemoteFunction(folder, "DismissCityEvent"),
@@ -284,6 +286,7 @@ function Remotes.getClient(): RemoteMap
 		RedoConstruction = waitForRemote(folder, "RedoConstruction", "RemoteFunction") :: RemoteFunction,
 		PlaceMegaProject = waitForRemote(folder, "PlaceMegaProject", "RemoteFunction") :: RemoteFunction,
 		PlaceOfficeTower = waitForRemote(folder, "PlaceOfficeTower", "RemoteFunction") :: RemoteFunction,
+		PlaceRail = waitForRemote(folder, "PlaceRail", "RemoteFunction") :: RemoteFunction,
 		PlaceTree = waitForRemote(folder, "PlaceTree", "RemoteFunction") :: RemoteFunction,
 		GetConstructionHistory = waitForRemote(folder, "GetConstructionHistory", "RemoteFunction") :: RemoteFunction,
 		DismissCityEvent = waitForRemote(folder, "DismissCityEvent", "RemoteFunction") :: RemoteFunction,

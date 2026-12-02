@@ -21,6 +21,7 @@ local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local PlacementRules = require(ReplicatedStorage.Shared.PlacementRules)
 local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
+local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -67,6 +68,13 @@ local selectedCell: Types.GridCoord? = nil
 
 local selectedRoadType: string = RoadCatalog.DEFAULT
 local officeTowerRotation = 0
+local railHeading = 0
+local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } = {
+	RailStraight = { action = "Segment", kind = "Straight", label = "Rail Track" },
+	RailCurveLeft = { action = "Segment", kind = "CurveLeft", label = "Rail Curve L" },
+	RailCurveRight = { action = "Segment", kind = "CurveRight", label = "Rail Curve R" },
+	RailStation = { action = "Station", kind = "SmallHalt", label = "Train Halt" },
+}
 local roadWaypoints: { { x: number, z: number } } = {}
 local multiSegmentMode = false
 local terrainBrushRadius = RoadCatalog.TERRAIN_DEFAULT_BRUSH
@@ -617,6 +625,28 @@ local function refreshPreview()
 			)
 			return
 		end
+		local railSpec = RAIL_TOOLS[currentTool]
+		if railSpec then
+			clearPreview()
+			ensurePreviewFolder()
+			local cells = if railSpec.action == "Station"
+				then RailPlacementRules.stationFootprint(hoverX, hoverZ, railHeading, railSpec.kind)
+				else RailPlacementRules.segmentFootprint(hoverX, hoverZ, railHeading, railSpec.kind)
+			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS)
+			local color = if valid then Color3.fromRGB(17, 111, 113) else Theme.Colors.previewInvalid
+			for _, cell in cells do
+				if GridUtil.inBounds(cell.x, cell.z) then
+					makePreviewPart(cell.x, cell.z, color, 0.55)
+				end
+			end
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				string.format("%s · %d° · [ ] rotate", railSpec.label, railHeading),
+				valid
+			)
+			return
+		end
 		local civicDef = ServiceConfig.CIVIC[currentTool]
 		if civicDef then
 			clearPreview()
@@ -966,6 +996,30 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			task.spawn(function()
 				local ok, result = pcall(function()
 					return remotes.PlaceOfficeTower:InvokeServer(gx, gz, officeTowerRotation)
+				end)
+				busy = false
+				clearPreview()
+				if ok and result then
+					if result.ok then
+						Feedback.success()
+					else
+						Feedback.fail()
+					end
+					if onNotify then
+						notifyPlacementResult(result, gx, gz)
+					end
+				end
+			end)
+			return
+		end
+
+		local railSpec = RAIL_TOOLS[currentTool]
+		if railSpec then
+			dragging = false
+			busy = true
+			task.spawn(function()
+				local ok, result = pcall(function()
+					return remotes.PlaceRail:InvokeServer(railSpec.action, gx, gz, railHeading, railSpec.kind)
 				end)
 				busy = false
 				clearPreview()
@@ -1350,6 +1404,12 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			officeTowerRotation = (
 				officeTowerRotation + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270
 			) % 360
+			refreshPreview()
+		elseif
+			RAIL_TOOLS[currentTool]
+			and (Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode))
+		then
+			railHeading = (railHeading + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270) % 360
 			refreshPreview()
 		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
 			local order = RoadCatalog.ORDER

@@ -83,6 +83,7 @@ local GameplayModeService = safeRequire("GameplayModeService") :: any
 local ConstructionHistoryService = safeRequire("ConstructionHistoryService") :: any
 local CitizenPresentationService = safeRequire("CitizenPresentationService") :: any
 local MegaProjectService = safeRequire("MegaProjectService") :: any
+local RailService = safeRequire("RailService") :: any
 local LandscapingService = safeRequire("LandscapingService") :: any
 local GoalService = safeRequire("GoalService") :: any
 local CityEventService = safeRequire("CityEventService") :: any
@@ -493,6 +494,7 @@ local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
 	PlaceRegionalGate = true,
 	PlaceMegaProject = true,
 	PlaceOfficeTower = true,
+	PlaceRail = true,
 	PlaceTree = true,
 }
 
@@ -694,6 +696,11 @@ bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z)
 		return { ok = false, message = "Invalid bulldoze arguments" }
 	end
 	local result = BulldozeService.bulldoze(player, x, z)
+	if (not result or not result.ok) and ReleaseConfig.ENABLE_TRAINS and RailService and RailService.isCellReserved then
+		if RailService.isCellReserved(x, z) then
+			result = RailService.demolishAt(x, z)
+		end
+	end
 	if result and result.ok then
 		afterMutate()
 	end
@@ -1428,6 +1435,41 @@ bindRF(remotes.PlaceOfficeTower, "PlaceOfficeTower", function(player, x, z, rota
 		return { ok = false, message = "Choose a valid tower position" }
 	end
 	local result = BuildingService.placeOfficeTower(player, x, z, rotation)
+	if result and result.ok then
+		afterMutate()
+	end
+	return result
+end)
+
+bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, kindOrShape)
+	if not ReleaseConfig.ENABLE_TRAINS or not RailService then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if
+		typeof(action) ~= "string"
+		or typeof(x) ~= "number"
+		or typeof(z) ~= "number"
+		or typeof(heading) ~= "number"
+		or typeof(kindOrShape) ~= "string"
+		or x % 1 ~= 0
+		or z % 1 ~= 0
+		or x < 0
+		or z < 0
+		or x >= Config.MAP_CELLS
+		or z >= Config.MAP_CELLS
+	then
+		return { ok = false, message = "Invalid rail placement arguments" }
+	end
+	local result: Types.ActionResult
+	if action == "Segment" then
+		result = RailService.placeSegment(x, z, heading, kindOrShape)
+	elseif action == "Station" then
+		result = RailService.placeStation(x, z, heading, kindOrShape)
+	elseif action == "Demolish" then
+		result = RailService.demolishAt(x, z)
+	else
+		return { ok = false, message = "Unknown rail action" }
+	end
 	if result and result.ok then
 		afterMutate()
 	end

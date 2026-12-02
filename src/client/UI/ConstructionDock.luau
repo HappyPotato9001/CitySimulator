@@ -195,6 +195,40 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			glyph = "⇄",
 		},
 	}
+	if ReleaseConfig.ENABLE_TRAINS then
+		table.insert(transit, {
+			tool = "RailStraight",
+			title = "Rail Track",
+			cost = 0,
+			hint = "3-cell track · [ ] rotate",
+			swatch = Color3.fromRGB(17, 111, 113),
+			glyph = "═",
+		})
+		table.insert(transit, {
+			tool = "RailCurveLeft",
+			title = "Rail Curve L",
+			cost = 0,
+			hint = "Left curve · [ ] rotate",
+			swatch = Color3.fromRGB(17, 111, 113),
+			glyph = "╔",
+		})
+		table.insert(transit, {
+			tool = "RailCurveRight",
+			title = "Rail Curve R",
+			cost = 0,
+			hint = "Right curve · [ ] rotate",
+			swatch = Color3.fromRGB(17, 111, 113),
+			glyph = "╗",
+		})
+		table.insert(transit, {
+			tool = "RailStation",
+			title = "Train Halt",
+			cost = 0,
+			hint = "5×14 station · [ ] rotate",
+			swatch = Color3.fromRGB(245, 178, 56),
+			glyph = "T",
+		})
+	end
 
 	local landscaping: { ToolEntry } = {
 		{

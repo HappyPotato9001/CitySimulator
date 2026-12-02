@@ -6,8 +6,11 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSaveRules = require(ReplicatedStorage.Shared.RailSaveRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
@@ -27,7 +30,54 @@ local segments: { RailSaveRules.RailSegmentSave } = {}
 local stations: { RailSaveRules.RailStationSave } = {}
 local lines: { RailSaveRules.RailLineSave } = {}
 local reservedCells: { [string]: string } = {}
+local modelsByTag: { [string]: Model } = {}
 local graphRevision = 0
+
+local function ensureRailFolder(): Folder
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local parent: Instance = if city then city else Workspace
+	local folder = parent:FindFirstChild("Rail")
+	if folder and folder:IsA("Folder") then
+		return folder
+	end
+	local created = Instance.new("Folder")
+	created.Name = "Rail"
+	created.Parent = parent
+	return created
+end
+
+local function spawnSegmentModel(tag: string, x: number, z: number, heading: number, shape: string)
+	if modelsByTag[tag] then
+		modelsByTag[tag]:Destroy()
+	end
+	local model = RailModelKit.buildTrackSegment(shape, "Medium")
+	model.Name = tag
+	local world = GridUtil.gridToWorld(x, z, 0)
+	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
+	model.Parent = ensureRailFolder()
+	modelsByTag[tag] = model
+end
+
+local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, heading: number)
+	if modelsByTag[tag] then
+		modelsByTag[tag]:Destroy()
+	end
+	local model = RailModelKit.buildSmallHalt(anchorX * 31 + anchorZ, "Medium")
+	model.Name = tag
+	local fx, fz = RailPlacementRules.headingVector(heading)
+	local worldCenter = GridUtil.gridToWorld(anchorX + fx * 6.5, anchorZ + fz * 6.5, 0)
+	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(-4.5, 1, 0))
+	model.Parent = ensureRailFolder()
+	modelsByTag[tag] = model
+end
+
+local function destroyModel(tag: string)
+	local model = modelsByTag[tag]
+	if model then
+		model:Destroy()
+		modelsByTag[tag] = nil
+	end
+end
 
 local function isFiniteInt(value: any): boolean
 	return typeof(value) == "number" and value == value and math.abs(value) < math.huge and value % 1 == 0
@@ -80,6 +130,10 @@ function RailService.init()
 end
 
 function RailService.clearAll()
+	for _, model in modelsByTag do
+		model:Destroy()
+	end
+	modelsByTag = {}
 	segments = {}
 	stations = {}
 	lines = {}
@@ -140,6 +194,7 @@ function RailService.placeSegment(
 		heading = heading,
 		shape = shape,
 	})
+	spawnSegmentModel(tag, x, z, heading, shape)
 	graphRevision += 1
 	return { ok = true, message = "Rail track placed" }
 end
@@ -188,6 +243,7 @@ function RailService.placeStation(
 		heading = heading,
 		kind = kind,
 	})
+	spawnStationModel(tag, anchorX, anchorZ, heading)
 	graphRevision += 1
 	return { ok = true, message = "Rail station placed" }
 end
@@ -227,6 +283,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 				table.remove(stations, i)
 				pruneLinesForStation(stn.anchorX, stn.anchorZ)
 				releaseTag(tag)
+				destroyModel(tag)
 				local refund = RailPlacementRules.demolishRefund(stn.kind)
 				if refund > 0 then
 					EconomyService.refund(refund, "demolish_rail_station")
@@ -240,6 +297,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 			if string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading) == tag then
 				table.remove(segments, i)
 				releaseTag(tag)
+				destroyModel(tag)
 				local refund = RailPlacementRules.demolishRefund(seg.shape)
 				if refund > 0 then
 					EconomyService.refund(refund, "demolish_rail_segment")
@@ -274,13 +332,17 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 	end
 	for _, seg in rail.segments do
 		local cells = RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, seg.shape)
-		reserveFootprint(cells, string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading))
+		local tag = string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)
+		reserveFootprint(cells, tag)
 		table.insert(segments, table.clone(seg))
+		spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape)
 	end
 	for _, stn in rail.stations do
 		local cells = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, stn.kind)
-		reserveFootprint(cells, string.format("stn:%d,%d", stn.anchorX, stn.anchorZ))
+		local tag = string.format("stn:%d,%d", stn.anchorX, stn.anchorZ)
+		reserveFootprint(cells, tag)
 		table.insert(stations, table.clone(stn))
+		spawnStationModel(tag, stn.anchorX, stn.anchorZ, stn.heading)
 	end
 	for _, line in rail.lines do
 		table.insert(lines, table.clone(line))
