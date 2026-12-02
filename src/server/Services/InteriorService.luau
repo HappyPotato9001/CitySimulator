@@ -16,6 +16,7 @@ local MapService = require(script.Parent.MapService)
 local TerrainService = require(script.Parent.TerrainService)
 local CitizenPresentationService = require(script.Parent.CitizenPresentationService)
 
+local Architecture = require(script.Parent.Architecture)
 local InteriorService = {}
 type Room = {
 	model: Model,
@@ -299,12 +300,18 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		return { ok = false, message = "You are already inside" }
 	end
 	local building = BuildingService.getBuildingById(buildingId)
-	local door = doorwayFor(buildingId)
+	local public = Architecture.getEntrance(buildingId)
+	local door = if public then public.door else doorwayFor(buildingId)
 	if
-		not building
-		or (building.zoneType ~= "Residential" and building.zoneType ~= "Commercial" and not (ReleaseConfig.ENABLE_BUILDING_REMAKE and building.zoneType == "Industrial" and building.status ~= "Abandoned"))
-		or (building.largeBuilding and not ReleaseConfig.ENABLE_TOWER_INTERIORS)
-		or not door
+		not door
+		or (
+			not public
+			and (
+				not building
+				or (building.zoneType ~= "Residential" and building.zoneType ~= "Commercial" and not (ReleaseConfig.ENABLE_BUILDING_REMAKE and building.zoneType == "Industrial" and building.status ~= "Abandoned"))
+				or (building.largeBuilding and not ReleaseConfig.ENABLE_TOWER_INTERIORS)
+			)
+		)
 	then
 		return { ok = false, message = "This entrance is no longer available" }
 	end
@@ -349,12 +356,15 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	if not spawnSlot then
 		return { ok = false, message = "This interior is too busy. Try again shortly." }
 	end
-	local kind = if building.zoneType == "Residential"
-		then (if building.level >= 3 then "Apartments" else "Home")
-		elseif building.zoneType == "Industrial" then "Office"
+	local kind = if public
+		then public.kind
+		elseif not building then "Office"
+		elseif building.zoneType == "Residential" then (if building.level >= 3 then "Apartments" else "Home")
+		elseif building and building.zoneType == "Industrial" then "Office"
 		else (if building.level >= 4 then "Office" else "Shop")
-	local title = kind
-	local modelName = (BuildingService.getBuildingModel(buildingId) :: Model):GetAttribute("DisplayName")
+	local title = if public then public.title else kind
+	local exterior = BuildingService.getBuildingModel(buildingId)
+	local modelName = exterior and exterior:GetAttribute("DisplayName")
 	if typeof(modelName) == "string" then
 		title = modelName
 	end
@@ -362,7 +372,10 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		title = "Factory office"
 	end
 	local returnCFrame = returnAt(door, root, character)
-	local seed = building.styleSeed or building.x * 131 + building.z
+	local seed = if public
+		then public.seed
+		elseif building then (building.styleSeed or building.x * 131 + building.z)
+		else 0
 	if not room then
 		local slot = InteriorRules.firstFreeSlot(taken, roomLimit)
 		if not slot then
@@ -374,7 +387,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		local ok, light = pcall(function()
 			local _, roomLight = InteriorRoom.build(model, origin, kind, title, seed, lowQuality)
 			roomLight.Brightness = if EnvironmentService.isNight() then 1.6 else 0.95
-			if not lowQuality and building.occupied > 0 then
+			if not lowQuality and building and building.occupied > 0 then
 				CitizenPresentationService.addInteriorFigure(model, origin + Vector3.new(9, 1.6, -1))
 			end
 			model.Parent = folder
@@ -394,7 +407,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 			upper = nil,
 			upstairs = 0,
 		}
-		if building.largeBuilding then
+		if building and building.largeBuilding then
 			installLift(room, model, origin, 1, seed)
 		end
 		rooms[buildingId] = room
@@ -421,7 +434,10 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		finish(player, false)
 		return { ok = false, message = "Could not enter this building" }
 	end
-	player:SetAttribute("InteriorDetails", describe(building))
+	player:SetAttribute(
+		"InteriorDetails",
+		if public then public.details() elseif building then describe(building) else ""
+	)
 	player:SetAttribute("InteriorFloor", 1)
 	player:SetAttribute("InteriorName", title)
 	updateStats()
@@ -462,6 +478,7 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 	folder.Name = GameplayModeConfig.FOLDER_INTERIORS
 	folder.Parent = city
 	BuildingService.setBeforeDemolish(evacuateBuilding)
+	Architecture.onEntranceRemoved(evacuateBuilding)
 
 	Players.PlayerAdded:Connect(watchPlayer)
 	for _, player in Players:GetPlayers() do
@@ -519,6 +536,7 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 				end
 				local root = rootFor(player.Character)
 				local building = BuildingService.getBuildingById(session.id)
+				local public = Architecture.getEntrance(session.id)
 				local origin = session.room.origin + Vector3.new(0, (session.floor - 1) * 32, 0)
 				if not root or player.Character ~= session.character then
 					finish(player, true)
@@ -526,7 +544,7 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 					not folder.Parent
 					or not session.room.model.Parent
 					or not session.room.model:FindFirstChild("Floor")
-					or not building
+					or (not building and not public)
 					or (session.floor == 2 and (not session.room.upper or not session.room.upper:FindFirstChild("Floor")))
 					or (root.Position - origin).Magnitude > 24
 				then
@@ -537,7 +555,10 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 						finish(player, false)
 					else
 						session.room.light.Brightness = if night then 1.6 else 0.95
-						player:SetAttribute("InteriorDetails", describe(building))
+						player:SetAttribute(
+							"InteriorDetails",
+							if public then public.details() elseif building then describe(building) else ""
+						)
 					end
 				end
 			end

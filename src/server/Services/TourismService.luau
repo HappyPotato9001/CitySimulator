@@ -94,6 +94,20 @@ local function createVisual(data: Attraction): Model
 		1,
 		1
 	)
+	if data.kind ~= "CityPark" then
+		Architecture.addEntrance(
+			model,
+			body,
+			"attraction:" .. data.id,
+			if def then def.displayName else data.kind,
+			"Atrium",
+			data.x,
+			data.z,
+			function()
+				return if data.operational then "Open" else "Closed"
+			end
+		)
+	end
 	model.Parent = folder()
 	return model
 end
@@ -196,7 +210,7 @@ function TourismService.removeAt(x: number, z: number, doRefund: boolean): Types
 		if a.x == x and a.z == z then
 			local def = EconomyConfig.ATTRACTIONS[a.kind]
 			if a.model then
-				a.model:Destroy()
+				Architecture.destroy(a.model)
 			end
 			attractions[id] = nil
 			GridService.setBuilding(x, z, nil)
@@ -376,7 +390,7 @@ end
 function TourismService.clearAll()
 	for _, a in attractions do
 		if a.model then
-			a.model:Destroy()
+			Architecture.destroy(a.model)
 		end
 		GridService.setBuilding(a.x, a.z, nil)
 	end

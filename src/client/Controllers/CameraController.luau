@@ -39,6 +39,20 @@ local speedMult = 1
 local reducedMotion = false
 local userInteracted = false
 local touchPanEnabled = true
+local cityReady = false
+local edgePanArmed = false
+
+function CameraController.setCityReady(value: boolean)
+	if value == cityReady then
+		return
+	end
+	cityReady = value
+	edgePanArmed = false
+	if value and enabled then
+		focus = Vector3.new(0, Config.MAP_HEIGHT, 0)
+		targetFocus = focus
+	end
+end
 
 function CameraController.setTouchPanEnabled(value: boolean)
 	touchPanEnabled = value
@@ -108,6 +122,7 @@ function CameraController.init()
 
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(keysDown)
+		edgePanArmed = false
 	end)
 	UserInputService.InputChanged:Connect(function(input, processed)
 		if isTyping() then
@@ -203,18 +218,31 @@ function CameraController.init()
 				move += right
 			end
 
-			if not UserInputService.TouchEnabled or UserInputService.MouseEnabled then
+			if cityReady and UserInputService.MouseEnabled then
 				local mousePos = UserInputService:GetMouseLocation()
 				local viewport = camera.ViewportSize
 				local m = Config.CAMERA_EDGE_PAN_MARGIN
-				if mousePos.X <= m then
+				local inside = mousePos.X >= 0
+					and mousePos.X < viewport.X
+					and mousePos.Y >= 0
+					and mousePos.Y < viewport.Y
+				if not inside then
+					edgePanArmed = false
+				elseif
+					mousePos.X > m
+					and mousePos.X < viewport.X - m
+					and mousePos.Y > m
+					and mousePos.Y < viewport.Y - m
+				then
+					edgePanArmed = true
+				elseif edgePanArmed and mousePos.X <= m then
 					move -= right
-				elseif mousePos.X >= viewport.X - m then
+				elseif edgePanArmed and mousePos.X >= viewport.X - m then
 					move += right
 				end
-				if mousePos.Y <= m then
+				if edgePanArmed and mousePos.Y <= m then
 					move += forward
-				elseif mousePos.Y >= viewport.Y - m then
+				elseif edgePanArmed and mousePos.Y >= viewport.Y - m then
 					move -= forward
 				end
 			end

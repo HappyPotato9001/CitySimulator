@@ -77,7 +77,20 @@ function InteriorRoom.build(
 	local audioSocket = Instance.new("Attachment")
 	audioSocket.Name = "DoorAudioSocket"
 	audioSocket.Parent = door
-	add("Exit mat", Vector3.new(5, 0.08, 3), Vector3.new(0, 0.55, -10.4), accent)
+	add("Exit mat", Vector3.new(5, 0.08, 3), Vector3.new(0, 0.55, -10.4), Color3.fromRGB(38, 84, 105))
+	local exitSign = Instance.new("SurfaceGui")
+	exitSign.Name = "StreetExitSign"
+	exitSign.Face = Enum.NormalId.Back
+	exitSign.Parent = door
+	local exitLabel = Instance.new("TextLabel")
+	exitLabel.Size = UDim2.fromScale(0.85, 0.16)
+	exitLabel.Position = UDim2.fromScale(0.075, 0.18)
+	exitLabel.BackgroundColor3 = Color3.fromRGB(38, 84, 105)
+	exitLabel.TextColor3 = cream
+	exitLabel.TextScaled = true
+	exitLabel.Font = Enum.Font.GothamBold
+	exitLabel.Text = "STREET EXIT"
+	exitLabel.Parent = exitSign
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ExitPrompt"
 	prompt.ActionText = "Exit"
@@ -135,6 +148,28 @@ function InteriorRoom.build(
 			if not low then
 				add("Chair", Vector3.new(1.4, 1.3, 1.4), Vector3.new(x, 1.15, 2.2), dark, nil, true)
 			end
+		end
+	elseif kind == "Healthcare" then
+		add("Reception", Vector3.new(4, 2.4, 2), Vector3.new(-7, 1.7, 6), wood, nil, true)
+		for _, x in { 4, 8 } do
+			add("Exam bed", Vector3.new(2.4, 1.3, 4), Vector3.new(x, 1.15, 6), cream, nil, true)
+		end
+	elseif kind == "Education" then
+		add("Teaching board", Vector3.new(8, 2.4, 0.2), Vector3.new(0, 5, 11.7), dark)
+		for _, x in { -6, 0, 6 } do
+			add("Classroom table", Vector3.new(3, 1.7, 2), Vector3.new(x, 1.35, 5), wood, nil, true)
+		end
+	elseif kind == "Fire" or kind == "Police" or kind == "Waste" or kind == "Atrium" then
+		add("Information counter", Vector3.new(5, 2.4, 2), Vector3.new(0, 1.7, 8), wood, nil, true)
+		for _, x in { -8, 8 } do
+			add(
+				if kind == "Fire" then "Gear locker" elseif kind == "Waste" then "Supply cabinet" else "Lobby bench",
+				Vector3.new(3, if kind == "Fire" then 3 else 1.4, 1.6),
+				Vector3.new(x, if kind == "Fire" then 2 else 1.2, 5),
+				accent,
+				nil,
+				true
+			)
 		end
 	else
 		add("Sofa seat", Vector3.new(5.5, 1.2, 2.2), Vector3.new(-7, 1.1, 6), accent, nil, true)

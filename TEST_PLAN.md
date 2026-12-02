@@ -342,3 +342,32 @@ For the release candidate, check the slot picker at desktop and phone widths bef
 5. Switch host quality to Low. Verify the one-room, four-occupant limits, rejection message, and counts on the Interiors folder. Toggle all relevant flags independently. Use copies of an older disposable save to verify identical city values when comparing builds.
 
 Civic, attraction and completed mega-project interiors remain blocked pending lifecycle integration. No pass is recorded for those categories.
+
+## Desktop Play Solo observation — December 1, 2026
+
+The local place showed the three-slot picker and created a temporary Studio city. The guide selected Local Road, a single road segment was accepted, and the guide advanced to residential zoning. One lot adjacent to the road was accepted and produced the first-home and First Steps notifications. The guide advanced to Connect electricity. The run resumed an existing session, so it supplies no first-home timing measurement. At the narrow Studio viewport the camera left much of the buildable map offscreen and several toolbar labels were truncated. Utilities, interior entry, mobile emulation, two-client behavior and live saves remain Not run for this observation.
+
+## Public building entry pilot — Not run
+
+In a disposable Studio build, enable ENABLE_PUBLIC_INTERIORS in ReleaseConfig. Optionally turn on ENABLE_BUILDING_REMAKE to compare the new exterior detailing. Place buildings beside roads on different sides of their lots. In Citizen mode, test entry on foot using the prompt, F and touch, then exit via the mat and HUD. Cover FireStation, PoliceStation, Clinic, Hospital, all three schools, all three waste services, Museum, Landmark, Stadium, ConventionCenter and all three hotels. Outdoor parks should have no room. Repeat for a completed mega-project that spawns a civic building or indoor attraction.
+
+In a two-client session, demolish a civic building and an attraction while occupied. Check that each occupant returns outside and the room is removed. Repeat with respawn and mode changes, check Low capacity, and verify that a retired entrance ID cannot open a room.
+
+## First neighborhood visit
+
+| Check | Expected | Result |
+|---|---|---|
+| Baseline Desktop Play Solo, prior run | Temporary city, one road, adjacent residential zone, first home, electricity step | Passed in prior build |
+| Updated desktop | After a home grows, choose Visit your first building, follow the door marker in Citizen, enter and exit, then return to Manager and continue utilities | Not run |
+| Small landscape phone | Confirm action fits alongside the guide, use touch entry and Street exit, rotate and repeat | Not run |
+| Two clients | Share a room, verify respawn and mode change, and demolish while occupied | Not run |
+| Flagged architecture | Compare the porch, awning, and civic canopy and verify counts on each quality tier | Not run |
+# HUD overhaul verification
+
+| Check | Result | Observation |
+| --- | --- | --- |
+| Desktop Play Solo | Passed | Created a temporary city, opened More tools and the Power tray, opened Settings through City menu, and toggled Reduced motion. Studio showed Settings saved. |
+| iPhone XR landscape before input fix | Failed | Create city and the inspector's Close button also selected a lot behind the UI. |
+| iPhone XR landscape after input fix | Not run | Studio did not expose a window on relaunch. Retest Create city, opening and closing the inspector, and tapping a lot directly. |
+| Physical touch device and two-client UI | Not run | |
+

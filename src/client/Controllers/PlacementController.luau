@@ -80,8 +80,8 @@ local function isTyping(): boolean
 	return UserInputService:GetFocusedTextBox() ~= nil
 end
 
-local function isPointerOverGui(): boolean
-	local pos = UserInputService:GetMouseLocation()
+local function isPointerOverGui(position: Vector2?): boolean
+	local pos = position or UserInputService:GetMouseLocation()
 	local inset = GuiService:GetGuiInset()
 	local objs = player.PlayerGui:GetGuiObjectsAtPosition(pos.X, pos.Y - inset.Y)
 	for _, obj in objs do
@@ -844,17 +844,26 @@ end
 function PlacementController.init(remoteMap: Remotes.RemoteMap)
 	remotes = remoteMap
 	ensurePreviewFolder()
-	UserInputService.TouchTapInWorld:Connect(function(position, processed)
-		if processed or busy or not placementEnabled or currentTool ~= "None" then
+	-- A GUI can disappear on release (Create city, Close, or a tool button).
+	-- Inspect only a single tap that also began on the map.
+	local touchBeganOnMap = false
+	UserInputService.TouchTap:Connect(function(positions, processed)
+		local canInspect = touchBeganOnMap
+		touchBeganOnMap = false
+		if not canInspect or #positions ~= 1 or processed or busy or not placementEnabled or currentTool ~= "None" then
 			return
 		end
-		local x, z = raycastMouse(position)
+		local x, z = raycastMouse(positions[1])
 		if x ~= nil and z ~= nil then
 			inspectCell(x, z)
 		end
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
+		local isTouch = input.UserInputType == Enum.UserInputType.Touch
+		if isTouch then
+			touchBeganOnMap = false
+		end
 		if processed or busy or touchDraft or touchDrag or isTyping() or not placementEnabled then
 			return
 		end
@@ -864,18 +873,21 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 		then
 			return
 		end
-		if isPointerOverGui() then
+		local screenPosition = if isTouch then Vector2.new(input.Position.X, input.Position.Y) else nil
+		local titleMenu = player.PlayerGui:FindFirstChild("CityTitleMenu")
+		if (titleMenu and titleMenu:IsA("ScreenGui") and titleMenu.Enabled) or isPointerOverGui(screenPosition) then
 			return
 		end
 
-		local isTouch = input.UserInputType == Enum.UserInputType.Touch
 		local gx, gz = raycastMouse(if isTouch then input else nil)
 		if gx == nil or gz == nil then
 			return
 		end
 
 		if currentTool == "None" then
-			if not isTouch then
+			if isTouch then
+				touchBeganOnMap = true
+			else
 				inspectCell(gx, gz)
 			end
 			return

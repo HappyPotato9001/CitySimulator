@@ -22,12 +22,12 @@ Theme.Colors = {
 	strokeStrong = Color3.fromRGB(78, 88, 104),
 
 	accent = Color3.fromRGB(70, 140, 200),
-	accentSoft = Color3.fromRGB(50, 100, 150),
+	accentSoft = Color3.fromRGB(37, 91, 127),
 	accentMuted = Color3.fromRGB(90, 130, 170),
 
 	text = Color3.fromRGB(236, 240, 246),
-	textDim = Color3.fromRGB(152, 162, 176),
-	textMuted = Color3.fromRGB(108, 116, 130),
+	textDim = Color3.fromRGB(177, 188, 200),
+	textMuted = Color3.fromRGB(147, 160, 175),
 
 	success = Color3.fromRGB(70, 180, 115),
 	warning = Color3.fromRGB(210, 160, 60),

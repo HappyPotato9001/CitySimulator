@@ -31,7 +31,6 @@ local EnvironmentController = require(script.Parent.EnvironmentController)
 local GameplayModeController = require(script.Parent.GameplayModeController)
 local InteriorController = require(script.Parent.InteriorController)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
-local MegaProjectConfig = require(ReplicatedStorage.Shared.MegaProjectConfig)
 local Notify = require(script.Parent.Parent.UI.Notify)
 local Feedback = require(script.Parent.Parent.UI.Feedback)
 local Components = require(script.Parent.Parent.UI.Components)
@@ -140,7 +139,6 @@ local cityViewFolder: Folder? = nil
 local cityViewLegend: TextLabel? = nil
 local viewsToolbar: Frame? = nil
 local constructionPanel: Frame? = nil
-local constructionBody: TextLabel? = nil
 local economyPanel: Frame? = nil
 local economyBody: TextLabel? = nil
 local economyOpen = false
@@ -249,12 +247,6 @@ local function hideInspect()
 	end
 	lastSelection = nil
 	PlacementController.clearSelection()
-	local demand = if gui then gui:FindFirstChild("DemandPanel") else nil
-	if demand and demand:IsA("GuiObject") then
-		local mode = Players.LocalPlayer:FindFirstChild("PlayerGui")
-		local attr = if mode then mode:GetAttribute("GameplayMode") else nil
-		demand.Visible = gui.AbsoluteSize.X >= 880 and gui.AbsoluteSize.Y >= 480 and (attr == nil or attr == "Manager")
-	end
 end
 
 local function showInspect(info: Types.SelectionInfo)
@@ -2012,7 +2004,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local topContent = Instance.new("ScrollingFrame")
 	topContent.Name = "Contents"
 	topContent.Position = UDim2.fromOffset(Theme.Space.sm, 0)
-	topContent.Size = UDim2.new(1, -Theme.Space.md, 1, 0)
+	topContent.Size = UDim2.new(1, -108, 1, 0)
 	topContent.BackgroundTransparency = 1
 	topContent.BorderSizePixel = 0
 	topContent.ScrollBarThickness = 3
@@ -2106,9 +2098,10 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 	setSpeedSelected(Config.DEFAULT_SIM_SPEED)
 
-	local menuButton = button(topContent, "CityMenu", "Menu", UDim2.fromOffset(56, 44))
-	menuButton.LayoutOrder = 12
-	local menu = panel(gui, "CityMenu", UDim2.fromOffset(344, 322), UDim2.new(1, -356, 0, 80), true)
+	local menuButton = Components.button(top, "CityMenu", "City menu", UDim2.fromOffset(84, 44), "primary")
+	menuButton.AnchorPoint = Vector2.new(1, 0.5)
+	menuButton.Position = UDim2.new(1, -8, 0.5, 0)
+	local menu = panel(gui, "CityMenu", UDim2.fromOffset(368, 512), UDim2.new(1, -380, 0, 80), true)
 	menu.Visible = false
 	menu.Active = true
 	menu.ZIndex = 10
@@ -2121,8 +2114,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	menuButton.Activated:Connect(function()
 		menu.Visible = not menu.Visible
-		if menu.Visible and constructionDock then
-			constructionDock.closeContext()
+		if menu.Visible then
+			closePanels()
+			hideInspect()
+			if viewsToolbar then
+				viewsToolbar.Visible = false
+			end
+			if constructionDock then
+				constructionDock.closeContext()
+			end
 		end
 	end)
 	local menuScroll = Components.scrollArea(menu, "Options", UDim2.new(1, 0, 1, -52))
@@ -2132,27 +2132,29 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	menuLayout.Padding = UDim.new(0, Theme.Space.sm)
 	menuLayout.Parent = menuScroll
 
+	local function menuHeading(caption: string, order: number)
+		local heading = label(menuScroll, caption, caption, UDim2.new(1, -8, 0, 24))
+		heading.Font = Theme.Font.bold
+		heading.TextSize = Theme.TextSize.sm
+		heading.LayoutOrder = order
+	end
+	menuHeading("Play mode", 0)
+	menuHeading("City management", 2)
 	local mgmt = Instance.new("Frame")
 	mgmt.Name = "Management"
 	mgmt.BackgroundTransparency = 1
-	mgmt.Size = UDim2.fromOffset(0, Theme.Target.minTouch)
-	mgmt.AutomaticSize = Enum.AutomaticSize.X
-	mgmt.LayoutOrder = 11
-	mgmt.Parent = topContent
-	local mLayout = Instance.new("UIListLayout")
-	mLayout.FillDirection = Enum.FillDirection.Horizontal
-	mLayout.Padding = UDim.new(0, 3)
-	mLayout.Parent = mgmt
+	mgmt.LayoutOrder = 3
+	mgmt.Parent = menuScroll
 	local menuGrid = Instance.new("UIGridLayout")
-	menuGrid.CellSize = UDim2.new(1 / 3, -6, 0, 44)
+	menuGrid.CellSize = UDim2.new(1 / 3, -5, 0, 44)
 	menuGrid.CellPadding = UDim2.fromOffset(6, 6)
 	menuGrid.FillDirectionMaxCells = 3
 	menuGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	menuGrid.Parent = mgmt
 	menuGrid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-		if mgmt.Parent == menuScroll then
-			mgmt.Size = UDim2.new(1, -6, 0, menuGrid.AbsoluteContentSize.Y)
-		end
+		mgmt.Size = UDim2.new(1, -8, 0, menuGrid.AbsoluteContentSize.Y)
 	end)
+	mgmt.Size = UDim2.new(1, -8, 0, 0)
 
 	local actionCount = 0
 	local function mgmtBtn(name: string, caption: string, onClick: () -> (), accent: Color3?): TextButton
@@ -2172,9 +2174,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	mgmtBtn("Budget", "Budget", toggleBudget)
 	mgmtBtn("Economy", "Economy", toggleEconomy, Theme.Colors.accent)
-	mgmtBtn("Stats", "City", toggleStats)
+	mgmtBtn("Stats", "City stats", toggleStats)
 	mgmtBtn("Charts", "Charts", toggleAnalytics)
-	mgmtBtn("Infra", "Infra", function()
+	mgmtBtn("Infra", "Utilities", function()
 		local open = not infraOpen
 		closePanels()
 		infraOpen = open
@@ -2258,13 +2260,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	eventBadge.Visible = false
 	Theme.applyCorner(eventBadge, Theme.Radius.sm)
 
-	mgmtBtn("Settings", "⚙", function()
+	mgmtBtn("Settings", "Settings", function()
 		local open = not settingsOpen
 		closePanels()
 		settingsOpen = open
 		settingsPanel.Visible = open
 	end)
-	mgmtBtn("Help", "?", toggleHelp)
+	mgmtBtn("Help", "Help", toggleHelp)
 
 	------------------------------------------------------------------
 	-- Demand bars (left)
@@ -2376,7 +2378,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	local modes = Instance.new("Frame")
 	modes.Name = "Modes"
-	modes.LayoutOrder = 20
+	modes.LayoutOrder = 1
 	modes.Size = UDim2.new(1, -6, 0, 94)
 	modes.BackgroundTransparency = 1
 	modes.Parent = menuScroll
@@ -2511,33 +2513,20 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	-- Construction history in the city menu
-	constructionPanel = panel(
-		gui,
-		"ConstructionPanel",
-		UDim2.new(0, 200, 0, 72),
-		UDim2.new(0, 12, 1, -(Theme.Layout.toolbarHeight + 96))
-	)
-	Theme.applyPadding(constructionPanel, Theme.Space.sm)
-	local cTitle = label(constructionPanel, "CTitle", "History", UDim2.new(1, -8, 0, 18), UDim2.new(0, 4, 0, 0))
-	cTitle.Font = Theme.Font.bold
-	cTitle.TextSize = Theme.TextSize.xs
-	constructionBody =
-		label(constructionPanel, "CBody", "Ctrl+Z / Ctrl+Y", UDim2.new(1, -8, 0, 16), UDim2.new(0, 4, 0, 18))
-	constructionBody.TextXAlignment = Enum.TextXAlignment.Left
-	constructionBody.TextSize = Theme.TextSize.xs
-	constructionBody.TextColor3 = Theme.Colors.textDim
-	local undoBtn = button(constructionPanel, "UndoBtn", "Undo", UDim2.new(0.48, -4, 0, 44))
-	undoBtn.Position = UDim2.new(0, 4, 1, -44)
-	undoBtn.Visible = false
-	undoBtn.TextSize = Theme.TextSize.xs
-	local redoBtn = button(constructionPanel, "RedoBtn", "Redo", UDim2.new(0.48, -4, 0, 44))
-	redoBtn.Position = UDim2.new(0.52, 0, 1, -44)
-	redoBtn.Visible = false
-	constructionPanel.Parent = menuScroll
+	constructionPanel = Instance.new("Frame")
+	constructionPanel.Name = "History"
+	constructionPanel.BackgroundTransparency = 1
 	constructionPanel.LayoutOrder = 21
-	constructionPanel.Size = UDim2.new(1, -6, 0, 88)
+	constructionPanel.Size = UDim2.new(1, -8, 0, 80)
+	constructionPanel.Parent = menuScroll
 	constructionPanel.Visible = false
-	redoBtn.TextSize = Theme.TextSize.xs
+	label(constructionPanel, "Title", "Build history", UDim2.new(1, 0, 0, 24)).Font = Theme.Font.bold
+	local undoBtn = button(constructionPanel, "UndoBtn", "Undo build", UDim2.new(0.5, -4, 0, 44))
+	undoBtn.Position = UDim2.fromOffset(0, 32)
+	undoBtn.Visible = false
+	local redoBtn = button(constructionPanel, "RedoBtn", "Redo build", UDim2.new(0.5, -4, 0, 44))
+	redoBtn.Position = UDim2.new(0.5, 4, 0, 32)
+	redoBtn.Visible = false
 	local function refreshConstructionHistory()
 		task.spawn(function()
 			local ok, response = pcall(function()
@@ -3140,10 +3129,65 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	skipTut.Position = UDim2.new(0, 0, 1, -44)
 	local nextTut = Components.button(tutorialBanner, "Action", "Continue", UDim2.fromOffset(152, 44), "primary")
 	nextTut.Position = UDim2.new(1, -152, 1, -44)
-	local actionTooltip = nextTut:FindFirstChild("Tooltip")
-	if actionTooltip then
-		actionTooltip:Destroy()
+	local visit = Components.button(tutorialBanner, "Visit", "Visit your first building", UDim2.fromOffset(176, 44))
+	visit.Position = UDim2.fromOffset(104, 0) + UDim2.new(0, 0, 1, -44)
+	visit.Visible = false
+	local visitUsed = false
+	local function findVisitDoor(): Attachment?
+		local city = workspace:FindFirstChild(Config.FOLDER_CITY)
+		local buildings = city and city:FindFirstChild(Config.FOLDER_BUILDINGS)
+		if not buildings then
+			return nil
+		end
+		for _, model in buildings:GetChildren() do
+			if model:GetAttribute("ZoneType") == "Residential" then
+				local entrance = model:FindFirstChild("Entrance")
+				local door = entrance and entrance:FindFirstChild("InteriorDoor")
+				local prompt = door and door:FindFirstChildOfClass("ProximityPrompt")
+				if door and door:IsA("Attachment") and prompt and prompt.Enabled then
+					return door
+				end
+			end
+		end
+		return nil
 	end
+	visit.Activated:Connect(function()
+		local door = findVisitDoor()
+		if not door then
+			Notify.push("Build a home with a front door to visit it.", "info")
+			return
+		end
+		visitUsed = true
+		visit.Visible = false
+		local marker = Instance.new("BillboardGui")
+		marker.Name = "NeighborhoodVisit"
+		marker.Adornee = door
+		marker.Size = UDim2.fromOffset(150, 32)
+		marker.StudsOffsetWorldSpace = Vector3.new(0, 4, 0)
+		marker.AlwaysOnTop = true
+		local caption = Components.label(marker, "Destination", "Visit this home", UDim2.fromScale(1, 1))
+		caption.BackgroundTransparency = 0.1
+		caption.BackgroundColor3 = Theme.Colors.surfaceRaised
+		caption.TextXAlignment = Enum.TextXAlignment.Center
+		Theme.applyCorner(caption, Theme.Radius.sm)
+		marker.Parent = gui
+		task.delay(90, function()
+			marker:Destroy()
+		end)
+		door.Destroying:Once(function()
+			marker:Destroy()
+		end)
+		local entryConnection = Players.LocalPlayer:GetAttributeChangedSignal("InteriorName"):Connect(function()
+			if Players.LocalPlayer:GetAttribute("InteriorName") then
+				marker:Destroy()
+			end
+		end)
+		marker.Destroying:Once(function()
+			entryConnection:Disconnect()
+		end)
+		GameplayModeController.requestMode("Citizen")
+		Notify.push("Follow the marker and use the front door. Return to Manager to keep building.", "info")
+	end)
 
 	local tutorialVisible = false
 	local tutorialPending = false
@@ -3151,6 +3195,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local tutorialCanAdvance = false
 	local essentialSteps = FirstCityRules.COMPLETE_STEP
 
+	local readingReport = false
 	local function refreshTutorial()
 		local dock = constructionDock
 		local contextOpen = dock ~= nil and dock.context.Visible
@@ -3159,12 +3204,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			+ math.max(Theme.Layout.dockBottomPad, Theme.Space.lg)
 			+ Theme.Space.md
 			+ contextHeight
-		tutorialBanner.Position = UDim2.new(0.5, 0, 1, -offset)
+		local shortLandscape = gui.AbsoluteSize.Y < 440 and gui.AbsoluteSize.X >= 560
+		tutorialBanner.AnchorPoint = Vector2.new(if shortLandscape then 0 else 0.5, 1)
+		tutorialBanner.Position =
+			UDim2.new(if shortLandscape then 0 else 0.5, if shortLandscape then 12 else 0, 1, -offset)
+		tutorialBanner.Size = UDim2.fromOffset(if shortLandscape then 292 else 476, 128)
 		local fitsAboveContext = not contextOpen
 			or gui.AbsoluteSize.Y
 				>= offset + tutorialBanner.Size.Y.Offset + Theme.Layout.topBarHeight + Theme.Space.md
 		tutorialBanner.Visible = tutorialVisible
 			and GameplayModeController.isManager()
+			and not readingReport
 			and fitsAboveContext
 			and not draftPanel.Visible
 			and not menu.Visible
@@ -3174,6 +3224,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 
 		local state = lastState
+		visit.Visible = not visitUsed and state ~= nil and state.aggregates.residentialBuildings > 0
+
+		local narrow = gui.AbsoluteSize.X < 500 or gui.AbsoluteSize.Y < 440
+		skipTut.Text = if narrow then "Skip" else "Skip guide"
+		skipTut.Size = UDim2.fromOffset(if narrow then 52 else 96, 44)
+		visit.Text = if narrow then "Visit home" else "Visit your first building"
+		visit.Size = UDim2.fromOffset(if narrow then 84 else 176, 44)
+		visit.Position = UDim2.new(0, skipTut.Size.X.Offset + 8, 1, -44)
+		nextTut.Size = UDim2.fromOffset(if narrow then 108 else 152, 44)
+		nextTut.AnchorPoint = Vector2.new(1, 0)
+		nextTut.Position = UDim2.new(1, 0, 1, -44)
 		local utilities = state and state.utilities
 		local step = if state
 			then FirstCityRules.step(
@@ -3335,10 +3396,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	)
 	volumeSlider.Position = UDim2.fromOffset(0, 628)
 
-	local function settingsRow(name: string, y: number, caption: string, onClick: () -> ()): TextButton
+	local function settingsRow(name: string, y: number, caption: string, onClick: (TextButton) -> ()): TextButton
 		local btn = button(settingsScroll, name, caption, UDim2.new(1, 0, 0, 44))
 		btn.Position = UDim2.new(0, 0, 0, y + 48)
-		btn.Activated:Connect(onClick)
+		btn.Activated:Connect(function()
+			onClick(btn)
+		end)
 		return btn
 	end
 
@@ -3358,21 +3421,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	gamepadInfo.TextWrapped = true
 	gamepadInfo.TextYAlignment = Enum.TextYAlignment.Top
 	gamepadInfo.TextSize = Theme.TextSize.xs
-	local soundBtn = settingsRow("Sound", 0, "UI sounds: Off", function()
+	local soundBtn = settingsRow("Sound", 0, "UI sounds: Off", function(clicked)
 		localSettings.uiSounds = not localSettings.uiSounds
-		soundBtn.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
+		clicked.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
 		pushSettingsToServer()
 	end)
 
 	local qualityNames = { "Low", "Medium", "High" }
-	local qualityBtn = settingsRow("Quality", 48, "Visual quality: Medium", function()
+	local qualityBtn = settingsRow("Quality", 48, "Visual quality: Medium", function(clicked)
 		local q = (localSettings.visualQuality or 2) % 3 + 1
 		localSettings.visualQuality = q
-		qualityBtn.Text = "Visual quality: " .. qualityNames[q]
+		clicked.Text = "Visual quality: " .. qualityNames[q]
 		pushSettingsToServer()
 	end)
 
-	local camBtn = settingsRow("CamSpeed", 96, "Camera speed: 1.0×", function()
+	local camBtn = settingsRow("CamSpeed", 96, "Camera speed: 1.0×", function(clicked)
 		local speeds = { 0.5, 1, 1.5, 2 }
 		local cur = localSettings.cameraSpeed or 1
 		local next = speeds[1]
@@ -3383,47 +3446,43 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			end
 		end
 		localSettings.cameraSpeed = next
-		camBtn.Text = string.format("Camera speed: %.1f×", next)
+		clicked.Text = string.format("Camera speed: %.1f×", next)
 		pushSettingsToServer()
 	end)
 
-	local motionBtn = settingsRow("Motion", 144, "Reduced motion: Off", function()
+	local motionBtn = settingsRow("Motion", 144, "Reduced motion: Off", function(clicked)
 		localSettings.reducedMotion = not localSettings.reducedMotion
 		Theme.setReducedMotion(localSettings.reducedMotion)
-		motionBtn.Text = if localSettings.reducedMotion then "Reduced motion: On" else "Reduced motion: Off"
+		clicked.Text = if localSettings.reducedMotion then "Reduced motion: On" else "Reduced motion: Off"
 		pushSettingsToServer()
 	end)
 
-	local dayNightBtn = settingsRow("DayNight", 192, "Day/night cycle: On", function()
+	local dayNightBtn = settingsRow("DayNight", 192, "Day/night cycle: On", function(clicked)
 		localSettings.dayNightEnabled = localSettings.dayNightEnabled == false
-		dayNightBtn.Text = if localSettings.dayNightEnabled ~= false
-			then "Day/night cycle: On"
-			else "Day/night cycle: Off"
+		clicked.Text = if localSettings.dayNightEnabled ~= false then "Day/night cycle: On" else "Day/night cycle: Off"
 		pushSettingsToServer()
 	end)
 
-	local weatherVisBtn = settingsRow("WeatherVis", 240, "Weather effects: On", function()
+	local weatherVisBtn = settingsRow("WeatherVis", 240, "Weather effects: On", function(clicked)
 		localSettings.weatherEnabled = localSettings.weatherEnabled == false
-		weatherVisBtn.Text = if localSettings.weatherEnabled ~= false
-			then "Weather effects: On"
-			else "Weather effects: Off"
+		clicked.Text = if localSettings.weatherEnabled ~= false then "Weather effects: On" else "Weather effects: Off"
 		pushSettingsToServer()
 	end)
 
-	local furnBtn = settingsRow("Furniture", 288, "Street furniture: On", function()
+	local furnBtn = settingsRow("Furniture", 288, "Street furniture: On", function(clicked)
 		localSettings.streetFurniture = localSettings.streetFurniture == false
-		furnBtn.Text = if localSettings.streetFurniture ~= false
+		clicked.Text = if localSettings.streetFurniture ~= false
 			then "Street furniture: On"
 			else "Street furniture: Off"
 		pushSettingsToServer()
 	end)
 
-	local weatherForceBtn = settingsRow("WeatherForce", 336, "Weather override: Auto", function()
+	settingsRow("WeatherForce", 336, "Weather override: Auto", function(clicked)
 		weatherCycleIndex = (weatherCycleIndex % (#VisualConfig.WEATHER_ORDER + 1)) + 1
 		local id = if weatherCycleIndex > #VisualConfig.WEATHER_ORDER
 			then "Auto"
 			else VisualConfig.WEATHER_ORDER[weatherCycleIndex]
-		weatherForceBtn.Text = "Weather override: " .. id
+		clicked.Text = "Weather override: " .. id
 		task.spawn(function()
 			local ok, result = pcall(function()
 				return remotes.SetWeather:InvokeServer(if id == "Auto" then nil else id)
@@ -3492,7 +3551,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	-- Keep labels in sync when settings hydrate from save
-	task.defer(function()
+	local function refreshSettingsLabels()
 		soundBtn.Text = if localSettings.uiSounds then "UI sounds: On" else "UI sounds: Off"
 		qualityBtn.Text = "Visual quality: " .. qualityNames[localSettings.visualQuality or 2]
 		camBtn.Text = string.format("Camera speed: %.1f×", localSettings.cameraSpeed or 1)
@@ -3506,7 +3565,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		furnBtn.Text = if localSettings.streetFurniture ~= false
 			then "Street furniture: On"
 			else "Street furniture: Off"
-	end)
+	end
+	settingsPanel:GetPropertyChangedSignal("Visible"):Connect(refreshSettingsLabels)
+	refreshSettingsLabels()
 
 	------------------------------------------------------------------
 	-- Milestones panel
@@ -3561,47 +3622,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 
-	local function refreshConstructionPanel()
-		if not constructionBody then
-			return
-		end
-		local tool = PlacementController.getTool()
-		local megaKind = ({
-			MegaStadium = "Stadium",
-			MegaLandmark = "Landmark",
-			MegaConvention = "ConventionCenter",
-			MegaUniversity = "UniversityCampus",
-			MegaCentralPark = "CentralPark",
-		})[tool]
-		local lines = { "Tool: " .. tool }
-		if megaKind and MegaProjectConfig.PROJECTS[megaKind] then
-			local def = MegaProjectConfig.PROJECTS[megaKind]
-			table.insert(lines, def.displayName)
-			table.insert(lines, FormatUtil.money(def.cost) .. " · " .. def.stages .. " stages")
-			table.insert(lines, def.description)
-		elseif tool == "PlantTree" then
-			table.insert(lines, "Decorative tree · $75")
-			table.insert(lines, "Avoid roads & buildings")
-		elseif tool == "Road" then
-			table.insert(
-				lines,
-				"Cycle road type: " .. Keybinds.label("rotateLeft") .. " / " .. Keybinds.label("rotateRight")
-			)
-			table.insert(lines, "Elevated = bridge segments")
-		else
-			table.insert(lines, Keybinds.label("undo") .. " undo · " .. Keybinds.label("redo") .. " redo")
-			table.insert(lines, "Session history only")
-		end
-		constructionBody.Text = table.concat(lines, "\n")
-	end
-
 	------------------------------------------------------------------
 	-- Wire
 	------------------------------------------------------------------
 	PlacementController.onToolChanged(function(tool)
 		CameraController.setTouchPanEnabled(tool == "None")
 		setToolSelected(tool)
-		refreshConstructionPanel()
+
 		refreshTutorial()
 	end)
 	PlacementController.onNotify(function(msg, kind)
@@ -3663,6 +3690,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		Notify.push(tostring(message), kind)
 	end)
 	local function updateSaveStatus(status: Types.SaveStatusSnapshot)
+		CameraController.setCityReady(status.ready and not status.loading)
 		applySaveStatus(status)
 		updateTutorialStatus(status)
 	end
@@ -3721,13 +3749,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 		-- Escape: cancel tool + close context, then close panels
 		if Keybinds.matches("cancel", input.KeyCode) then
+			if menu.Visible then
+				menu.Visible = false
+				return
+			end
 			local hadTool = PlacementController.getTool() ~= "None"
-			local hadCat = constructionDock ~= nil and constructionDock.getActiveCategory() ~= nil
+			local hadCat = constructionDock ~= nil and constructionDock.context.Visible
 			PlacementController.setTool("None")
 			if constructionDock then
 				constructionDock.closeContext()
 			end
-			refreshConstructionPanel()
+
 			if not hadTool and not hadCat then
 				closePanels()
 				hideInspect()
@@ -3755,7 +3787,6 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			if constructionDock then
 				constructionDock.openCategoryForTool(tool)
 			end
-			refreshConstructionPanel()
 		elseif Keybinds.matches("budget", input.KeyCode) then
 			toggleBudget()
 		elseif Keybinds.matches("economy", input.KeyCode) then
@@ -3812,12 +3843,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 		local manager = GameplayModeController.isManager()
 		local showDemand = width >= 880 and height >= 480
-		local inlineActions = width >= 1600 and showDemand
-		local inlineSpeed = width >= 800
-		local inlineCity = width >= 460
+		local inlineSpeed = width >= 990
+		local inlineCity = width >= 660
 		local inlineWeather = width >= 1060
 		demandPanel.Visible = manager
 			and showDemand
+			and not readingReport
+			and not menu.Visible
 			and not inspectVisible
 			and not (growthDetailsPanel and growthDetailsPanel.Visible)
 		demandShortcut.Visible = manager and not showDemand
@@ -3830,21 +3862,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			happinessCell.Parent = if inlineCity then demoSeg else timeSeg
 		end
 		speedCluster.Parent = if inlineSpeed then topContent else menuScroll
-		if inlineActions then
-			menuGrid.Parent = nil
-			mLayout.Parent = mgmt
-			mgmt.AutomaticSize = Enum.AutomaticSize.X
-			mgmt.Size = UDim2.fromOffset(0, Theme.Target.minTouch)
-			mgmt.Parent = topContent
-		else
-			mLayout.Parent = nil
-			mgmt.AutomaticSize = Enum.AutomaticSize.None
-			mgmt.Parent = menuScroll
-			menuGrid.Parent = mgmt
-			mgmt.Size = UDim2.new(1, -6, 0, menuGrid.AbsoluteContentSize.Y)
+		citySeg.LayoutOrder = if inlineCity then 1 else 4
+		for _, modeButton in modes:GetChildren() do
+			if modeButton:IsA("TextButton") then
+				Components.setSelected(modeButton, modeButton.Name == GameplayModeController.getMode())
+			end
 		end
 		topLayout.Padding = UDim.new(0, if width < 600 then Theme.Space.xs else Theme.Space.md)
-		topContent.CanvasPosition = Vector2.zero
+		Components.setSelected(menuButton, menu.Visible)
 	end
 	local function setManagerChrome(visible: boolean)
 		if constructionDock then
@@ -3866,12 +3891,51 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		refreshTutorial()
 	end)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudLayout)
-	if growthDetailsPanel then
-		growthDetailsPanel:GetPropertyChangedSignal("Visible"):Connect(updateHudLayout)
+	local reports = {
+		budgetPanel,
+		statsPanel,
+		helpPanel,
+		analyticsPanel,
+		eventCenterPanel,
+		growthDetailsPanel,
+		infraPanel,
+		economyPanel,
+		trafficPanel,
+		settingsPanel,
+		milestonesPanel,
+		inspectPanel,
+	}
+	local function refreshReportLayout()
+		readingReport = false
+		for _, report in reports do
+			if report.Visible then
+				readingReport = true
+				break
+			end
+		end
+		if constructionDock then
+			constructionDock.root.Visible = GameplayModeController.isManager()
+				and not readingReport
+				and not menu.Visible
+		end
+		updateHudLayout()
+		refreshTutorial()
 	end
+	for _, report in reports do
+		report.Active = true
+		report:GetPropertyChangedSignal("Visible"):Connect(function()
+			if report.Visible then
+				menu.Visible = false
+				if constructionDock then
+					constructionDock.closeContext()
+				end
+			end
+			refreshReportLayout()
+		end)
+	end
+	menu:GetPropertyChangedSignal("Visible"):Connect(refreshReportLayout)
 	updateHudLayout()
 
-	refreshConstructionPanel()
 	print("[UIController] City HUD ready")
 end
 

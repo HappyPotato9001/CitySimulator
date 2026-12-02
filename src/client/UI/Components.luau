@@ -312,7 +312,7 @@ function Components.button(parent: Instance, name: string, text: string, size: U
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Size = ensureTarget(size or UDim2.fromOffset(88, Theme.Target.minTouch))
-	b.BackgroundColor3 = Theme.Colors.bgAlt
+	b.BackgroundColor3 = if variant == "primary" then Theme.Colors.accentSoft else Theme.Colors.bgAlt
 	b.BackgroundTransparency = 0.15
 	b.TextColor3 = Theme.Colors.text
 	b.Font = Theme.Font.medium
@@ -326,7 +326,6 @@ function Components.button(parent: Instance, name: string, text: string, size: U
 	Theme.applyStroke(b, Theme.Colors.stroke, Theme.Stroke.hairline)
 	b.Parent = parent
 	bindButtonStates(b)
-	Components.tooltip(b, text)
 	return b
 end
 
@@ -733,7 +732,9 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 		cap.Parent = btn
 	end
 
-	Components.tooltip(btn, opts.caption or opts.name)
+	if not opts.caption then
+		Components.tooltip(btn, opts.name)
+	end
 	if opts.onClick then
 		btn.MouseButton1Click:Connect(opts.onClick)
 	end
@@ -775,7 +776,7 @@ export type ToolTileOpts = {
 function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	local btn = Instance.new("TextButton")
 	btn.Name = opts.name
-	btn.Size = ensureTarget(UDim2.fromOffset(132, 76))
+	btn.Size = ensureTarget(UDim2.fromOffset(166, 76))
 	btn.BackgroundColor3 = Theme.Colors.bgAlt
 	btn.BackgroundTransparency = 0.1
 	btn.Text = ""

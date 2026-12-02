@@ -76,6 +76,13 @@ local CATEGORY_ORDER: { CategoryId } = {
 	"Terrain",
 }
 
+local QUICK_CATEGORIES: { [CategoryId]: boolean } = {
+	Select = true,
+	Roads = true,
+	Zoning = true,
+	Buildings = true,
+}
+
 local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 	local roads: { ToolEntry } = {}
 	for _, id in RoadCatalog.ORDER do
@@ -449,8 +456,15 @@ function ConstructionDock.mount(
 		"CategoryBar",
 		UDim2.new(1, 0, 0, Theme.Layout.toolbarHeight),
 		UDim2.new(0, 0, 0, 0),
+		true,
 		true
 	)
+	dock.AnchorPoint = Vector2.new(0.5, 0)
+	dock.Position = UDim2.fromScale(0.5, 0)
+	local dockSize = dock:FindFirstChildOfClass("UISizeConstraint")
+	if dockSize then
+		dockSize.MaxSize = Vector2.new(420, Theme.Layout.toolbarHeight)
+	end
 	dock.ClipsDescendants = true
 	local categoryScroll = Instance.new("ScrollingFrame")
 	categoryScroll.Name = "CategoryScroll"
@@ -465,6 +479,7 @@ function ConstructionDock.mount(
 	categoryScroll.Parent = dock
 	local dockLayout = Instance.new("UIListLayout")
 	dockLayout.FillDirection = Enum.FillDirection.Horizontal
+	dockLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	dockLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	dockLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	dockLayout.Padding = UDim.new(0, Theme.Space.xs)
@@ -631,7 +646,38 @@ function ConstructionDock.mount(
 		syncToolSelection(PlacementController.getTool())
 	end
 
+	local picker = Instance.new("Frame")
+	picker.Name = "MoreCategories"
+	picker.BackgroundTransparency = 1
+	picker.Size = UDim2.fromScale(1, 1)
+	picker.Visible = false
+	picker.Parent = context
+	local pickerTitle = Components.label(picker, "Title", "More tools", UDim2.new(1, 0, 0, 26))
+	pickerTitle.Font = Theme.Font.bold
+	pickerTitle.TextSize = Theme.TextSize.lg
+	local choices = Instance.new("Frame")
+	choices.BackgroundTransparency = 1
+	choices.Position = UDim2.fromOffset(0, 32)
+	choices.Size = UDim2.new(1, 0, 1, -32)
+	choices.Parent = picker
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.new(0.25, -5, 0, 44)
+	grid.CellPadding = UDim2.fromOffset(6, 6)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = choices
+	local more = Components.iconButton(categoryScroll, {
+		name = "More",
+		glyph = "•••",
+		caption = "More tools",
+		size = UDim2.fromOffset(76, 52),
+	})
+	more.LayoutOrder = 20
+
 	local function setActiveCategory(cat: CategoryId?)
+		picker.Visible = false
+		scroll.Visible = true
+		contextHeader.Visible = true
+		Components.setSelected(more, cat ~= nil and not QUICK_CATEGORIES[cat])
 		activeCategory = cat
 		for id, btn in categoryButtons do
 			Components.setSelected(btn, id == cat)
@@ -656,23 +702,39 @@ function ConstructionDock.mount(
 		setActiveCategory(nil)
 	end)
 
-	for _, catId in CATEGORY_ORDER do
+	more.Activated:Connect(function()
+		local opening = not (context.Visible and picker.Visible)
+		setActiveCategory(nil)
+		if opening then
+			scroll.Visible = false
+			contextHeader.Visible = false
+			picker.Visible = true
+			context.Visible = true
+			Components.setSelected(more, true)
+		end
+	end)
+
+	for order, catId in CATEGORY_ORDER do
 		local def = IconConfig.getCategory(catId)
-		local btn = Components.iconButton(categoryScroll, {
-			name = catId,
-			glyph = def.glyph,
-			imageId = IconConfig.resolveImage(def),
-			caption = def.label or catId,
-			size = UDim2.fromOffset(56, 52),
-			tint = def.tint,
-			onClick = function()
-				if activeCategory == catId then
-					setActiveCategory(nil)
-				else
-					setActiveCategory(catId)
-				end
-			end,
-		})
+		local caption = def.label or catId
+		local btn
+		if QUICK_CATEGORIES[catId] then
+			btn = Components.iconButton(categoryScroll, {
+				name = catId,
+				glyph = def.glyph,
+				imageId = IconConfig.resolveImage(def),
+				caption = caption,
+				size = UDim2.fromOffset(76, 52),
+				tint = def.tint,
+			})
+		else
+			btn = Components.button(choices, catId, caption)
+			btn.TextSize = Theme.TextSize.caption
+		end
+		btn.Activated:Connect(function()
+			setActiveCategory(if activeCategory == catId then nil else catId)
+		end)
+		btn.LayoutOrder = order
 		categoryButtons[catId] = btn
 	end
 
@@ -680,7 +742,17 @@ function ConstructionDock.mount(
 	dockBounds.MaxSize = Vector2.new(920, Theme.Layout.toolbarHeight)
 	dockBounds.Parent = root
 	local function updateResponsiveWidth()
-		local fits = dockLayout.AbsoluteContentSize.X <= categoryScroll.AbsoluteWindowSize.X
+		local width = categoryScroll.AbsoluteWindowSize.X
+		if width > 0 then
+			local cell = math.min(76, math.floor((width - 4 * Theme.Space.xs - 4) / 5))
+			for cat, btn in categoryButtons do
+				if QUICK_CATEGORIES[cat] then
+					btn.Size = UDim2.fromOffset(math.max(56, cell), 52)
+				end
+			end
+			more.Size = UDim2.fromOffset(math.max(66, cell), 52)
+		end
+		local fits = dockLayout.AbsoluteContentSize.X <= width
 		dockLayout.HorizontalAlignment = if fits then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
 	end
 	categoryScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateResponsiveWidth)

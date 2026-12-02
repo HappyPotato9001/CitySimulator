@@ -7,6 +7,16 @@ local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local FacadeStyle = require(ReplicatedStorage.Shared.FacadeStyle)
 
 local Architecture = {}
+export type PublicEntrance = {
+	model: Model,
+	door: Attachment,
+	title: string,
+	kind: string,
+	seed: number,
+	details: () -> string,
+}
+local entrances: { [string]: PublicEntrance } = {}
+local beforeRemove: ((string) -> ())? = nil
 local directions = { Vector3.zAxis, Vector3.xAxis, -Vector3.zAxis, -Vector3.xAxis }
 
 local function roadDirection(x: number, z: number, footprint: number): Vector3
@@ -28,6 +38,102 @@ local function roadDirection(x: number, z: number, footprint: number): Vector3
 		end
 	end
 	return directions[1]
+end
+
+function Architecture.getEntrance(id: string): PublicEntrance?
+	local entrance = entrances[id]
+	return if entrance
+			and entrance.model:IsDescendantOf(workspace)
+			and entrance.door:IsDescendantOf(entrance.model)
+		then entrance
+		else nil
+end
+
+function Architecture.onEntranceRemoved(callback: (string) -> ())
+	beforeRemove = callback
+end
+
+function Architecture.destroy(model: Model)
+	local key = model:GetAttribute("PublicEntranceId")
+	if typeof(key) == "string" and entrances[key] and entrances[key].model == model then
+		if beforeRemove then
+			beforeRemove(key)
+		end
+		entrances[key] = nil
+	end
+	model:Destroy()
+end
+
+function Architecture.addEntrance(
+	model: Model,
+	body: BasePart,
+	id: string,
+	title: string,
+	kind: string,
+	x: number,
+	z: number,
+	details: () -> string
+)
+	if not ReleaseConfig.ENABLE_PUBLIC_INTERIORS then
+		return
+	end
+	local direction = roadDirection(x, z, 1)
+	local depth = if direction.X == 0 then body.Size.Z else body.Size.X
+	local height = math.min(body.Size.Y * 0.62, 2.8)
+	local center = body.Position + direction * (depth / 2 + 0.12) + Vector3.new(0, (height - body.Size.Y) / 2, 0)
+	local leaf = Instance.new("Part")
+	leaf.Name = "Entrance"
+	leaf.Size = Vector3.new(1.8, height, 0.18)
+	leaf.CFrame = CFrame.lookAlong(center, direction)
+	leaf.Color = Color3.fromRGB(53, 85, 92)
+	leaf.Material = Enum.Material.Metal
+	leaf.Anchored = true
+	leaf.CanCollide = false
+	leaf.CanQuery = false
+	leaf.CanTouch = false
+	local frame = leaf:Clone()
+	frame.Name = "Entrance frame"
+	frame.Size = leaf.Size + Vector3.new(0.26, 0.15, 0)
+	frame.CFrame = leaf.CFrame * CFrame.new(0, 0.075, 0.045)
+	frame.Color = Color3.fromRGB(192, 181, 151)
+	frame.Parent = model
+	leaf.Parent = model
+	local sign = Instance.new("SurfaceGui")
+	sign.Name = "EntranceSign"
+	sign.Face = Enum.NormalId.Front
+	sign.Parent = leaf
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(0.84, 0.15)
+	label.Position = UDim2.fromScale(0.08, 0.22)
+	label.BackgroundColor3 = Color3.fromRGB(29, 51, 60)
+	label.TextColor3 = Color3.fromRGB(245, 239, 220)
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Text = "ENTRANCE"
+	label.Parent = sign
+	local door = Instance.new("Attachment")
+	door.Name = "InteriorDoor"
+	door.Position = Vector3.new(0, 0, -0.26)
+	door.Parent = leaf
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "EnterInteriorPrompt"
+	prompt.ActionText = "Enter"
+	prompt.ObjectText = title
+	prompt.KeyboardKeyCode = Enum.KeyCode.F
+	prompt.GamepadKeyCode = Enum.KeyCode.ButtonX
+	prompt.MaxActivationDistance = require(ReplicatedStorage.Shared.GameplayModeConfig).INTERACTION_DISTANCE
+	prompt:SetAttribute("BuildingId", id)
+	prompt.Parent = door
+	model:SetAttribute("PublicEntranceId", id)
+	entrances[id] = { model = model, door = door, title = title, kind = kind, seed = x * 131 + z, details = details }
+	model.Destroying:Connect(function()
+		if entrances[id] and entrances[id].model == model then
+			entrances[id] = nil
+			if beforeRemove then
+				beforeRemove(id)
+			end
+		end
+	end)
 end
 
 function Architecture.decorate(
@@ -87,12 +193,15 @@ function Architecture.decorate(
 		local entryHeight = if entrance and entrance:IsA("BasePart")
 			then entrance.Size.Y
 			else math.min(2.4, height * 0.5)
+		local porch = category == "Residential" and level <= 2
+		local awning = category == "Commercial"
+		local canopy = CFrame.new(0, -height / 2 + entryHeight + 0.45, facadeZ - 0.24)
 		detail(
 			"Canopy",
-			Vector3.new(width * 0.32, 0.16, 0.72),
-			CFrame.new(0, -height / 2 + entryHeight + 0.45, facadeZ - 0.24),
-			accent,
-			Enum.Material.Metal
+			Vector3.new(width * (if awning then 0.58 else 0.32), 0.16, 0.72),
+			canopy * CFrame.Angles(if porch or awning then math.rad(-12) else 0, 0, 0),
+			if porch then dark else accent,
+			if porch then Enum.Material.Slate elseif awning then Enum.Material.Fabric else Enum.Material.Metal
 		)
 		if category == "Industrial" then
 			for bay = -1, 1 do

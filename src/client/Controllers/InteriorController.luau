@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
+local InteriorRules = require(ReplicatedStorage.Shared.InteriorRules)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local Components = require(script.Parent.Parent.UI.Components)
@@ -36,8 +37,12 @@ local function closestDoor(): string?
 			and prompt:IsDescendantOf(workspace)
 			and typeof(id) == "string"
 		then
-			local range = (attachment.WorldPosition - root.Position).Magnitude
-			if range <= distance then
+			local offset = root.Position - attachment.WorldPosition
+			local range = offset.Magnitude
+			if
+				prompt.Enabled
+				and InteriorRules.canReach(range, offset:Dot(attachment.WorldCFrame.LookVector), distance)
+			then
 				nearest = id
 				distance = range
 			end
@@ -163,7 +168,7 @@ function InteriorController.mount(gui: ScreenGui, isCitizen: () -> boolean)
 	)
 	hint.TextSize = Theme.TextSize.caption
 	hint.TextColor3 = Theme.Colors.textSecondary
-	local exit = Components.button(header, "Exit", "Exit", UDim2.fromOffset(68, 44), "primary")
+	local exit = Components.button(header, "Exit", "Street", UDim2.fromOffset(68, 44), "primary")
 	exit.Position = UDim2.new(1, -68, 0, 0)
 	exit.Activated:Connect(function()
 		request(nil)
@@ -201,8 +206,8 @@ function InteriorController.mount(gui: ScreenGui, isCitizen: () -> boolean)
 			title.Text = tostring(name) .. " · Floor " .. tostring(player:GetAttribute("InteriorFloor") or 1)
 			stats.Text = tostring(player:GetAttribute("InteriorDetails") or "")
 			hint.Text = if UserInputService.TouchEnabled
-				then "Walk and look around · Tap Exit"
-				else "Walk and look around · " .. Keybinds.label("interact") .. " or Exit"
+				then "Tap Street or walk onto the exit mat"
+				else "Exit mat · Street button · " .. Keybinds.label("interact")
 		end
 		if nowInside ~= inside then
 			inside = nowInside

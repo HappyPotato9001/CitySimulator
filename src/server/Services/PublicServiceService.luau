@@ -105,6 +105,9 @@ local function createModel(data: Types.CivicBuildingData): Model
 	model:SetAttribute("CivicKind", data.kind)
 	model:SetAttribute("DisplayName", def.displayName)
 	Architecture.decorate(model, body, data.kind, def.displayName, data.x, data.z, 1, 1)
+	Architecture.addEntrance(model, body, "civic:" .. data.id, def.displayName, def.category, data.x, data.z, function()
+		return if data.operational then "Service operational" else "Service unavailable"
+	end)
 	model.Parent = folder()
 	return model
 end
@@ -338,7 +341,7 @@ function PublicServiceService.removeAt(x: number, z: number, doRefund: boolean):
 	local data = civics[id]
 	local def = if data then ServiceConfig.CIVIC[data.kind] else nil
 	if models[id] then
-		models[id]:Destroy()
+		Architecture.destroy(models[id])
 	end
 	civics[id] = nil
 	models[id] = nil
@@ -668,7 +671,7 @@ end
 
 function PublicServiceService.clearAll()
 	for _, m in models do
-		m:Destroy()
+		Architecture.destroy(m)
 	end
 	civics = {}
 	byCell = {}
