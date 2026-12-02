@@ -11,6 +11,7 @@ local ReleaseConfig = {
 	ENABLE_BUILDING_REMAKE = false,
 	ENABLE_PILOT_ENTRANCES = false,
 	ENABLE_SCALE_PROBE = false,
+	ENABLE_EXPRESS_PREVIEW = false,
 	ENABLE_TOWER_INTERIORS = false,
 	ENABLE_HUD_LAYOUT = false,
 }
