@@ -346,3 +346,6 @@ Civic, attraction and completed mega-project interiors remain blocked pending li
 ## Single-cell entrance fallback
 
 In a disposable Studio place, check the baseline with ENABLE_PILOT_ENTRANCES off, then enable it. Inspect a level 1–2 house, a commercial shop and a level 4–5 commercial office from the street. Check nearest-road alignment, appearance, entry, exit and restoration of the existing room. Repeat in landscape phone emulation with touch, two clients, Low quality and finally a frame-time capture. Test occupied demolition, character death, respawn, mode switch, host leave and shutdown. All Studio results: Not run. In-place traversal is blocked by floor area.
+
+## Citizen scale sweep — Not run
+Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an already-local accessorized R15 dummy. Capture all six rows and the final restoration verdict. Observe the 0.12 preview for detached accessories, missing limbs and distorted proportions. Walkability, collision and camera remain separate tests.
