@@ -5,12 +5,14 @@
 	Gated by ReleaseConfig.ENABLE_TRAINS.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
@@ -51,8 +53,53 @@ local nextTrainSeq = 0
 local shuttleConn: RBXScriptConnection? = nil
 local shuttleModels: { Model } = {}
 local activeShuttleId: string? = nil
+local occupants: { [Player]: { trainId: string, diedConn: RBXScriptConnection? } } = {}
+local activeDriver: Player? = nil
+local lastDriverSeq = 0
+local lastInputAt = 0
+local driverThrottle = 0
+local driverBrake = 0
+local safeEscapePos: Vector3? = nil
+local hooksConnected = false
+
+function RailSimulationService.exitPlayer(player: Player, _reason: string?)
+	local rec = occupants[player]
+	if not rec and player:GetAttribute("RidingTrainId") == nil then
+		return
+	end
+	if rec and rec.diedConn then
+		rec.diedConn:Disconnect()
+	end
+	occupants[player] = nil
+	player:SetAttribute("RidingTrainId", nil)
+	player:SetAttribute("DrivingTrain", nil)
+	if activeDriver == player then
+		activeDriver = nil
+		lastDriverSeq = 0
+		driverThrottle = 0
+		driverBrake = 0
+	end
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		local ground = safeEscapePos or Vector3.new(0, 6, 0)
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.CFrame = CFrame.new(ground + Vector3.new(0, 4, 0))
+	end
+end
+
+local function evacuateAllOccupants()
+	local list: { Player } = {}
+	for player in occupants do
+		table.insert(list, player)
+	end
+	for _, player in list do
+		RailSimulationService.exitPlayer(player, "evacuate")
+	end
+end
 
 local function stopShuttleLoop()
+	evacuateAllOccupants()
 	if shuttleConn then
 		shuttleConn:Disconnect()
 		shuttleConn = nil
@@ -88,6 +135,15 @@ local function ensureTrainsFolder(): Folder
 end
 
 function RailSimulationService.init()
+	if not hooksConnected then
+		hooksConnected = true
+		Players.PlayerRemoving:Connect(function(player)
+			RailSimulationService.exitPlayer(player, "disconnect")
+		end)
+		game:BindToClose(function()
+			RailSimulationService.clearAll()
+		end)
+	end
 	RailSimulationService.clearAll()
 end
 
@@ -158,7 +214,32 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 		return
 	end
 	for _, train in trains do
-		if train.state == "Dwelling" then
+		if activeDriver and train.id == activeShuttleId then
+			local age = os.clock() - lastInputAt
+			local nextSpd = RailDriverRules.resolveEffectiveSpeed(
+				train.speed,
+				driverThrottle,
+				driverBrake,
+				clampedDt,
+				false,
+				train.doorsOpen,
+				age
+			)
+			train.speed = nextSpd
+			local nextDist = train.distance + nextSpd * clampedDt * train.direction
+			if nextDist >= train.routeLength then
+				train.distance = train.routeLength
+				train.speed = 0
+				train.direction = -1
+			elseif nextDist <= 0 then
+				train.distance = 0
+				train.speed = 0
+				train.direction = 1
+			else
+				train.distance = nextDist
+			end
+			train.state = if nextSpd > 0.05 then "Running" else "Dwelling"
+		elseif train.state == "Dwelling" then
 			train.dwellTimer -= clampedDt
 			if train.dwellTimer <= 0 then
 				local targetBlock = train.lineId .. ":shuttle"
@@ -216,6 +297,37 @@ function RailSimulationService.getSnapshots(): { TrainSnapshot }
 	return out
 end
 
+function RailSimulationService.handleControl(
+	player: Player,
+	seq: any,
+	throttle: any,
+	brake: any,
+	doors: any,
+	lights: any,
+	horn: any
+)
+	if not ReleaseConfig.ENABLE_TRAINS or player ~= activeDriver or not activeShuttleId then
+		return
+	end
+	local ok = RailDriverRules.validateControl(seq, lastDriverSeq, throttle, brake, doors, lights, horn)
+	if not ok then
+		return
+	end
+	lastDriverSeq = seq
+	lastInputAt = os.clock()
+	driverThrottle = throttle
+	driverBrake = brake
+	local train = trains[activeShuttleId]
+	if train then
+		local atBerth = train.distance <= 6 or (train.routeLength - train.distance) <= 6
+		if doors and RailDriverRules.canOpenDoors(train.speed, atBerth) then
+			train.doorsOpen = true
+		elseif not doors then
+			train.doorsOpen = false
+		end
+	end
+end
+
 local function stationTrackWorldPos(stn: { anchorX: number, anchorZ: number, heading: number }): Vector3
 	local fx, fz = RailPlacementRules.headingVector(stn.heading)
 	local center = GridUtil.gridToWorld(stn.anchorX + fx * 6.5, stn.anchorZ + fz * 6.5, 0)
@@ -233,6 +345,7 @@ function RailSimulationService.syncShuttleForStations(
 	local s1, s2 = stationList[1], stationList[2]
 	local startPos = stationTrackWorldPos(s1)
 	local endPos = stationTrackWorldPos(s2)
+	safeEscapePos = GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2)
 	local rawPts: { RailGraphRules.Point2D } = { { x = startPos.X, z = startPos.Z } }
 	if segmentList and #segmentList > 0 then
 		local path = RailGraphRules.findSegmentPath(segmentList, s1.anchorX, s1.anchorZ, s2.anchorX, s2.anchorZ)
@@ -262,6 +375,58 @@ function RailSimulationService.syncShuttleForStations(
 	coachCar.Parent = folder
 	shuttleModels = { leadCar, coachCar }
 
+	local prompt: ProximityPrompt? = nil
+	if leadCar.PrimaryPart then
+		local pp = Instance.new("ProximityPrompt")
+		pp.Name = "BoardTrainPrompt"
+		pp.ActionText = "Board / Drive Train"
+		pp.ObjectText = "Express Shuttle"
+		pp.KeyboardKeyCode = Enum.KeyCode.F
+		pp.MaxActivationDistance = 18
+		pp.RequiresLineOfSight = false
+		pp.Parent = leadCar.PrimaryPart
+		pp.Triggered:Connect(function(player)
+			if occupants[player] then
+				RailSimulationService.exitPlayer(player, "prompt")
+				return
+			end
+			local runtime = trains[id]
+			local char = player.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if not runtime or not hrp or not hrp:IsA("BasePart") or not leadCar.PrimaryPart then
+				return
+			end
+			if (hrp.Position - leadCar.PrimaryPart.Position).Magnitude > 24 then
+				return
+			end
+			local occCount = 0
+			for _ in occupants do
+				occCount += 1
+			end
+			local canBoard = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
+			if not canBoard then
+				return
+			end
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local diedConn = if hum
+				then hum.Died:Connect(function()
+					RailSimulationService.exitPlayer(player, "died")
+				end)
+				else nil
+			occupants[player] = { trainId = id, diedConn = diedConn }
+			player:SetAttribute("RidingTrainId", id)
+			if activeDriver == nil then
+				activeDriver = player
+				lastDriverSeq = 0
+				lastInputAt = os.clock()
+				driverThrottle = 0
+				driverBrake = 0
+				player:SetAttribute("DrivingTrain", true)
+			end
+		end)
+		prompt = pp
+	end
+
 	local function carCFrame(dist: number, halfWheelbase: number): CFrame
 		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, dist, halfWheelbase)
 		local p = Vector3.new(cx, 5.35, cz)
@@ -275,8 +440,20 @@ function RailSimulationService.syncShuttleForStations(
 		end
 		local leadDist = runtime.distance
 		local coachDist = math.clamp(leadDist - 22 * runtime.direction, 0, poly.length)
-		leadCar:PivotTo(carCFrame(leadDist, 6))
+		local leadCf = carCFrame(leadDist, 6)
+		leadCar:PivotTo(leadCf)
 		coachCar:PivotTo(carCFrame(coachDist, 7.5))
+		if prompt then
+			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
+		end
+		for player in occupants do
+			local char = player.Character
+			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if hrp and hrp:IsA("BasePart") then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.CFrame = leadCf * CFrame.new(0, -1, 0)
+			end
+		end
 	end
 
 	positionShuttle()

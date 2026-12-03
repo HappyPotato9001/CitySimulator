@@ -109,6 +109,7 @@ local EnvironmentController =
 local GameplayModeController =
 	safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
 local TitleMenuController = safeRequire(Controllers:WaitForChild("TitleMenuController", 10), "TitleMenuController")
+local TrainHudController = safeRequire(Controllers:FindFirstChild("TrainHudController"), "TrainHudController")
 
 script:WaitForChild("UI", 10)
 
@@ -180,6 +181,13 @@ else
 	warn("[Client] UIController missing — no HUD will appear")
 	showStartupError("The city interface could not load.")
 	return
+end
+
+if TrainHudController and TrainHudController.init then
+	local ok, err = pcall(TrainHudController.init, remotes)
+	if not ok then
+		warn("[Client] TrainHudController.init failed:", err)
+	end
 end
 
 if TitleMenuController and TitleMenuController.init then

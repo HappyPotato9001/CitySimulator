@@ -85,6 +85,7 @@ local ConstructionHistoryService = safeRequire("ConstructionHistoryService") :: 
 local CitizenPresentationService = safeRequire("CitizenPresentationService") :: any
 local MegaProjectService = safeRequire("MegaProjectService") :: any
 local RailService = safeRequire("RailService") :: any
+local RailSimulationService = safeRequire("RailSimulationService") :: any
 local LandscapingService = safeRequire("LandscapingService") :: any
 local GoalService = safeRequire("GoalService") :: any
 local CityEventService = safeRequire("CityEventService") :: any
@@ -193,6 +194,11 @@ safeInit("Disaster", function()
 end)
 safeInit("PlayableVehicle", function()
 	PlayableVehicleService.init()
+end)
+safeInit("RailSimulation", function()
+	if RailSimulationService and RailSimulationService.init then
+		RailSimulationService.init()
+	end
 end)
 safeInit("Interior", function()
 	InteriorService.init(SaveDataService.getOwner, function()
@@ -344,10 +350,12 @@ local function rateOk(player: Player, remoteName: string): boolean
 	local bucket = playerBuckets[remoteName]
 	local capacity = if remoteName == "AircraftInput"
 		then 24
+		elseif remoteName == "TrainControl" then 4
 		elseif remoteName == "RequestManualSave" then 1
 		else REMOTE_BUCKET_CAPACITY
 	local refill = if remoteName == "AircraftInput"
 		then 20
+		elseif remoteName == "TrainControl" then 12
 		elseif remoteName == "RequestManualSave" then 0.1
 		else REMOTE_BUCKET_REFILL_PER_SECOND
 	if remoteName == "EnterInterior" or remoteName == "ExitInterior" then
@@ -1268,6 +1276,9 @@ bindRF(remotes.SetGameplayMode, "SetGameplayMode", function(player, mode)
 	if typeof(mode) ~= "string" then
 		return { ok = false, message = "Invalid mode" }
 	end
+	if mode ~= "Citizen" and player:GetAttribute("RidingTrainId") ~= nil and RailSimulationService then
+		RailSimulationService.exitPlayer(player, "mode")
+	end
 	return GameplayModeService.setMode(player, mode)
 end)
 
@@ -1279,8 +1290,27 @@ bindRF(remotes.EnterVehicle, "EnterVehicle", function(player, vehicleId)
 end)
 
 bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
+	if player:GetAttribute("RidingTrainId") ~= nil and RailSimulationService and RailSimulationService.exitPlayer then
+		RailSimulationService.exitPlayer(player, "exit")
+		return { ok = true, message = "Exited train" }
+	end
 	return PlayableVehicleService.exitVehicle(player)
 end)
+
+remotes.TrainControl.OnServerEvent:Connect(
+	function(player: Player, seq: any, throttle: any, brake: any, doors: any, lights: any, horn: any)
+		if not rateOk(player, "TrainControl") or not safeRemoteArgs(seq, throttle, brake, doors, lights, horn) then
+			return
+		end
+		if not ReleaseConfig.ENABLE_TRAINS or not RailSimulationService then
+			return
+		end
+		if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
+			return
+		end
+		RailSimulationService.handleControl(player, seq, throttle, brake, doors, lights, horn)
+	end
+)
 
 remotes.AircraftInput.OnServerEvent:Connect(
 	function(player: Player, throttle: any, pitch: any, yaw: any, roll: any, ascend: any)
