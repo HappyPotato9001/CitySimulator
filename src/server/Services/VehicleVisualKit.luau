@@ -9,11 +9,11 @@ local VehicleVisualKit = {}
 export type Category = "Car" | "Van" | "Truck" | "Bus" | "Emergency"
 
 local SIZES: { [Category]: Vector3 } = {
-	Car = Vector3.new(2.1, 1.15, 4.2),
-	Van = Vector3.new(2.3, 1.55, 4.8),
-	Truck = Vector3.new(2.5, 1.9, 6.2),
-	Bus = Vector3.new(2.6, 2.2, 8.5),
-	Emergency = Vector3.new(2.2, 1.35, 4.6),
+	Car = Vector3.new(6.0, 3.6, 12.0),
+	Van = Vector3.new(6.6, 4.8, 13.8),
+	Truck = Vector3.new(7.2, 6.2, 18.0),
+	Bus = Vector3.new(7.6, 6.8, 24.0),
+	Emergency = Vector3.new(6.4, 4.2, 13.2),
 }
 
 function VehicleVisualKit.bodySize(category: string): Vector3

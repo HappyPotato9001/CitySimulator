@@ -10,8 +10,8 @@ local Config = {}
 ----------------------------------------------------------------------
 -- Map & Grid
 ----------------------------------------------------------------------
-Config.GRID_SIZE = 4 -- studs per cell
-Config.MAP_CELLS = 128 -- cells per side (512 studs with GRID_SIZE 4)
+Config.GRID_SIZE = 16 -- studs per cell (scaled for default-size Roblox players)
+Config.MAP_CELLS = 128 -- cells per side (2048 studs with GRID_SIZE 16)
 Config.MAP_HEIGHT = 0 -- Y of build surface
 Config.GROUND_THICKNESS = 2
 
@@ -54,7 +54,7 @@ Config.BUILDING_MAINTENANCE = {
 ----------------------------------------------------------------------
 -- Roads
 ----------------------------------------------------------------------
-Config.ROAD_WIDTH = 3.6
+Config.ROAD_WIDTH = 14.4
 Config.ROAD_HEIGHT = 0.4
 Config.ROAD_Y_OFFSET = 0.2
 Config.MAX_ROAD_LENGTH_CELLS = 64
@@ -94,11 +94,11 @@ Config.BUILDING_UPGRADE_MAX_PER_TICK = 4
 
 -- Capacity = residents (R) or job slots (C/I)
 Config.BUILDING_LEVELS = {
-	[1] = { sizeScale = 0.65, height = 5, capacity = 4, colorDarken = 0 },
-	[2] = { sizeScale = 0.72, height = 9, capacity = 8, colorDarken = 0.05 },
-	[3] = { sizeScale = 0.80, height = 14, capacity = 14, colorDarken = 0.10 },
-	[4] = { sizeScale = 0.88, height = 20, capacity = 22, colorDarken = 0.15 },
-	[5] = { sizeScale = 0.95, height = 28, capacity = 34, colorDarken = 0.22 },
+	[1] = { sizeScale = 0.65, height = 12, capacity = 4, colorDarken = 0 },
+	[2] = { sizeScale = 0.72, height = 22, capacity = 8, colorDarken = 0.05 },
+	[3] = { sizeScale = 0.80, height = 34, capacity = 14, colorDarken = 0.10 },
+	[4] = { sizeScale = 0.88, height = 52, capacity = 22, colorDarken = 0.15 },
+	[5] = { sizeScale = 0.95, height = 76, capacity = 34, colorDarken = 0.22 },
 }
 
 Config.BUILDING_COLORS = {
@@ -199,18 +199,18 @@ Config.LAND_VALUE_UPDATE_EVERY_N_TICKS = 1 -- Phase 2: every tick is fine at cit
 ----------------------------------------------------------------------
 -- Camera
 ----------------------------------------------------------------------
-Config.CAMERA_MIN_DISTANCE = 40
-Config.CAMERA_MAX_DISTANCE = 420
-Config.CAMERA_DEFAULT_DISTANCE = 160
+Config.CAMERA_MIN_DISTANCE = 60
+Config.CAMERA_MAX_DISTANCE = 1260
+Config.CAMERA_DEFAULT_DISTANCE = 480
 Config.CAMERA_MIN_PITCH = math.rad(20)
 Config.CAMERA_MAX_PITCH = math.rad(80)
 Config.CAMERA_DEFAULT_PITCH = math.rad(45)
 Config.CAMERA_PAN_SPEED = 1.15
-Config.CAMERA_ZOOM_SPEED = 12
+Config.CAMERA_ZOOM_SPEED = 36
 Config.CAMERA_ROTATE_SPEED = 0.005
 Config.CAMERA_EDGE_PAN_MARGIN = 24
-Config.CAMERA_EDGE_PAN_SPEED = 80
-Config.CAMERA_BOUNDS_PADDING = 20
+Config.CAMERA_EDGE_PAN_SPEED = 240
+Config.CAMERA_BOUNDS_PADDING = 80
 Config.CAMERA_SMOOTHING = 12
 Config.CAMERA_ZOOM_SMOOTHING = 10
 
