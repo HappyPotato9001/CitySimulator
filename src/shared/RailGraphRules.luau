@@ -1,0 +1,201 @@
+--!strict
+--[[
+	Pure track-graph BFS pathfinding, arc-length polyline sampling, and
+	bogie-chord articulation math. Zero Roblox APIs or external requires so
+	luau-analyze and Lune can run directly.
+]]
+
+local RailGraphRules = {}
+
+export type SegmentRef = {
+	x: number,
+	z: number,
+	heading: number,
+	shape: string,
+}
+
+export type Point2D = { x: number, z: number }
+
+export type Polyline = {
+	points: { Point2D },
+	cumLen: { number },
+	length: number,
+}
+
+local function headingVector(heading: number): (number, number)
+	if heading == 0 then
+		return 0, -1
+	elseif heading == 90 then
+		return 1, 0
+	elseif heading == 180 then
+		return 0, 1
+	elseif heading == 270 then
+		return -1, 0
+	end
+	return 0, -1
+end
+
+local function nextCell(x: number, z: number, heading: number, shape: string): (number, number, number)
+	local fx, fz = headingVector(heading)
+	local rx, rz = -fz, fx
+	if shape == "CurveRight" then
+		return x + fx + rx, z + fz + rz, (heading + 90) % 360
+	elseif shape == "CurveLeft" then
+		return x + fx - rx, z + fz - rz, (heading + 270) % 360
+	end
+	return x + fx, z + fz, heading
+end
+
+local function areConnected(segA: SegmentRef, segB: SegmentRef): boolean
+	local ax, az, ah = nextCell(segA.x, segA.z, segA.heading, segA.shape)
+	if ax == segB.x and az == segB.z and ah == segB.heading then
+		return true
+	end
+	local bx, bz, bh = nextCell(segB.x, segB.z, segB.heading, segB.shape)
+	return bx == segA.x and bz == segA.z and bh == segA.heading
+end
+
+local function nearestSegmentIndex(segments: { SegmentRef }, tx: number, tz: number, maxDist: number): number?
+	local bestIdx: number? = nil
+	local bestDist = maxDist + 1
+	for i, seg in segments do
+		local d = math.abs(seg.x - tx) + math.abs(seg.z - tz)
+		if d <= maxDist and d < bestDist then
+			bestDist = d
+			bestIdx = i
+		end
+	end
+	return bestIdx
+end
+
+--- Shortest ordered segment path between station coordinates via undirected BFS.
+function RailGraphRules.findSegmentPath(
+	segments: { SegmentRef },
+	startX: number,
+	startZ: number,
+	endX: number,
+	endZ: number
+): { SegmentRef }?
+	if #segments == 0 then
+		return nil
+	end
+	local startIdx = nearestSegmentIndex(segments, startX, startZ, 16)
+	local endIdx = nearestSegmentIndex(segments, endX, endZ, 16)
+	if not startIdx or not endIdx then
+		return nil
+	end
+	if startIdx == endIdx then
+		return { segments[startIdx] }
+	end
+
+	local visited: { [number]: boolean } = { [startIdx] = true }
+	local parent: { [number]: number } = {}
+	local queue: { number } = { startIdx }
+	local head = 1
+	local found = false
+
+	while head <= #queue do
+		local cur = queue[head]
+		head += 1
+		if cur == endIdx then
+			found = true
+			break
+		end
+		local segA = segments[cur]
+		for nxt, segB in segments do
+			if not visited[nxt] and areConnected(segA, segB) then
+				visited[nxt] = true
+				parent[nxt] = cur
+				table.insert(queue, nxt)
+			end
+		end
+	end
+
+	if not found then
+		return nil
+	end
+
+	local rev: { SegmentRef } = {}
+	local cur: number? = endIdx
+	while cur do
+		table.insert(rev, segments[cur])
+		cur = parent[cur]
+	end
+	local path: { SegmentRef } = {}
+	for i = #rev, 1, -1 do
+		table.insert(path, rev[i])
+	end
+	return path
+end
+
+function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
+	local points: { Point2D } = {}
+	for _, p in rawPoints do
+		local prev = points[#points]
+		if not prev or math.abs(p.x - prev.x) > 1e-4 or math.abs(p.z - prev.z) > 1e-4 then
+			table.insert(points, { x = p.x, z = p.z })
+		end
+	end
+	local cumLen: { number } = {}
+	local total = 0
+	for i = 1, #points do
+		if i > 1 then
+			local dx = points[i].x - points[i - 1].x
+			local dz = points[i].z - points[i - 1].z
+			total += math.sqrt(dx * dx + dz * dz)
+		end
+		cumLen[i] = total
+	end
+	return {
+		points = points,
+		cumLen = cumLen,
+		length = total,
+	}
+end
+
+function RailGraphRules.samplePolyline(poly: Polyline, distance: number): (number, number, number, number)
+	local pts = poly.points
+	if #pts == 0 then
+		return 0, 0, 0, -1
+	end
+	if #pts == 1 or poly.length <= 1e-5 then
+		return pts[1].x, pts[1].z, 0, -1
+	end
+
+	local d = math.clamp(distance, 0, poly.length)
+	for i = 2, #pts do
+		local segEnd = poly.cumLen[i]
+		if d <= segEnd or i == #pts then
+			local segStart = poly.cumLen[i - 1]
+			local segLen = segEnd - segStart
+			local a = pts[i - 1]
+			local b = pts[i]
+			local dx = b.x - a.x
+			local dz = b.z - a.z
+			local mag = math.sqrt(dx * dx + dz * dz)
+			local ux, uz = if mag > 1e-5 then dx / mag else 0, if mag > 1e-5 then dz / mag else -1
+			local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
+			return a.x + dx * alpha, a.z + dz * alpha, ux, uz
+		end
+	end
+	local last = pts[#pts]
+	return last.x, last.z, 0, -1
+end
+
+function RailGraphRules.sampleBogieChord(
+	poly: Polyline,
+	centerDistance: number,
+	halfWheelbase: number
+): (number, number, number, number)
+	local fx, fz, fdx, fdz = RailGraphRules.samplePolyline(poly, centerDistance + halfWheelbase)
+	local rx, rz = RailGraphRules.samplePolyline(poly, centerDistance - halfWheelbase)
+	local cdx = fx - rx
+	local cdz = fz - rz
+	local mag = math.sqrt(cdx * cdx + cdz * cdz)
+	if mag > 1e-4 then
+		return (fx + rx) * 0.5, (fz + rz) * 0.5, cdx / mag, cdz / mag
+	end
+	return fx, fz, fdx, fdz
+end
+
+return RailGraphRules

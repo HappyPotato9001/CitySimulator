@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
@@ -222,20 +223,33 @@ local function stationTrackWorldPos(stn: { anchorX: number, anchorZ: number, hea
 end
 
 function RailSimulationService.syncShuttleForStations(
-	stationList: { { anchorX: number, anchorZ: number, heading: number } }
+	stationList: { { anchorX: number, anchorZ: number, heading: number } },
+	segmentList: { RailGraphRules.SegmentRef }?
 )
 	stopShuttleLoop()
 	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 then
 		return
 	end
-	local startPos = stationTrackWorldPos(stationList[1])
-	local endPos = stationTrackWorldPos(stationList[2])
-	local delta = endPos - startPos
-	if delta.Magnitude < 24 then
+	local s1, s2 = stationList[1], stationList[2]
+	local startPos = stationTrackWorldPos(s1)
+	local endPos = stationTrackWorldPos(s2)
+	local rawPts: { RailGraphRules.Point2D } = { { x = startPos.X, z = startPos.Z } }
+	if segmentList and #segmentList > 0 then
+		local path = RailGraphRules.findSegmentPath(segmentList, s1.anchorX, s1.anchorZ, s2.anchorX, s2.anchorZ)
+		if path then
+			for _, seg in path do
+				local wp = GridUtil.gridToWorld(seg.x, seg.z, 0)
+				table.insert(rawPts, { x = wp.X, z = wp.Z })
+			end
+		end
+	end
+	table.insert(rawPts, { x = endPos.X, z = endPos.Z })
+
+	local poly = RailGraphRules.buildPolyline(rawPts)
+	if poly.length < 24 then
 		return
 	end
-	local dir = delta.Unit
-	local id = RailSimulationService.spawnShuttle("shuttle_1", delta.Magnitude, 4)
+	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, 4)
 	if not id then
 		return
 	end
@@ -248,15 +262,21 @@ function RailSimulationService.syncShuttleForStations(
 	coachCar.Parent = folder
 	shuttleModels = { leadCar, coachCar }
 
+	local function carCFrame(dist: number, halfWheelbase: number): CFrame
+		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, dist, halfWheelbase)
+		local p = Vector3.new(cx, 5.35, cz)
+		return CFrame.lookAt(p, p + Vector3.new(dx, 0, dz))
+	end
+
 	local function positionShuttle()
 		local runtime = trains[id]
 		if not runtime then
 			return
 		end
-		local pos = startPos + dir * runtime.distance
-		local cf = CFrame.lookAt(pos, pos + dir) * CFrame.new(0, 5.35, 0)
-		leadCar:PivotTo(cf)
-		coachCar:PivotTo(cf * CFrame.new(0, 0, 22))
+		local leadDist = runtime.distance
+		local coachDist = math.clamp(leadDist - 22 * runtime.direction, 0, poly.length)
+		leadCar:PivotTo(carCFrame(leadDist, 6))
+		coachCar:PivotTo(carCFrame(coachDist, 7.5))
 	end
 
 	positionShuttle()
