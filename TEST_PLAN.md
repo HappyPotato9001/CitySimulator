@@ -388,3 +388,14 @@ Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an alre
 | 4 | With two clients, check simultaneous boarding, driver disconnect, respawn, mode switch and host leave. Try nearby pedestrian and AI contact in the disposable city. Watch for occupied vehicles that never release. | Not run |
 | 5 | Compare Low, Medium and High at the same city size. Record active AI and Part counts, then capture desktop and mid-range mobile frame time with 80 AI vehicles. Run a long session and check pooled model counts after trips finish and roads are removed. | Not run |
 | 6 | Once mechanics are available, exercise roads, sidewalks, grass, elevated roads, rain, flipping, recovery, braking, intersections, emergency yielding, bus dwell and trade trip parity. | Not run |
+
+
+## Trains expansion Studio checks — Not run
+
+| Check | Procedure | Result |
+|---|---|---|
+| Flag OFF parity | Keep `ENABLE_TRAINS = false` and `ENABLE_EXPRESS_PREVIEW = false`. Verify zero rail tools in Transit dock and old v4/v5 cities load unchanged. | Not run |
+| Place tracks, crossings, and stations | Enable `ENABLE_TRAINS = true`. Place **Rail Track**, **Rail Curve L/R**, **Level Crossing** over a road, **Train Halt**, **Through Station**, and **Train Terminal**; rotate with `[`/`]`; demolish with **Demolish**. | Not run |
+| Track-following shuttle | Place two stations connected by tracks/curves and verify the 2-car train follows the placed path smoothly and articulates on curves. | Not run |
+| Citizen boarding & cab driving | Switch to **Citizen (`M`)**, board with **`F`** while doors are open, drive with **`W`/`S`** or touch controls (`>= 44x44` px), test **Doors**/**Stop**/**Exit**, switch to Manager (`M`) mid-ride, and demolish station mid-ride to verify safe ground evacuation. | Not run |
+| Multi-client & Low tier | Test 2 clients boarding/contending for the cab, driver disconnect evacuation, and Low visual quality caps. | Not run |
