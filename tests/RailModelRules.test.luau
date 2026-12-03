@@ -21,7 +21,7 @@ check("different seeds vary livery", a1.name ~= b1.name)
 check("NaN/negative seeds stay valid", Rules.liveryForSeed(0 / 0).name ~= nil and Rules.liveryForSeed(-7).name ~= nil)
 
 -- Ceiling and monotonic scaling tests across all 5 archetypes and 4 tiers
-local kinds = { "powerCar", "trailer", "smallHalt", "trackSegment", "crossingKit" }
+local kinds = { "powerCar", "trailer", "smallHalt", "throughStation", "terminal", "trackSegment", "crossingKit" }
 for _, kind in kinds do
 	local prev = 0
 	for _, tier in Rules.TIERS do
