@@ -30,6 +30,8 @@ RailModelRules.CEILINGS = {
 	powerCar = { Far = 5, Low = 28, Medium = 46, High = 64 },
 	trailer = { Far = 4, Low = 22, Medium = 36, High = 52 },
 	smallHalt = { Far = 8, Low = 24, Medium = 42, High = 60 },
+	throughStation = { Far = 14, Low = 40, Medium = 72, High = 100 },
+	terminal = { Far = 16, Low = 48, Medium = 84, High = 120 },
 	trackSegment = { Far = 2, Low = 4, Medium = 8, High = 12 },
 	crossingKit = { Far = 2, Low = 6, Medium = 12, High = 18 },
 } :: { [string]: TierBudget }
@@ -87,10 +89,42 @@ local LIVERIES: { Livery } = {
 }
 
 local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
-	Far = { powerCar = 5, trailer = 4, smallHalt = 6, trackSegment = 2, crossingKit = 2 },
-	Low = { powerCar = 19, trailer = 15, smallHalt = 14, trackSegment = 4, crossingKit = 6 },
-	Medium = { powerCar = 35, trailer = 28, smallHalt = 24, trackSegment = 7, crossingKit = 10 },
-	High = { powerCar = 49, trailer = 38, smallHalt = 36, trackSegment = 11, crossingKit = 16 },
+	Far = {
+		powerCar = 5,
+		trailer = 4,
+		smallHalt = 6,
+		throughStation = 11,
+		terminal = 12,
+		trackSegment = 2,
+		crossingKit = 2,
+	},
+	Low = {
+		powerCar = 19,
+		trailer = 15,
+		smallHalt = 14,
+		throughStation = 20,
+		terminal = 22,
+		trackSegment = 4,
+		crossingKit = 6,
+	},
+	Medium = {
+		powerCar = 35,
+		trailer = 28,
+		smallHalt = 24,
+		throughStation = 34,
+		terminal = 37,
+		trackSegment = 7,
+		crossingKit = 10,
+	},
+	High = {
+		powerCar = 49,
+		trailer = 38,
+		smallHalt = 36,
+		throughStation = 44,
+		terminal = 48,
+		trackSegment = 11,
+		crossingKit = 16,
+	},
 }
 
 function RailModelRules.liveryForSeed(seed: number): Livery

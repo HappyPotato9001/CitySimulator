@@ -545,6 +545,308 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 	return model, count
 end
 
+function RailModelKit.buildThroughStation(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+	local t = resolveTier(tier)
+	local liv = RailModelRules.liveryForSeed(seed)
+	local stripeCol = toColor3(liv.stripe)
+
+	local model = Instance.new("Model")
+	model.Name = "RailThroughStation"
+	local count = 0
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		collide: boolean?
+	): BasePart
+		count += 1
+		return makePart(model, name, size, cf, color, mat, collide)
+	end
+
+	local mainPlat =
+		add("Platform", Vector3.new(9, 2, 56), CFrame.new(-10, 1, 0), CONCRETE, Enum.Material.Concrete, true)
+	model.PrimaryPart = mainPlat
+	add("PlatformEast", Vector3.new(9, 2, 56), CFrame.new(10, 1, 0), CONCRETE, Enum.Material.Concrete, true)
+	for _, tx in { -3.5, 3.5 } do
+		add("TrackBed", Vector3.new(6, 0.4, 56), CFrame.new(tx, 0.2, 0), SLEEPER, Enum.Material.Slate, true)
+		add("Rail", Vector3.new(0.2, 0.3, 56), CFrame.new(tx - 1.5, 0.55, 0), STEEL, Enum.Material.Metal, false)
+		add("Rail", Vector3.new(0.2, 0.3, 56), CFrame.new(tx + 1.5, 0.55, 0), STEEL, Enum.Material.Metal, false)
+	end
+	add(
+		"Canopy",
+		Vector3.new(28, 0.5, 34),
+		CFrame.new(0, 12.6, 0),
+		Color3.fromRGB(204, 210, 214),
+		Enum.Material.Metal,
+		false
+	)
+	add("Overpass", Vector3.new(26, 1.2, 6), CFrame.new(0, 11.2, 0), CONCRETE, Enum.Material.Concrete, true)
+	add("SignBoard", Vector3.new(0.4, 1.8, 9), CFrame.new(-14.6, 5.4, 0), stripeCol, Enum.Material.SmoothPlastic, false)
+	if t == "Far" then
+		return model, count
+	end
+
+	for _, ex in { -5.7, 5.7 } do
+		add(
+			"EdgeStripe",
+			Vector3.new(0.5, 0.08, 56),
+			CFrame.new(ex, 2.02, 0),
+			AMBER_LED,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+	end
+	for _, pz in { -14, 14 } do
+		add("CanopyPost", Vector3.new(0.5, 10.6, 0.5), CFrame.new(-12, 7.3, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.5, 10.6, 0.5), CFrame.new(12, 7.3, pz), STEEL, Enum.Material.Metal, true)
+	end
+	add(
+		"Bench",
+		Vector3.new(1.6, 0.9, 5),
+		CFrame.new(-11, 2.45, -8),
+		Color3.fromRGB(122, 86, 58),
+		Enum.Material.Wood,
+		true
+	)
+	add(
+		"Bench",
+		Vector3.new(1.6, 0.9, 5),
+		CFrame.new(11, 2.45, 8),
+		Color3.fromRGB(122, 86, 58),
+		Enum.Material.Wood,
+		true
+	)
+	add("TicketHall", Vector3.new(4, 5.2, 8), CFrame.new(-12.5, 4.6, 0), DARK_METAL, Enum.Material.Metal, true)
+	if t == "Low" then
+		return model, count
+	end
+
+	for _, pz in { -6, 6 } do
+		add("CanopyPost", Vector3.new(0.5, 10.6, 0.5), CFrame.new(-12, 7.3, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.5, 10.6, 0.5), CFrame.new(12, 7.3, pz), STEEL, Enum.Material.Metal, true)
+	end
+	for _, side in { -1, 1 } do
+		add(
+			"FasciaStripe",
+			Vector3.new(0.25, 0.5, 34),
+			CFrame.new(side * 14.1, 12.6, 0),
+			stripeCol,
+			Enum.Material.Metal,
+			false
+		)
+		add(
+			"Bench",
+			Vector3.new(1.6, 0.9, 5),
+			CFrame.new(side * 11, 2.45, -side * 8),
+			Color3.fromRGB(122, 86, 58),
+			Enum.Material.Wood,
+			true
+		)
+		add(
+			"LampPost",
+			Vector3.new(0.35, 6.2, 0.35),
+			CFrame.new(side * 9, 5.1, 22),
+			DARK_METAL,
+			Enum.Material.Metal,
+			true
+		)
+	end
+	for _, sz in { -16, 16 } do
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+	end
+	if t == "Medium" then
+		return model, count
+	end
+
+	for _, side in { -1, 1 } do
+		add(
+			"LampHead",
+			Vector3.new(0.7, 0.25, 0.7),
+			CFrame.new(side * 9, 8.3, 22),
+			WARM_LAMP,
+			Enum.Material.Neon,
+			false
+		)
+		add("DestBoard", Vector3.new(0.3, 1.0, 4.5), CFrame.new(side * 8, 7.5, 0), AMBER_LED, Enum.Material.Neon, false)
+		add(
+			"SafetyBollard",
+			Vector3.new(0.45, 1.4, 0.45),
+			CFrame.new(-14.2, 2.7, side * 18),
+			AMBER_LED,
+			Enum.Material.Metal,
+			true
+		)
+	end
+	for _, sz in { -24, 24 } do
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+	end
+	return model, count
+end
+
+function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+	local t = resolveTier(tier)
+	local liv = RailModelRules.liveryForSeed(seed)
+	local stripeCol = toColor3(liv.stripe)
+
+	local model = Instance.new("Model")
+	model.Name = "RailTerminal"
+	local count = 0
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		collide: boolean?
+	): BasePart
+		count += 1
+		return makePart(model, name, size, cf, color, mat, collide)
+	end
+
+	local concourse =
+		add("Concourse", Vector3.new(28, 8, 12), CFrame.new(0, 4, -22), CONCRETE, Enum.Material.Concrete, true)
+	model.PrimaryPart = concourse
+	add("Platform", Vector3.new(7, 2, 44), CFrame.new(-10.5, 1, 6), CONCRETE, Enum.Material.Concrete, true)
+	add("PlatformEast", Vector3.new(7, 2, 44), CFrame.new(10.5, 1, 6), CONCRETE, Enum.Material.Concrete, true)
+	for _, tx in { -3.5, 3.5 } do
+		add("TrackBed", Vector3.new(6, 0.4, 44), CFrame.new(tx, 0.2, 6), SLEEPER, Enum.Material.Slate, true)
+		add("Rail", Vector3.new(0.2, 0.3, 44), CFrame.new(tx - 1.5, 0.55, 6), STEEL, Enum.Material.Metal, false)
+		add("Rail", Vector3.new(0.2, 0.3, 44), CFrame.new(tx + 1.5, 0.55, 6), STEEL, Enum.Material.Metal, false)
+	end
+	add(
+		"Canopy",
+		Vector3.new(28, 0.6, 44),
+		CFrame.new(0, 12.8, 6),
+		Color3.fromRGB(204, 210, 214),
+		Enum.Material.Metal,
+		false
+	)
+	add("BufferStop", Vector3.new(4.2, 2.2, 1.4), CFrame.new(-3.5, 1.5, -14.5), TAIL_LAMP, Enum.Material.Metal, true)
+	add(
+		"SignBoard",
+		Vector3.new(12, 2.0, 0.4),
+		CFrame.new(0, 9.6, -28.2),
+		stripeCol,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	if t == "Far" then
+		return model, count
+	end
+
+	add("ConcourseRoof", Vector3.new(30, 0.8, 14), CFrame.new(0, 8.4, -22), stripeCol, Enum.Material.Metal, false)
+	add("BufferStop", Vector3.new(4.2, 2.2, 1.4), CFrame.new(3.5, 1.5, -14.5), TAIL_LAMP, Enum.Material.Metal, true)
+	for _, ex in { -6.7, 6.7 } do
+		add(
+			"EdgeStripe",
+			Vector3.new(0.5, 0.08, 44),
+			CFrame.new(ex, 2.02, 6),
+			AMBER_LED,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+	end
+	for _, pz in { -8, 22 } do
+		add("CanopyPost", Vector3.new(0.5, 10.8, 0.5), CFrame.new(-12.5, 7.4, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.5, 10.8, 0.5), CFrame.new(12.5, 7.4, pz), STEEL, Enum.Material.Metal, true)
+	end
+	add(
+		"Bench",
+		Vector3.new(1.6, 0.9, 5),
+		CFrame.new(-10.5, 2.45, 4),
+		Color3.fromRGB(122, 86, 58),
+		Enum.Material.Wood,
+		true
+	)
+	add(
+		"Bench",
+		Vector3.new(1.6, 0.9, 5),
+		CFrame.new(10.5, 2.45, 4),
+		Color3.fromRGB(122, 86, 58),
+		Enum.Material.Wood,
+		true
+	)
+	if t == "Low" then
+		return model, count
+	end
+
+	for _, pz in { 2, 12 } do
+		add("CanopyPost", Vector3.new(0.5, 10.8, 0.5), CFrame.new(-12.5, 7.4, pz), STEEL, Enum.Material.Metal, true)
+		add("CanopyPost", Vector3.new(0.5, 10.8, 0.5), CFrame.new(12.5, 7.4, pz), STEEL, Enum.Material.Metal, true)
+	end
+	add("FasciaStripe", Vector3.new(28.2, 0.5, 0.3), CFrame.new(0, 12.8, 28.1), stripeCol, Enum.Material.Metal, false)
+	for _, side in { -1, 1 } do
+		add(
+			"DestBoard",
+			Vector3.new(4.2, 1.2, 0.3),
+			CFrame.new(side * 5.5, 6.8, -15.8),
+			AMBER_LED,
+			Enum.Material.Neon,
+			false
+		)
+		add(
+			"TicketKiosk",
+			Vector3.new(3, 4.2, 2.4),
+			CFrame.new(side * 10, 4.1, -14),
+			DARK_METAL,
+			Enum.Material.Metal,
+			true
+		)
+		add(
+			"LampPost",
+			Vector3.new(0.35, 6.2, 0.35),
+			CFrame.new(side * 9.5, 5.1, 24),
+			DARK_METAL,
+			Enum.Material.Metal,
+			true
+		)
+	end
+	for _, sz in { -4, 14 } do
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+	end
+	if t == "Medium" then
+		return model, count
+	end
+
+	for _, side in { -1, 1 } do
+		add(
+			"LampHead",
+			Vector3.new(0.7, 0.25, 0.7),
+			CFrame.new(side * 9.5, 8.3, 24),
+			WARM_LAMP,
+			Enum.Material.Neon,
+			false
+		)
+		add(
+			"BufferBeam",
+			Vector3.new(4.4, 0.4, 0.6),
+			CFrame.new(side * 3.5, 2.5, -14.2),
+			AMBER_LED,
+			Enum.Material.SmoothPlastic,
+			false
+		)
+		add(
+			"SafetyBollard",
+			Vector3.new(0.45, 1.4, 0.45),
+			CFrame.new(side * 12, 2.7, -28),
+			AMBER_LED,
+			Enum.Material.Metal,
+			true
+		)
+	end
+	for _, sz in { 4, 22 } do
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+	end
+	add("ClockTower", Vector3.new(2.8, 5.4, 2.8), CFrame.new(0, 11.2, -24), DARK_METAL, Enum.Material.Metal, false)
+	return model, count
+end
+
 function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.QualityTier?): (Model, number)
 	local t = resolveTier(tier)
 	local model = Instance.new("Model")

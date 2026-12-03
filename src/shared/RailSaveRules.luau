@@ -40,6 +40,7 @@ RailSaveRules.VALID_SHAPES = {
 	Straight = true,
 	CurveLeft = true,
 	CurveRight = true,
+	LevelCrossing = true,
 }
 
 RailSaveRules.VALID_STATION_KINDS = {

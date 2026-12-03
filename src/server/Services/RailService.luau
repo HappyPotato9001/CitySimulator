@@ -50,7 +50,9 @@ local function spawnSegmentModel(tag: string, x: number, z: number, heading: num
 	if modelsByTag[tag] then
 		modelsByTag[tag]:Destroy()
 	end
-	local model = RailModelKit.buildTrackSegment(shape, "Medium")
+	local model = if shape == "LevelCrossing"
+		then RailModelKit.buildLevelCrossing("Medium")
+		else RailModelKit.buildTrackSegment(shape, "Medium")
 	model.Name = tag
 	local world = GridUtil.gridToWorld(x, z, 0)
 	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
@@ -58,15 +60,20 @@ local function spawnSegmentModel(tag: string, x: number, z: number, heading: num
 	modelsByTag[tag] = model
 end
 
-local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, heading: number)
+local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, heading: number, kind: string?)
 	if modelsByTag[tag] then
 		modelsByTag[tag]:Destroy()
 	end
-	local model = RailModelKit.buildSmallHalt(anchorX * 31 + anchorZ, "Medium")
+	local seed = anchorX * 31 + anchorZ
+	local model = if kind == "ThroughStation"
+		then RailModelKit.buildThroughStation(seed, "Medium")
+		elseif kind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
+		else RailModelKit.buildSmallHalt(seed, "Medium")
 	model.Name = tag
 	local fx, fz = RailPlacementRules.headingVector(heading)
 	local worldCenter = GridUtil.gridToWorld(anchorX + fx * 6.5, anchorZ + fz * 6.5, 0)
-	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(-4.5, 1, 0))
+	local pivotOffset = if kind == "SmallHalt" or kind == nil then CFrame.new(-4.5, 1, 0) else CFrame.new(0, 1, 0)
+	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * pivotOffset)
 	model.Parent = ensureRailFolder()
 	modelsByTag[tag] = model
 end
@@ -87,7 +94,11 @@ local function cellKey(x: number, z: number): string
 	return x .. "," .. z
 end
 
-local function hasConflict(cells: { RailPlacementRules.Cell }, externalOccupied: { [string]: any }?): boolean
+local function hasConflict(
+	cells: { RailPlacementRules.Cell },
+	externalOccupied: { [string]: any }?,
+	allowRoad: boolean?
+): boolean
 	local ok = RailPlacementRules.checkOverlap(cells, reservedCells)
 	if not ok then
 		return true
@@ -100,7 +111,7 @@ local function hasConflict(cells: { RailPlacementRules.Cell }, externalOccupied:
 	end
 	for _, cell in cells do
 		if
-			RoadService.hasRoad(cell.x, cell.z)
+			(not allowRoad and RoadService.hasRoad(cell.x, cell.z))
 			or ZoningService.getZone(cell.x, cell.z) ~= nil
 			or BuildingService.getBuildingAt(cell.x, cell.z) ~= nil
 			or UtilityService.getFacilityAt(cell.x, cell.z) ~= nil
@@ -177,7 +188,7 @@ function RailService.placeSegment(
 	if not RailPlacementRules.inBounds(cells, Config.MAP_CELLS) then
 		return { ok = false, message = "Track footprint goes outside the map" }
 	end
-	if hasConflict(cells, externalOccupied) then
+	if hasConflict(cells, externalOccupied, shape == "LevelCrossing") then
 		return { ok = false, message = "Space is occupied by another road, building, or rail" }
 	end
 
@@ -244,7 +255,7 @@ function RailService.placeStation(
 		heading = heading,
 		kind = kind,
 	})
-	spawnStationModel(tag, anchorX, anchorZ, heading)
+	spawnStationModel(tag, anchorX, anchorZ, heading, kind)
 	RailSimulationService.syncShuttleForStations(stations, segments)
 	graphRevision += 1
 	return { ok = true, message = "Rail station placed" }
@@ -346,13 +357,74 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 		local tag = string.format("stn:%d,%d", stn.anchorX, stn.anchorZ)
 		reserveFootprint(cells, tag)
 		table.insert(stations, table.clone(stn))
-		spawnStationModel(tag, stn.anchorX, stn.anchorZ, stn.heading)
+		spawnStationModel(tag, stn.anchorX, stn.anchorZ, stn.heading, stn.kind)
 	end
 	for _, line in rail.lines do
 		table.insert(lines, table.clone(line))
 	end
 	RailSimulationService.syncShuttleForStations(stations, segments)
 	graphRevision += 1
+end
+
+function RailService.setLine(
+	lineId: string,
+	stopAnchors: { { x: number, z: number } },
+	trainCount: number,
+	dwellSeconds: number,
+	headwaySeconds: number
+): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if typeof(lineId) ~= "string" or #lineId < 1 or #lineId > 40 or typeof(stopAnchors) ~= "table" then
+		return { ok = false, message = "Invalid rail line definition" }
+	end
+	local testLines = table.clone(lines)
+	local replaced = false
+	local newEntry: RailSaveRules.RailLineSave = {
+		id = lineId,
+		stopAnchors = stopAnchors,
+		trainCount = trainCount,
+		dwellSeconds = dwellSeconds,
+		headwaySeconds = headwaySeconds,
+	}
+	for i, existing in testLines do
+		if existing.id == lineId then
+			testLines[i] = newEntry
+			replaced = true
+			break
+		end
+	end
+	if not replaced then
+		table.insert(testLines, newEntry)
+	end
+	local validated, err = RailSaveRules.validate(
+		{ segments = segments, stations = stations, lines = testLines },
+		Config.MAP_CELLS,
+		SaveConfig.MAX_RAIL_SEGMENTS,
+		SaveConfig.MAX_RAIL_STATIONS,
+		SaveConfig.MAX_RAIL_LINES
+	)
+	if not validated then
+		return { ok = false, message = err or "Invalid rail line" }
+	end
+	lines = validated.lines
+	graphRevision += 1
+	return { ok = true, message = "Rail line updated" }
+end
+
+function RailService.deleteLine(lineId: string): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	for i, line in lines do
+		if line.id == lineId then
+			table.remove(lines, i)
+			graphRevision += 1
+			return { ok = true, message = "Rail line deleted" }
+		end
+	end
+	return { ok = false, message = "Rail line not found" }
 end
 
 return RailService

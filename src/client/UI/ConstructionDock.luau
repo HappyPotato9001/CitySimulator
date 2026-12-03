@@ -228,6 +228,30 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			swatch = Color3.fromRGB(245, 178, 56),
 			glyph = "T",
 		})
+		table.insert(transit, {
+			tool = "RailThroughStation",
+			title = "Through Station",
+			cost = 0,
+			hint = "7×14 dual station · [ ] rotate",
+			swatch = Color3.fromRGB(245, 178, 56),
+			glyph = "TT",
+		})
+		table.insert(transit, {
+			tool = "RailTerminal",
+			title = "Train Terminal",
+			cost = 0,
+			hint = "7×14 terminus · [ ] rotate",
+			swatch = Color3.fromRGB(215, 118, 42),
+			glyph = "⛉",
+		})
+		table.insert(transit, {
+			tool = "RailCrossing",
+			title = "Level Crossing",
+			cost = 0,
+			hint = "Road-rail crossing · [ ] rotate",
+			swatch = Color3.fromRGB(215, 48, 42),
+			glyph = "✕",
+		})
 	end
 
 	local landscaping: { ToolEntry } = {

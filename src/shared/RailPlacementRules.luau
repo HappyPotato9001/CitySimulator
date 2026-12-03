@@ -26,17 +26,23 @@ RailPlacementRules.COSTS = {
 	Straight = 0,
 	CurveLeft = 0,
 	CurveRight = 0,
+	LevelCrossing = 0,
 	SmallHalt = 0,
+	ThroughStation = 0,
+	Terminal = 0,
 } :: { [string]: number }
 
 RailPlacementRules.VALID_SHAPES = {
 	Straight = true,
 	CurveLeft = true,
 	CurveRight = true,
+	LevelCrossing = true,
 }
 
 RailPlacementRules.VALID_STATION_KINDS = {
 	SmallHalt = true,
+	ThroughStation = true,
+	Terminal = true,
 }
 
 RailPlacementRules.VALID_HEADINGS = {
@@ -94,7 +100,9 @@ function RailPlacementRules.stationFootprint(anchorX: number, anchorZ: number, h
 	local seen: { [string]: boolean } = {}
 	local fx, fz = RailPlacementRules.headingVector(heading)
 	local rx, rz = RailPlacementRules.rightVector(heading)
-	local halfWidth = math.floor(RailPlacementRules.SMALL_HALT_WIDTH / 2)
+	local halfWidth = if kind == "ThroughStation" or kind == "Terminal"
+		then 3
+		else math.floor(RailPlacementRules.SMALL_HALT_WIDTH / 2)
 	for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do
 		for lat = -halfWidth, halfWidth do
 			appendUnique(cells, seen, anchorX + fx * fwd + rx * lat, anchorZ + fz * fwd + rz * lat)

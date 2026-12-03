@@ -73,7 +73,10 @@ local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } 
 	RailStraight = { action = "Segment", kind = "Straight", label = "Rail Track" },
 	RailCurveLeft = { action = "Segment", kind = "CurveLeft", label = "Rail Curve L" },
 	RailCurveRight = { action = "Segment", kind = "CurveRight", label = "Rail Curve R" },
+	RailCrossing = { action = "Segment", kind = "LevelCrossing", label = "Level Crossing" },
 	RailStation = { action = "Station", kind = "SmallHalt", label = "Train Halt" },
+	RailThroughStation = { action = "Station", kind = "ThroughStation", label = "Through Station" },
+	RailTerminal = { action = "Station", kind = "Terminal", label = "Train Terminal" },
 }
 local roadWaypoints: { { x: number, z: number } } = {}
 local multiSegmentMode = false
