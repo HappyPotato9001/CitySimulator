@@ -45,11 +45,7 @@ function SupplyChainService.getStock(id: string): number
 end
 
 function SupplyChainService.getStocks(): { [string]: number }
-	local copy = {}
-	for k, v in stocks do
-		copy[k] = v
-	end
-	return copy
+	return table.clone(stocks)
 end
 
 function SupplyChainService.addStock(id: string, amount: number)

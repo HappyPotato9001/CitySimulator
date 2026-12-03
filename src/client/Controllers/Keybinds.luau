@@ -82,7 +82,7 @@ end
 
 function Bindings.key(id: string): Enum.KeyCode
 	local key = choice(id)
-	return if key == "" then Enum.KeyCode.Unknown else Enum.KeyCode[key]
+	return if key == "" then Enum.KeyCode.None else Enum.KeyCode[key]
 end
 
 function Bindings.controlDown(): boolean
@@ -132,7 +132,7 @@ end
 
 function Bindings.set(id: string, key: Enum.KeyCode?, control: boolean): (boolean, string?)
 	local def = byId[id]
-	if key and key ~= Enum.KeyCode.Unknown then
+	if key and key ~= Enum.KeyCode.None then
 		if (id == "interact" or id == "lift") and control then
 			return false, "Choose a single key for interaction prompts."
 		end
@@ -155,7 +155,7 @@ function Bindings.set(id: string, key: Enum.KeyCode?, control: boolean): (boolea
 			end
 		end
 	end
-	custom[id] = { key = if key and key ~= Enum.KeyCode.Unknown then key.Name else "", control = control }
+	custom[id] = { key = if key and key ~= Enum.KeyCode.None then key.Name else "", control = control }
 	changed:Fire()
 	return true, nil
 end

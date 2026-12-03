@@ -654,10 +654,7 @@ local function allocate(
 	table.sort(consumers, function(a, b)
 		return a.id < b.id
 	end)
-	local remaining = {}
-	for cid, gen in generationByComponent do
-		remaining[cid] = gen
-	end
+	local remaining = table.clone(generationByComponent)
 	local supplied: { [string]: boolean } = {}
 	for _, c in consumers do
 		local rem = remaining[c.component] or 0

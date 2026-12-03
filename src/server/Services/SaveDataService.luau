@@ -134,9 +134,12 @@ local function jitterDelay(attempt: number): number
 	return capped * (0.75 + math.random() * 0.5)
 end
 
-local function withRetries(label: string, fn: () -> any): (boolean, any)
+local function withRetries(label: string, fn: () -> any, deadline: number?): (boolean, any)
 	local lastErr = nil
 	for attempt = 1, SaveConfig.MAX_RETRIES do
+		if deadline and os.clock() >= deadline then
+			return false, "Deadline exceeded"
+		end
 		local ok, result = pcall(fn)
 		if ok then
 			return true, result
@@ -144,7 +147,16 @@ local function withRetries(label: string, fn: () -> any): (boolean, any)
 		lastErr = result
 		warn(string.format("[SaveDataService] %s attempt %d failed: %s", label, attempt, tostring(result)))
 		if attempt < SaveConfig.MAX_RETRIES then
-			task.wait(jitterDelay(attempt))
+			local delaySeconds = jitterDelay(attempt)
+			if deadline then
+				local remaining = deadline - os.clock()
+				if remaining <= 0 then
+					return false, "Deadline exceeded"
+				end
+				task.wait(math.min(delaySeconds, remaining))
+			else
+				task.wait(delaySeconds)
+			end
 		end
 	end
 	return false, lastErr
@@ -169,7 +181,7 @@ local function getAsync(key: string): (boolean, any)
 	return false, "No DataStore"
 end
 
-local function setAsync(key: string, value: any): boolean
+local function setAsync(key: string, value: any, deadline: number?): boolean
 	if usingStudioMemoryLock and IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
 		memoryFallback[key] = value
 		return true
@@ -181,7 +193,7 @@ local function setAsync(key: string, value: any): boolean
 			end
 			cityStore:SetAsync(key, value)
 			return true
-		end)
+		end, deadline)
 		if ok then
 			return true
 		end
@@ -758,7 +770,7 @@ local function freezeAfterLockLoss()
 	broadcastStatus(nil)
 end
 
-function SaveDataService.saveNow(reason: string?): boolean
+function SaveDataService.saveNow(reason: string?, deadline: number?): boolean
 	if not ownerPlayer or not loadSucceeded then
 		lastMessage = "Cannot save: city not loaded for an owner"
 		broadcastStatus(nil)
@@ -830,6 +842,11 @@ function SaveDataService.saveNow(reason: string?): boolean
 		broadcastStatus(nil)
 		return false
 	end
+	if deadline and os.clock() >= deadline then
+		saving = false
+		lastSaveOk = false
+		return false
+	end
 	-- Verify lock still ours before write
 	if not refreshLock() then
 		saving = false
@@ -850,7 +867,7 @@ function SaveDataService.saveNow(reason: string?): boolean
 		return false
 	end
 	local key = cityKey(writer.UserId, activeSlot)
-	local ok = setAsync(key, blob)
+	local ok = setAsync(key, blob, deadline)
 	if ok then
 		dirty = editRevision ~= revision
 		lastSaveOk = true
@@ -1684,7 +1701,8 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 			return
 		end
 		if ownerPlayer and loadSucceeded then
-			local saved = SaveDataService.saveNow("shutdown")
+			local writeDeadline = os.clock() + 14
+			local saved = SaveDataService.saveNow("shutdown", writeDeadline)
 			if not saved then
 				notifyAll("Server updating — your last saved city was preserved.", "warning")
 				return

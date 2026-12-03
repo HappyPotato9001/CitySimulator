@@ -108,7 +108,7 @@ function KeybindEditor.mount(parent: Frame): (boolean) -> ()
 			return
 		end
 		local key = input.KeyCode
-		if key == Enum.KeyCode.Unknown or key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.RightControl then
+		if key == Enum.KeyCode.None or key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.RightControl then
 			return
 		end
 		local ok, reason = Keybinds.set(id, key, Keybinds.controlDown())

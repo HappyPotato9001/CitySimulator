@@ -16,6 +16,7 @@ end
 
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Config = require(Shared:WaitForChild("Config"))
+local ReleaseConfig = require(Shared:WaitForChild("ReleaseConfig"))
 local Log = require(Shared:WaitForChild("Log"))
 local Types = require(Shared:WaitForChild("Types"))
 local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
