@@ -270,11 +270,11 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 			end
 		end
 	end
-	local doorPosition = center + faceDir * (totalWidth / 2 + 0.08) + Vector3.new(0, yBase + 1.05 - center.Y, 0)
+	local doorPosition = center + faceDir * (totalWidth / 2 + 0.08) + Vector3.new(0, yBase + 3.8 - center.Y, 0)
 	part(
 		model,
 		"EntryFrame",
-		Vector3.new(1.7, 2.3, 0.16),
+		Vector3.new(6.0, 8.1, 0.35),
 		CFrame.lookAlong(doorPosition - faceDir * 0.04, faceDir),
 		Color3.fromRGB(175, 195, 205),
 		Enum.Material.Metal,
@@ -283,7 +283,7 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 	local towerDoor = part(
 		model,
 		"Entrance",
-		Vector3.new(1.2, 2, 0.1),
+		Vector3.new(5.2, 7.6, 0.2),
 		CFrame.lookAlong(doorPosition, faceDir),
 		Color3.fromRGB(35, 55, 72),
 		Enum.Material.SmoothPlastic,
@@ -472,8 +472,8 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 	body:SetAttribute("ArchitecturalColor", color)
 	body:SetAttribute("GridX", data.x)
 	body:SetAttribute("GridZ", data.z)
-	local doorW = footprint * 0.22
-	local doorH = math.min(2.4, height * 0.35)
+	local doorW = math.clamp(footprint * 0.34, 4.2, 5.4)
+	local doorH = math.min(7.2, height * 0.58)
 
 	-- Floor ledge bands (visual floors)
 	if not abandoned and floors >= 2 and ornamental then
@@ -556,8 +556,8 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		then Vector3.new(doorW, doorH, 0.15)
 		else Vector3.new(0.15, doorH, doorW)
 	local frameSize = if math.abs(faceDir.Z) > math.abs(faceDir.X)
-		then Vector3.new(doorW + 0.25, doorH + 0.2, 0.1)
-		else Vector3.new(0.1, doorH + 0.2, doorW + 0.25)
+		then Vector3.new(doorW + 0.45, doorH + 0.35, 0.16)
+		else Vector3.new(0.16, doorH + 0.35, doorW + 0.45)
 	local doorFrame = part(
 		model,
 		"DoorFrame",

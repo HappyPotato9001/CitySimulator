@@ -211,7 +211,7 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.ObjectText = "Lift"
 	prompt.ActionText = if floor == 1 then "Office floor" else "Lobby"
-	prompt.MaxActivationDistance = 6
+	prompt.MaxActivationDistance = 10
 	prompt.HoldDuration = 0.3
 	prompt.Parent = button
 	prompt.Triggered:Connect(function(player)
@@ -223,7 +223,7 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 			or session.floor ~= floor
 			or not root
 			or player.Character ~= session.character
-			or not ((root.Position - button.Position).Magnitude <= 6)
+			or not ((root.Position - button.Position).Magnitude <= 10)
 		then
 			return
 		end
