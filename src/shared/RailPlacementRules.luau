@@ -231,4 +231,26 @@ function RailPlacementRules.resolveShapeForRoad(
 	return "LevelCrossing", true, nil
 end
 
+function RailPlacementRules.placementAnchor(
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	action: string
+): (number, number, number)
+	if action == "Station" then
+		local fx, fz = RailPlacementRules.headingVector(heading)
+		return anchorX + fx * 6.5, anchorZ + fz * 6.5, 0.15
+	end
+	return anchorX, anchorZ, 0.15
+end
+
+function RailPlacementRules.stationPivotOffset(kind: string?): (number, number, number)
+	if kind == "ThroughStation" then
+		return -10, 1, 0
+	elseif kind == "Terminal" then
+		return 0, 4, -22
+	end
+	return 0, 0.15, 0
+end
+
 return RailPlacementRules

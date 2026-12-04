@@ -82,6 +82,7 @@ local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } 
 	RailStation = { action = "Station", kind = "SmallHalt", label = "Train Halt" },
 	RailThroughStation = { action = "Station", kind = "ThroughStation", label = "Through Station" },
 	RailTerminal = { action = "Station", kind = "Terminal", label = "Train Terminal" },
+	RailSpawnTrain = { action = "SpawnTrain", kind = "Express", label = "Spawn Train" },
 }
 local roadWaypoints: { { x: number, z: number } } = {}
 local multiSegmentMode = false
@@ -658,8 +659,8 @@ local function buildRailGhost(action: string, kind: string): Model
 		chevron.Material = Enum.Material.Neon
 		chevron.Color = Theme.Colors.previewValid
 		if action == "Station" then
-			local trackX = if kind == "SmallHalt" then 9.5 elseif kind == "ThroughStation" then 10 else 0
-			local markerY = if kind == "Terminal" then -2.5 else 0.5
+			local trackX = if kind == "ThroughStation" then 10 else 0
+			local markerY = if kind == "Terminal" then -3.5 else 0.5
 			local exitZ = if kind == "Terminal" then -8 else -30
 			chevron.CFrame = primary.CFrame * CFrame.new(trackX, markerY + 0.6, exitZ - 4)
 
@@ -689,14 +690,14 @@ local function buildRailGhost(action: string, kind: string): Model
 end
 
 local function pivotRailGhost(model: Model, action: string, kind: string, x: number, z: number, heading: number)
+	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, action)
 	if action == "Station" then
-		local fx, fz = RailPlacementRules.headingVector(heading)
-		local worldCenter = GridUtil.gridToWorld(x + fx * 6.5, z + fz * 6.5, 0)
-		local pivotOffset = if kind == "SmallHalt" then CFrame.new(-4.5, 1, 0) else CFrame.new(0, 1, 0)
-		model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * pivotOffset)
+		local ox, oy, oz = RailPlacementRules.stationPivotOffset(kind)
+		local worldCenter = GridUtil.gridToWorld(ax, az, 0)
+		model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(ox, oy, oz))
 	else
-		local world = GridUtil.gridToWorld(x, z, 0)
-		model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
+		local world = GridUtil.gridToWorld(ax, az, ay)
+		model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
 	end
 end
 
@@ -785,6 +786,13 @@ local function refreshPreview()
 		end
 		local railSpec = RAIL_TOOLS[currentTool]
 		if railSpec then
+			if railSpec.action == "SpawnTrain" then
+				clearPreview()
+				ensurePreviewFolder()
+				makePreviewPart(hoverX, hoverZ, Theme.Colors.accent, 0.9)
+				showCostBillboard(hoverX, hoverZ, "Spawn Train · Click station or track", true)
+				return
+			end
 			local existingSegments = clientCollectRailSegments()
 			local effectiveHeading = if manualRailRotate
 				then railHeading

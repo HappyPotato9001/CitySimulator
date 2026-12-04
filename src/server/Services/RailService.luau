@@ -56,8 +56,9 @@ local function spawnSegmentModel(tag: string, x: number, z: number, heading: num
 		else RailModelKit.buildTrackSegment(shape, "Medium")
 	model.Name = tag
 	model:SetAttribute("RailShape", shape)
-	local world = GridUtil.gridToWorld(x, z, 0)
-	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
+	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, "Segment")
+	local world = GridUtil.gridToWorld(ax, az, ay)
+	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
 	model.Parent = ensureRailFolder()
 	modelsByTag[tag] = model
 end
@@ -72,10 +73,10 @@ local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, 
 		elseif kind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
 		else RailModelKit.buildSmallHalt(seed, "Medium")
 	model.Name = tag
-	local fx, fz = RailPlacementRules.headingVector(heading)
-	local worldCenter = GridUtil.gridToWorld(anchorX + fx * 6.5, anchorZ + fz * 6.5, 0)
-	local pivotOffset = if kind == "SmallHalt" or kind == nil then CFrame.new(-4.5, 1, 0) else CFrame.new(0, 1, 0)
-	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * pivotOffset)
+	local ax, az, _ = RailPlacementRules.placementAnchor(anchorX, anchorZ, heading, "Station")
+	local ox, oy, oz = RailPlacementRules.stationPivotOffset(kind)
+	local worldCenter = GridUtil.gridToWorld(ax, az, 0)
+	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(ox, oy, oz))
 	model.Parent = ensureRailFolder()
 	modelsByTag[tag] = model
 end
@@ -523,6 +524,23 @@ function RailService.deleteLine(lineId: string): Types.ActionResult
 		end
 	end
 	return { ok = false, message = "Rail line not found" }
+end
+
+function RailService.spawnTrainAt(x: number, z: number): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if not isFiniteInt(x) or not isFiniteInt(z) then
+		return { ok = false, message = "Invalid cell coordinates" }
+	end
+	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments)
+end
+
+function RailService.despawnTrains(): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	return RailSimulationService.despawnAllTrains()
 end
 
 return RailService

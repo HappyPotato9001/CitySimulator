@@ -252,6 +252,14 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			swatch = Color3.fromRGB(215, 48, 42),
 			glyph = "✕",
 		})
+		table.insert(transit, {
+			tool = "RailSpawnTrain",
+			title = "Spawn Train",
+			cost = 0,
+			hint = "Click placed station or track",
+			swatch = Theme.Colors.accent,
+			glyph = "▶",
+		})
 	end
 
 	local landscaping: { ToolEntry } = {

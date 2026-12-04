@@ -18,6 +18,7 @@ local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
+local Types = require(ReplicatedStorage.Shared.Types)
 
 local RailSimulationService = {}
 
@@ -342,62 +343,14 @@ function RailSimulationService.handleControl(
 	end
 end
 
-function RailSimulationService.syncShuttleForStations(
-	stationList: { { anchorX: number, anchorZ: number, heading: number } },
-	segmentList: { RailGraphRules.SegmentRef }?
-)
-	stopShuttleLoop()
-	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 or not segmentList or #segmentList == 0 then
-		return
-	end
-	local s1, s2 = stationList[1], stationList[2]
-	-- Look for a connected path attaching near either end or center of each station
-	local function findPathBetweenStations(): { RailGraphRules.SegmentRef }?
-		local fx1, fz1 = RailPlacementRules.headingVector(s1.heading)
-		local fx2, fz2 = RailPlacementRules.headingVector(s2.heading)
-		local probes1 = {
-			{ x = s1.anchorX - fx1, z = s1.anchorZ - fz1 },
-			{ x = s1.anchorX + fx1 * 6, z = s1.anchorZ + fz1 * 6 },
-			{ x = s1.anchorX + fx1 * 14, z = s1.anchorZ + fz1 * 14 },
-		}
-		local probes2 = {
-			{ x = s2.anchorX - fx2, z = s2.anchorZ - fz2 },
-			{ x = s2.anchorX + fx2 * 6, z = s2.anchorZ + fz2 * 6 },
-			{ x = s2.anchorX + fx2 * 14, z = s2.anchorZ + fz2 * 14 },
-		}
-		for _, p1 in probes1 do
-			for _, p2 in probes2 do
-				local found = RailGraphRules.findSegmentPath(segmentList, p1.x, p1.z, p2.x, p2.z, 4)
-				if found and #found > 0 then
-					return found
-				end
-			end
-		end
+local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, dwell: number?): string?
+	if poly.length < 24 then
 		return nil
 	end
-
-	local path = findPathBetweenStations()
-	if not path then
-		-- Strict on-track invariant: never spawn a train across unconnected grass.
-		return
-	end
-
-	safeEscapePos = GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2)
-	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
-	local rawPts: { RailGraphRules.Point2D } = {}
-	for _, seg in path do
-		for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
-			table.insert(rawPts, pt)
-		end
-	end
-
-	local poly = RailGraphRules.buildPolyline(rawPts)
-	if poly.length < 24 then
-		return
-	end
-	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, 8)
+	safeEscapePos = escapePos
+	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, dwell or 8)
 	if not id then
-		return
+		return nil
 	end
 	activeShuttleId = id
 
@@ -530,6 +483,186 @@ function RailSimulationService.syncShuttleForStations(
 		RailSimulationService.step(dt, false)
 		positionShuttle()
 	end)
+	return id
+end
+
+function RailSimulationService.syncShuttleForStations(
+	stationList: { { anchorX: number, anchorZ: number, heading: number } },
+	segmentList: { RailGraphRules.SegmentRef }?
+)
+	stopShuttleLoop()
+	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 or not segmentList or #segmentList == 0 then
+		return
+	end
+	local s1, s2 = stationList[1], stationList[2]
+	local function findPathBetweenStations(): { RailGraphRules.SegmentRef }?
+		local fx1, fz1 = RailPlacementRules.headingVector(s1.heading)
+		local fx2, fz2 = RailPlacementRules.headingVector(s2.heading)
+		local probes1 = {
+			{ x = s1.anchorX - fx1, z = s1.anchorZ - fz1 },
+			{ x = s1.anchorX + fx1 * 6, z = s1.anchorZ + fz1 * 6 },
+			{ x = s1.anchorX + fx1 * 14, z = s1.anchorZ + fz1 * 14 },
+		}
+		local probes2 = {
+			{ x = s2.anchorX - fx2, z = s2.anchorZ - fz2 },
+			{ x = s2.anchorX + fx2 * 6, z = s2.anchorZ + fz2 * 6 },
+			{ x = s2.anchorX + fx2 * 14, z = s2.anchorZ + fz2 * 14 },
+		}
+		for _, p1 in probes1 do
+			for _, p2 in probes2 do
+				local found = RailGraphRules.findSegmentPath(segmentList, p1.x, p1.z, p2.x, p2.z, 4)
+				if found and #found > 0 then
+					return found
+				end
+			end
+		end
+		return nil
+	end
+
+	local path = findPathBetweenStations()
+	if not path then
+		-- Strict on-track invariant: never spawn a train across unconnected grass.
+		return
+	end
+
+	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
+	local rawPts: { RailGraphRules.Point2D } = {}
+	for _, seg in path do
+		for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
+			table.insert(rawPts, pt)
+		end
+	end
+
+	local poly = RailGraphRules.buildPolyline(rawPts)
+	mountShuttle(poly, GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2), 8)
+end
+
+function RailSimulationService.despawnAllTrains(): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	stopShuttleLoop()
+	return { ok = true, message = "Trains despawned" }
+end
+
+function RailSimulationService.spawnPlayerTrain(
+	x: number,
+	z: number,
+	stationList: {
+		{
+			anchorX: number,
+			anchorZ: number,
+			heading: number,
+			kind: string?,
+		}
+	},
+	segmentList: { RailGraphRules.SegmentRef }
+): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if RailSimulationService.getActiveCount() >= RailSimulationRules.MAX_TRAINS_NORMAL then
+		return { ok = false, message = "Maximum active trains already running" }
+	end
+
+	local clickedStation: { anchorX: number, anchorZ: number, heading: number, kind: string? }? = nil
+	for _, stn in stationList do
+		local fp = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, stn.kind or "SmallHalt")
+		for _, c in fp do
+			if c.x == x and c.z == z then
+				clickedStation = stn
+				break
+			end
+		end
+		if clickedStation then
+			break
+		end
+	end
+
+	local clickedSeg: RailGraphRules.SegmentRef? = nil
+	local bestSegDist = 3
+	for _, seg in segmentList do
+		local d = math.abs(seg.x - x) + math.abs(seg.z - z)
+		if d < bestSegDist then
+			bestSegDist = d
+			clickedSeg = seg
+		end
+	end
+
+	if not clickedStation and not clickedSeg then
+		return { ok = false, message = "Click a placed train station or rail track to spawn a train" }
+	end
+
+	if #stationList >= 2 then
+		RailSimulationService.syncShuttleForStations(stationList, segmentList)
+		if activeShuttleId then
+			return { ok = true, message = "Train spawned at station — switch to Citizen (M) and press F to drive" }
+		end
+	end
+
+	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
+	local rawPts: { RailGraphRules.Point2D } = {}
+	local escapePos = GridUtil.gridToWorld(x, z, 2)
+
+	if clickedSeg and #segmentList >= 2 then
+		local chain: { RailGraphRules.SegmentRef } = { clickedSeg }
+		local visited: { [RailGraphRules.SegmentRef]: boolean } = { [clickedSeg] = true }
+		local cur = clickedSeg
+		for _ = 1, 64 do
+			local nextSeg: RailGraphRules.SegmentRef? = nil
+			for _, cand in segmentList do
+				if not visited[cand] and RailPlacementRules.areConnected(cur :: any, cand :: any) then
+					nextSeg = cand
+					break
+				end
+			end
+			if not nextSeg then
+				break
+			end
+			visited[nextSeg] = true
+			table.insert(chain, nextSeg)
+			cur = nextSeg
+		end
+		for _, seg in chain do
+			for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
+				table.insert(rawPts, pt)
+			end
+		end
+		escapePos = GridUtil.gridToWorld(clickedSeg.x, clickedSeg.z, 2)
+	end
+
+	local poly = RailGraphRules.buildPolyline(rawPts)
+	if poly.length < 24 then
+		if clickedStation then
+			local fx, fz = RailPlacementRules.headingVector(clickedStation.heading)
+			local startW = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 0)
+			local endW = GridUtil.gridToWorld(
+				clickedStation.anchorX + fx * (RailPlacementRules.SMALL_HALT_LENGTH - 1),
+				clickedStation.anchorZ + fz * (RailPlacementRules.SMALL_HALT_LENGTH - 1),
+				0
+			)
+			poly = RailGraphRules.buildPolyline({
+				{ x = startW.X, z = startW.Z },
+				{ x = endW.X, z = endW.Z },
+			})
+			escapePos = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 2)
+		elseif clickedSeg then
+			local fx, fz = RailPlacementRules.headingVector(clickedSeg.heading)
+			local p1 = GridUtil.gridToWorld(clickedSeg.x - fx, clickedSeg.z - fz, 0)
+			local p2 = GridUtil.gridToWorld(clickedSeg.x + fx * 2, clickedSeg.z + fz * 2, 0)
+			poly = RailGraphRules.buildPolyline({
+				{ x = p1.X, z = p1.Z },
+				{ x = p2.X, z = p2.Z },
+			})
+		end
+	end
+
+	stopShuttleLoop()
+	local spawnedId = mountShuttle(poly, escapePos, 8)
+	if not spawnedId then
+		return { ok = false, message = "Track stretch is too short to spawn a 2-car train (need at least 2 tracks)" }
+	end
+	return { ok = true, message = "Train spawned on track — switch to Citizen (M) and press F to drive" }
 end
 
 return RailSimulationService

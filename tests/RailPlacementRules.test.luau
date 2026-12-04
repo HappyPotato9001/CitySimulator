@@ -108,4 +108,22 @@ check("parallel road rejects Straight track", not okPar and errPar ~= nil)
 local _, okCurveRoad, errCurveRoad = Rules.resolveShapeForRoad("CurveRight", true, false)
 check("curve over road rejected", not okCurveRoad and errCurveRoad ~= nil)
 
+-- Shared placement anchor and station pivot alignment across all 4 headings
+for _, h in { 0, 90, 180, 270 } do
+	local sx, sz, sy = Rules.placementAnchor(20, 30, h, "Segment")
+	check("segment placementAnchor preserves cell & 0.15 elevation at " .. h, sx == 20 and sz == 30 and sy == 0.15)
+	local fx, fz = Rules.headingVector(h)
+	local stx, stz, sty = Rules.placementAnchor(20, 30, h, "Station")
+	check(
+		"station placementAnchor advances 6.5 cells along heading " .. h,
+		stx == 20 + fx * 6.5 and stz == 30 + fz * 6.5 and sty == 0.15
+	)
+end
+local oxHalt, oyHalt, ozHalt = Rules.stationPivotOffset("SmallHalt")
+check("SmallHalt pivot offset centered on trackbed", oxHalt == 0 and oyHalt == 0.15 and ozHalt == 0)
+local oxThru, _, _ = Rules.stationPivotOffset("ThroughStation")
+check("ThroughStation pivot offset compensates West platform", oxThru == -10)
+local oxTerm, _, ozTerm = Rules.stationPivotOffset("Terminal")
+check("Terminal pivot offset compensates concourse Z", oxTerm == 0 and ozTerm == -22)
+
 print(string.format("RailPlacementRules: %d checks passed", checks))

@@ -1525,6 +1525,10 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 		result = RailService.placeStation(x, z, heading, kindOrShape)
 	elseif action == "Demolish" then
 		result = RailService.demolishAt(x, z)
+	elseif action == "SpawnTrain" then
+		result = RailService.spawnTrainAt(x, z)
+	elseif action == "DespawnTrain" then
+		result = RailService.despawnTrains()
 	else
 		return { ok = false, message = "Unknown rail action" }
 	end
