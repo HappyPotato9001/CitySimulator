@@ -1147,17 +1147,17 @@ function RailSimulationService.spawnPlayerTrain(
 	local _, _, polyFits = RailSimulationRules.travelBounds(poly.length)
 	if not polyFits then
 		if clickedStation then
-			local fx, fz = RailPlacementRules.headingVector(clickedStation.heading)
-			local startW = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 0)
-			local endW = GridUtil.gridToWorld(
-				clickedStation.anchorX + fx * (RailPlacementRules.SMALL_HALT_LENGTH - 1),
-				clickedStation.anchorZ + fz * (RailPlacementRules.SMALL_HALT_LENGTH - 1),
-				0
+			poly = RailGraphRules.buildPolyline(
+				RailGraphRules.stationCenterlinePoints(
+					clickedStation.anchorX,
+					clickedStation.anchorZ,
+					clickedStation.heading,
+					RailPlacementRules.SMALL_HALT_LENGTH,
+					Config.GRID_SIZE,
+					-halfMap,
+					-halfMap
+				)
 			)
-			poly = RailGraphRules.buildPolyline({
-				{ x = startW.X, z = startW.Z },
-				{ x = endW.X, z = endW.Z },
-			})
 			escapePos = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 2)
 		elseif clickedSeg then
 			local fx, fz = RailPlacementRules.headingVector(clickedSeg.heading)

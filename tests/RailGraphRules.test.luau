@@ -43,13 +43,13 @@ check(
 )
 local curveRightArc = Graph.segmentArcPoints({ x = 10, z = 10, heading = 0, shape = "CurveRight" }, 16, 0, 0)
 check(
-	"CurveRight segmentArcPoints returns 5 points ending on +X,+Z exit edge",
-	#curveRightArc == 5 and near(curveRightArc[5].x, 176, 1e-4) and near(curveRightArc[5].z, 152, 1e-4)
+	"CurveRight segmentArcPoints returns 12 points ending on +X,+Z exit edge",
+	#curveRightArc == 12 and near(curveRightArc[12].x, 176, 1e-4) and near(curveRightArc[12].z, 152, 1e-4)
 )
 local curveLeftArc = Graph.segmentArcPoints({ x = 10, z = 10, heading = 0, shape = "CurveLeft" }, 16, 0, 0)
 check(
-	"CurveLeft segmentArcPoints returns 5 points ending on -X,-Z exit edge",
-	#curveLeftArc == 5 and near(curveLeftArc[5].x, 160, 1e-4) and near(curveLeftArc[5].z, 152, 1e-4)
+	"CurveLeft segmentArcPoints returns 12 points ending on -X,-Z exit edge",
+	#curveLeftArc == 12 and near(curveLeftArc[12].x, 160, 1e-4) and near(curveLeftArc[12].z, 152, 1e-4)
 )
 
 -- Polyline arc-length & sampling across a 90-degree bend
@@ -160,6 +160,53 @@ local pickedBr = Graph.chooseJunctionBranch(junc, true)
 check(
 	"chooseJunctionBranch selects Straight or Branch based on driver switch preference",
 	pickedStr ~= nil and pickedStr.x == 5 and pickedBr ~= nil and pickedBr.x == 6
+)
+
+-- S-curve centerline accuracy (< 0.1 studs) & tangent continuity across 16-stud seams
+local sChain = {
+	{ x = 5, z = 10, heading = 0, shape = "Straight" },
+	{ x = 5, z = 9, heading = 0, shape = "CurveRight" },
+	{ x = 6, z = 8, heading = 90, shape = "Straight" },
+	{ x = 7, z = 8, heading = 90, shape = "CurveLeft" },
+}
+local sPoly = Graph.buildPolyline(Graph.chainPoints(sChain, 16, 0, 0))
+local maxCenterlineErr = 0
+local minStepDot = 1
+local prevTx: number?, prevTz: number? = nil, nil
+local d = 0
+while d <= sPoly.length do
+	local px, pz, tx, tz = Graph.samplePolyline(sPoly, d)
+	local err: number
+	if px <= 88 + 1e-3 and pz >= 144 - 1e-3 then
+		err = math.abs(px - 88)
+	elseif px < 96 - 1e-4 then
+		err = math.abs(math.sqrt((px - 96) ^ 2 + (pz - 144) ^ 2) - 8)
+	elseif px <= 128 + 1e-3 and pz >= 136 - 1e-3 then
+		err = math.abs(pz - 136)
+	else
+		err = math.abs(math.sqrt((px - 128) ^ 2 + (pz - 128) ^ 2) - 8)
+	end
+	if err > maxCenterlineErr then
+		maxCenterlineErr = err
+	end
+	if prevTx and prevTz then
+		local dot = prevTx * tx + prevTz * tz
+		if dot < minStepDot then
+			minStepDot = dot
+		end
+	end
+	prevTx, prevTz = tx, tz
+	d += 0.5
+end
+check(
+	"Straight->CurveRight->Straight->CurveLeft stays within 0.1 studs of true centerline with smooth tangents",
+	maxCenterlineErr <= 0.1 and minStepDot > 0.96
+)
+
+local stnPts = Graph.stationCenterlinePoints(10, 10, 0, 10, 16, 0, 0)
+check(
+	"stationCenterlinePoints spans full 160-stud station centerline",
+	near(stnPts[1].x, 168, 1e-4) and near(stnPts[1].z, 176, 1e-4) and near(stnPts[2].z, 16, 1e-4)
 )
 
 print(string.format("RailGraphRules: %d checks passed", checks))

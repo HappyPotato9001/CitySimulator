@@ -194,8 +194,8 @@ function RailGraphRules.segmentArcPoints(
 			toWorld(0, -half),
 			toWorld(0, half),
 		}
-		for stepIdx = 1, 3 do
-			local a = (stepIdx / 3) * (math.pi * 0.5)
+		for stepIdx = 1, 10 do
+			local a = (stepIdx / 10) * (math.pi * 0.5)
 			table.insert(pts, toWorld(sign * half * (1 - math.cos(a)), half * (1 + math.sin(a))))
 		end
 		return pts
@@ -205,6 +205,27 @@ function RailGraphRules.segmentArcPoints(
 		toWorld(0, -half),
 		toWorld(0, 0),
 		toWorld(0, half),
+	}
+end
+
+function RailGraphRules.stationCenterlinePoints(
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	lengthCells: number,
+	gridSize: number,
+	originX: number?,
+	originZ: number?
+): { Point2D }
+	local fx, fz = headingVector(heading)
+	local cells = math.max(1, lengthCells)
+	local startX = (anchorX + 0.5) * gridSize + (originX or 0) - fx * (gridSize * 0.5)
+	local startZ = (anchorZ + 0.5) * gridSize + (originZ or 0) - fz * (gridSize * 0.5)
+	local endX = startX + fx * cells * gridSize
+	local endZ = startZ + fz * cells * gridSize
+	return {
+		{ x = startX, z = startZ, y = 0 },
+		{ x = endX, z = endZ, y = 0 },
 	}
 end
 
@@ -270,9 +291,9 @@ function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
 		local prevY = if prev then (prev.y or 0) else 0
 		if
 			not prev
-			or math.abs(p.x - prev.x) > 1e-4
-			or math.abs(p.z - prev.z) > 1e-4
-			or math.abs(py - prevY) > 1e-4
+			or math.abs(p.x - prev.x) > 1e-3
+			or math.abs(p.z - prev.z) > 1e-3
+			or math.abs(py - prevY) > 1e-3
 		then
 			table.insert(dedup, { x = p.x, z = p.z, y = p.y })
 		end
