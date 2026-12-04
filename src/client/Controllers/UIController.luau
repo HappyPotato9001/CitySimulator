@@ -30,6 +30,7 @@ local CameraController = require(script.Parent.CameraController)
 local EnvironmentController = require(script.Parent.EnvironmentController)
 local GameplayModeController = require(script.Parent.GameplayModeController)
 local InteriorController = require(script.Parent.InteriorController)
+local okTrainHud, TrainHudController = pcall(require, script.Parent.TrainHudController)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Notify = require(script.Parent.Parent.UI.Notify)
 local Feedback = require(script.Parent.Parent.UI.Feedback)
@@ -2439,6 +2440,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 					Notify.push((result and result.message) or "Could not create district.", "error")
 				end
 			end)
+		end,
+		onRailLinesToggle = function()
+			if okTrainHud and TrainHudController and TrainHudController.toggleRailLinesDrawer then
+				TrainHudController.toggleRailLinesDrawer()
+			end
 		end,
 	})
 	constructionDock.onCategoryChanged(function(category)

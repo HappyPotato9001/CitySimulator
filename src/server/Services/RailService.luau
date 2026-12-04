@@ -10,9 +10,11 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSaveRules = require(ReplicatedStorage.Shared.RailSaveRules)
+local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -52,17 +54,45 @@ local function spawnSegmentModel(tag: string, x: number, z: number, heading: num
 		modelsByTag[tag]:Destroy()
 	end
 	local elev = math.clamp(elevation or 0, 0, 2)
+	local rampSlope = RailPlacementRules.rampSlopeForSegment(
+		{ x = x, z = z, heading = heading, shape = shape, elevation = elev },
+		segments :: any
+	)
 	local model = if shape == "LevelCrossing"
-		then RailModelKit.buildLevelCrossing("Medium")
-		else RailModelKit.buildTrackSegment(shape, "Medium", elev)
+		then RailModelKit.buildLevelCrossing("High")
+		else RailModelKit.buildTrackSegment(shape, "High", elev, rampSlope)
 	model.Name = tag
 	model:SetAttribute("RailShape", shape)
 	model:SetAttribute("RailElevation", elev)
+	model:SetAttribute("RailRampSlope", rampSlope)
 	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, "Segment", elev)
 	local world = GridUtil.gridToWorld(ax, az, ay)
-	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
+	if rampSlope ~= 0 then
+		local pitch = rampSlope * math.atan2(12, Config.GRID_SIZE)
+		model:PivotTo(
+			CFrame.new(world - Vector3.new(0, 6, 0))
+				* CFrame.Angles(0, -math.rad(heading), 0)
+				* CFrame.Angles(pitch, 0, 0)
+		)
+	else
+		model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
+	end
 	model.Parent = ensureRailFolder()
 	modelsByTag[tag] = model
+end
+
+local function refreshRampsAround(refSeg: RailPlacementRules.SegmentRef?)
+	for _, seg in segments do
+		if not refSeg or RailPlacementRules.areConnected(refSeg, seg :: any) then
+			local tag = string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)
+			local existingModel = modelsByTag[tag]
+			local elev = seg.elevation or 0
+			local desiredSlope = RailPlacementRules.rampSlopeForSegment(seg :: any, segments :: any)
+			if existingModel and existingModel:GetAttribute("RailRampSlope") ~= desiredSlope then
+				spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape, elev)
+			end
+		end
+	end
 end
 
 local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, heading: number, kind: string?)
@@ -75,6 +105,8 @@ local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, 
 		elseif kind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
 		else RailModelKit.buildSmallHalt(seed, "Medium")
 	model.Name = tag
+	model:SetAttribute("RailHeading", heading)
+	model:SetAttribute("RailStationKind", kind or "SmallHalt")
 	local ax, az, _ = RailPlacementRules.placementAnchor(anchorX, anchorZ, heading, "Station")
 	local ox, oy, oz = RailPlacementRules.stationPivotOffset(kind)
 	local worldCenter = GridUtil.gridToWorld(ax, az, 0)
@@ -253,6 +285,7 @@ local function insertSegment(
 		elevation = if elev > 0 then elev else nil,
 	})
 	spawnSegmentModel(tag, x, z, heading, effectiveShape, elev)
+	refreshRampsAround(candRef)
 	if not deferSync then
 		RailSimulationService.syncShuttleForStations(stations, segments)
 		graphRevision += 1
@@ -434,6 +467,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 				table.remove(segments, i)
 				releaseTag(tag)
 				destroyModel(tag)
+				refreshRampsAround(seg :: any)
 				RailSimulationService.syncShuttleForStations(stations, segments)
 				local refund = RailPlacementRules.demolishRefund(seg.shape)
 				if refund > 0 then
@@ -486,6 +520,7 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 		table.insert(lines, table.clone(line))
 	end
 	RailSimulationService.syncShuttleForStations(stations, segments)
+	refreshRampsAround(nil)
 	graphRevision += 1
 end
 
@@ -550,9 +585,160 @@ function RailService.deleteLine(lineId: string): Types.ActionResult
 	return { ok = false, message = "Rail line not found" }
 end
 
-function RailService.spawnTrainAt(x: number, z: number): Types.ActionResult
+local function stationByAnchor(x: number, z: number): RailSaveRules.RailStationSave?
+	for _, stn in stations do
+		if stn.anchorX == x and stn.anchorZ == z then
+			return stn
+		end
+	end
+	return nil
+end
+
+local function stationProbes(stn: RailSaveRules.RailStationSave): { { x: number, z: number } }
+	local fx, fz = RailPlacementRules.headingVector(stn.heading)
+	return {
+		{ x = stn.anchorX - fx, z = stn.anchorZ - fz },
+		{ x = stn.anchorX + fx * 6, z = stn.anchorZ + fz * 6 },
+		{ x = stn.anchorX + fx * 14, z = stn.anchorZ + fz * 14 },
+	}
+end
+
+local function areStationsConnected(a: RailSaveRules.RailStationSave, b: RailSaveRules.RailStationSave): boolean
+	if #segments == 0 then
+		return false
+	end
+	for _, p1 in stationProbes(a) do
+		for _, p2 in stationProbes(b) do
+			local path = RailGraphRules.findSegmentPath(segments :: any, p1.x, p1.z, p2.x, p2.z, 4)
+			if path and #path > 0 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function stationDisplayLabel(stn: RailSaveRules.RailStationSave): string
+	local prefix = if stn.kind == "ThroughStation"
+		then "Through"
+		elseif stn.kind == "Terminal" then "Terminal"
+		else "Halt"
+	return string.format("%s (%d,%d)", prefix, stn.anchorX, stn.anchorZ)
+end
+
+function RailService.getOverview(): { [string]: any }
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	local stationSummaries = {}
+	for _, stn in stations do
+		table.insert(stationSummaries, {
+			anchorX = stn.anchorX,
+			anchorZ = stn.anchorZ,
+			heading = stn.heading,
+			kind = stn.kind,
+			label = stationDisplayLabel(stn),
+		})
+	end
+	local activeCount = RailSimulationService.getActiveCount()
+	local lineSummaries = {}
+	for _, line in lines do
+		local connected = #line.stopAnchors >= 2
+		for i = 1, #line.stopAnchors - 1 do
+			local sA = stationByAnchor(line.stopAnchors[i].x, line.stopAnchors[i].z)
+			local sB = stationByAnchor(line.stopAnchors[i + 1].x, line.stopAnchors[i + 1].z)
+			if not sA or not sB or not areStationsConnected(sA, sB) then
+				connected = false
+				break
+			end
+		end
+		local stopLabels = {}
+		for _, stop in line.stopAnchors do
+			local stn = stationByAnchor(stop.x, stop.z)
+			table.insert(stopLabels, if stn then stationDisplayLabel(stn) else string.format("(%d,%d)", stop.x, stop.z))
+		end
+		local status = if connected and activeCount > 0 then "Active" elseif connected then "Ready" else "No Track"
+		table.insert(lineSummaries, {
+			id = line.id,
+			trainCount = line.trainCount,
+			dwellSeconds = line.dwellSeconds,
+			headwaySeconds = line.headwaySeconds,
+			stopAnchors = table.clone(line.stopAnchors),
+			stopSummary = table.concat(stopLabels, " -> "),
+			status = status,
+		})
+	end
+	return {
+		ok = true,
+		stations = stationSummaries,
+		lines = lineSummaries,
+		activeTrains = activeCount,
+		maxTrains = RailSimulationRules.MAX_TRAINS_NORMAL,
+		segmentCount = #segments,
+	}
+end
+
+function RailService.createLineFromAnchors(
+	stopAnchors: { { x: number, z: number } },
+	trainCount: number
+): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if #lines >= SaveConfig.MAX_RAIL_LINES then
+		return { ok = false, message = "Maximum rail lines reached" }
+	end
+	local unique: { { x: number, z: number } } = {}
+	local seen: { [string]: boolean } = {}
+	for _, anchor in stopAnchors do
+		if typeof(anchor) == "table" and isFiniteInt(anchor.x) and isFiniteInt(anchor.z) then
+			local stn = stationByAnchor(anchor.x, anchor.z)
+			local key = cellKey(anchor.x, anchor.z)
+			if stn and not seen[key] then
+				seen[key] = true
+				table.insert(unique, { x = anchor.x, z = anchor.z })
+			end
+		end
+	end
+	if #unique < 2 then
+		return { ok = false, message = "Select at least 2 stations to create a rail line." }
+	end
+	for i = 1, #unique - 1 do
+		local sA = stationByAnchor(unique[i].x, unique[i].z)
+		local sB = stationByAnchor(unique[i + 1].x, unique[i + 1].z)
+		if not sA or not sB or not areStationsConnected(sA, sB) then
+			return { ok = false, message = "Connect the selected stations with tracks first." }
+		end
+	end
+	local existingIds: { [string]: boolean } = {}
+	for _, line in lines do
+		existingIds[line.id] = true
+	end
+	local idx = 1
+	while existingIds["Line " .. tostring(idx)] do
+		idx += 1
+	end
+	local id = "Line " .. tostring(idx)
+	local count = math.clamp(math.floor(trainCount), 1, 2)
+	local res = RailService.setLine(id, unique, count, 8, 60)
+	if res.ok then
+		RailSimulationService.syncShuttleForStations(stations, segments)
+		res.message = string.format("%s created (%d stops)", id, #unique)
+	end
+	return res
+end
+
+function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if autoMode then
+		if #stations > 0 then
+			return RailSimulationService.spawnPlayerTrain(stations[1].anchorX, stations[1].anchorZ, stations, segments)
+		elseif #segments >= 2 then
+			return RailSimulationService.spawnPlayerTrain(segments[1].x, segments[1].z, stations, segments)
+		end
+		return { ok = false, message = "Place at least one station or 2 connected tracks first." }
 	end
 	if not isFiniteInt(x) or not isFiniteInt(z) then
 		return { ok = false, message = "Invalid cell coordinates" }

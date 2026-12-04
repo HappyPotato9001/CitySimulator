@@ -1538,9 +1538,32 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 	elseif action == "Demolish" then
 		result = RailService.demolishAt(x, z)
 	elseif action == "SpawnTrain" then
-		result = RailService.spawnTrainAt(x, z)
+		result = RailService.spawnTrainAt(x, z, kindOrShape == "Auto")
 	elseif action == "DespawnTrain" then
 		result = RailService.despawnTrains()
+	elseif action == "GetOverview" then
+		return RailService.getOverview()
+	elseif action == "CreateLine" then
+		local anchors: { { x: number, z: number } } = {}
+		for pair in string.gmatch(kindOrShape, "[^;]+") do
+			local sx, sz = string.match(pair, "^(%-?%d+),(%-?%d+)$")
+			local ax = if sx then tonumber(sx) else nil
+			local az = if sz then tonumber(sz) else nil
+			if not ax or not az or ax < 0 or az < 0 or ax >= Config.MAP_CELLS or az >= Config.MAP_CELLS then
+				return { ok = false, message = "Invalid station stop coordinates" }
+			end
+			table.insert(anchors, { x = ax, z = az })
+			if #anchors >= 16 then
+				break
+			end
+		end
+		local trainCount = math.clamp(math.floor(heading), 1, 2)
+		result = RailService.createLineFromAnchors(anchors, trainCount)
+	elseif action == "DeleteLine" then
+		if #kindOrShape < 1 or #kindOrShape > 40 then
+			return { ok = false, message = "Invalid rail line identifier" }
+		end
+		result = RailService.deleteLine(kindOrShape)
 	else
 		return { ok = false, message = "Unknown rail action" }
 	end

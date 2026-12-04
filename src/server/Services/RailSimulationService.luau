@@ -61,6 +61,7 @@ local lastInputAt = 0
 local lastHornAt = 0
 local driverThrottle = 0
 local driverBrake = 0
+local driverLightsOn = true
 local safeEscapePos: Vector3? = nil
 local hooksConnected = false
 
@@ -326,6 +327,16 @@ function RailSimulationService.handleControl(
 	lastInputAt = os.clock()
 	driverThrottle = throttle
 	driverBrake = brake
+	driverLightsOn = lights
+	for _, model in shuttleModels do
+		if model.Name == "RailPowerCar" then
+			for _, desc in model:GetDescendants() do
+				if desc:IsA("BasePart") and desc.Name == "Headlamp" then
+					desc.Material = if lights then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				end
+			end
+		end
+	end
 	local train = trains[activeShuttleId]
 	if train then
 		local minDist = math.min(RailSimulationRules.CAR_SPACING, train.routeLength)
@@ -397,6 +408,7 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 		lastInputAt = os.clock()
 		driverThrottle = 0
 		driverBrake = 0
+		driverLightsOn = true
 		player:SetAttribute("DrivingTrain", true)
 		player:SetAttribute("IsTrainDriver", true)
 		return { ok = true, message = "Driving train — W/S to drive, V for view, F to exit" }
@@ -405,7 +417,13 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 	return { ok = true, message = "Boarded train as passenger" }
 end
 
-local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, dwell: number?): string?
+local function mountShuttle(
+	poly: RailGraphRules.Polyline,
+	escapePos: Vector3,
+	dwell: number?,
+	startLabel: string?,
+	endLabel: string?
+): string?
 	if poly.length < 24 then
 		return nil
 	end
@@ -490,12 +508,33 @@ local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, d
 			local mid = (leadCf.Position + coachCf.Position) * 0.5
 			gangway.CFrame = CFrame.lookAt(mid, leadCf.Position)
 		end
+		local minDist = math.min(RailSimulationRules.CAR_SPACING, poly.length)
+		local targetDist = if runtime.direction == 1 then poly.length else minDist
+		local remDist = math.max(0, math.abs(targetDist - runtime.distance))
+		local atBerth = (runtime.distance - minDist) <= 6 or (poly.length - runtime.distance) <= 6
+		local signalAspect = if runtime.state == "Held" or remDist <= 6
+			then "STOP"
+			elseif remDist <= RailSimulationRules.stoppingDistance(runtime.speed) + 18 then "CAUTION"
+			else "CLEAR"
+		local nextStationName = if runtime.direction == 1
+			then (endLabel or "East Terminus")
+			else (startLabel or "West Terminus")
+
 		leadCar:SetAttribute("TrainSpeed", runtime.speed)
+		leadCar:SetAttribute("TrainSpeedLimit", RailDriverRules.CRUISE_SPEED)
 		leadCar:SetAttribute("TrainDirection", runtime.direction)
 		leadCar:SetAttribute("TrainDoorsOpen", runtime.doorsOpen)
 		leadCar:SetAttribute("TrainState", runtime.state)
+		leadCar:SetAttribute("TrainHasDriver", activeDriver ~= nil)
+		leadCar:SetAttribute("TrainLightsOn", driverLightsOn)
+		leadCar:SetAttribute("TrainName", "Express Shuttle")
+		leadCar:SetAttribute("TrainNextStation", nextStationName)
+		leadCar:SetAttribute("TrainNextDistance", remDist)
+		leadCar:SetAttribute("TrainAtBerth", atBerth)
+		leadCar:SetAttribute("TrainSignal", signalAspect)
 		updateHeadlamps(runtime.direction, leadCf)
 		if prompt then
+			prompt.ActionText = if activeDriver ~= nil then "Board Train" else "Drive Train"
 			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
 		end
 		for player in occupants do
@@ -564,7 +603,9 @@ function RailSimulationService.syncShuttleForStations(
 	end
 
 	local poly = RailGraphRules.buildPolyline(rawPts)
-	mountShuttle(poly, GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2), 8)
+	local s1Label = string.format("Station (%d,%d)", s1.anchorX, s1.anchorZ)
+	local s2Label = string.format("Station (%d,%d)", s2.anchorX, s2.anchorZ)
+	mountShuttle(poly, GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2), 8, s1Label, s2Label)
 end
 
 function RailSimulationService.despawnAllTrains(): Types.ActionResult
@@ -688,7 +729,15 @@ function RailSimulationService.spawnPlayerTrain(
 	end
 
 	stopShuttleLoop()
-	local spawnedId = mountShuttle(poly, escapePos, 12)
+	local label = if clickedStation
+		then string.format(
+			"%s (%d,%d)",
+			clickedStation.kind or "Station",
+			clickedStation.anchorX,
+			clickedStation.anchorZ
+		)
+		else "Shuttle Line"
+	local spawnedId = mountShuttle(poly, escapePos, 12, label, label)
 	if not spawnedId then
 		return { ok = false, message = "Track stretch is too short to spawn a 2-car train (need at least 2 tracks)" }
 	end

@@ -546,3 +546,19 @@ ANALYZE_EXIT=0
 ~~~text
 RailSimulationRules: 18 checks passed
 ~~~
+
+## Upgrade Train Tracks & Train HUDs (`ENABLE_TRAINS`)
+- Standardized 4-stud (`±2`) track gauge and non-clipping Y stacking (`RailModelRules.TRACK_GEOMETRY`: ballast `0.15/0.30` `Pebble`, sleepers `0.35/0.10` `Concrete`, rails `0.50/0.20` `Metal`, High-tier catenary outside train clearance envelope) across `RailModelKit` tracks, curves, crossings, ramps, and stations (`SmallHalt`, `ThroughStation`, `Terminal`), staying strictly within `CEILINGS` (`trackSegment: 2/4/8/12`, `crossingKit: 2/6/12/18`).
+- Added station-approach & rear-entry heading snapping and elevated ramp slope detection (`RailPlacementRules.snapHeading`, `rampSlopeForSegment`) with model pooling in `PlacementController` (`acquireRailGhost`/`releaseRailGhosts`), automatic sloped ramp segments in `RailService`, and Master Controller notch/kmh rules in `RailDriverRules` (`EB`/`B3`–`B1`/`N`/`P1`–`P4`, `KMH_PER_STUD = 4`).
+- Added standalone `src/client/UI/RailHud.luau` (`Theme` + `Components`, `>= 44×44` px targets inside `CoreUISafeInsets`) with Driver Cab HUD, Citizen Boarding Prompt (`Drive Train` / `Board Train`) & Passenger Bar, Track Placement Helper Strip (`Rotate`, `Height -/+`, `Lines`, touch `Build`/`Cancel`), and Top-Right Rail Lines & Spawn Drawer (`Spawn Train` / `Despawn`, Create/Delete Rail Line via existing `Remotes.PlaceRail`).
+- Studio visual and multi-client checks remain **Not run** (`TEST_PLAN.md`).
+
+### Verification
+- `RailModelRules.test.luau`: `66 checks passed` (`exit 0`)
+- `RailPlacementRules.test.luau`: `71 checks passed` (`exit 0`)
+- `RailDriverRules.test.luau`: `20 checks passed` (`exit 0`)
+- All 17 active Lune test suites (`tests/*.test.luau` excluding intentional baseline-diff `PilotEntranceBaseline.test.luau`): `exit 0`
+- `luau-analyze` on pure rail shared modules: `exit 0`
+- `selene` on rail modules: `0 errors, 0 warnings, 0 parse errors` (`exit 0`); `selene src`: `0 errors, 115 pre-existing warnings, 0 parse errors`
+- `stylua --check` on all modified/new `.luau` files: `exit 0`
+

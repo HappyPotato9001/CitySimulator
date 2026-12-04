@@ -43,6 +43,24 @@ RailModelRules.TWO_CAR_TRAIN_CEILINGS = {
 	High = 116,
 } :: TierBudget
 
+RailModelRules.TRACK_GEOMETRY = {
+	GAUGE = 4,
+	GAUGE_HALF = 2,
+	BALLAST_HEIGHT = 0.30,
+	BALLAST_Y = 0.15,
+	SLEEPER_HEIGHT = 0.10,
+	SLEEPER_Y = 0.35,
+	RAIL_HEIGHT = 0.20,
+	RAIL_Y = 0.50,
+	RAIL_WIDTH = 0.22,
+	RAIL_TOP_Y = 0.60,
+	TRAIN_HALF_WIDTH = 4.3,
+	TRAIN_TOP_Y = 12.4,
+	CATENARY_MAST_X = -5.6,
+	CATENARY_MAST_HEIGHT = 13.4,
+	CATENARY_ARM_Y = 12.6,
+}
+
 local LIVERIES: { Livery } = {
 	{
 		name = "PearlTeal",
@@ -113,8 +131,8 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		smallHalt = 24,
 		throughStation = 34,
 		terminal = 37,
-		trackSegment = 7,
-		crossingKit = 10,
+		trackSegment = 8,
+		crossingKit = 12,
 	},
 	High = {
 		powerCar = 49,
@@ -122,8 +140,8 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		smallHalt = 36,
 		throughStation = 44,
 		terminal = 48,
-		trackSegment = 11,
-		crossingKit = 16,
+		trackSegment = 12,
+		crossingKit = 18,
 	},
 }
 

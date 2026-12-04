@@ -1,8 +1,8 @@
 --!strict
 --[[
-	Stage 3 — Compact train driving / riding HUD inside the existing CityHUD.
-	Mounts only when ReleaseConfig.ENABLE_TRAINS is true and the player has
-	RidingTrainId set. All controls >= 44x44 px with an always-visible Exit.
+	Orchestrates RailHud (Driver Cab HUD, Citizen Boarding Prompt, Passenger HUD,
+	Track Placement Helper Strip, and Rail Lines & Spawn Drawer) plus Cab POV camera
+	and Master Controller notch inputs. Gated by ReleaseConfig.ENABLE_TRAINS.
 ]]
 
 local Players = game:GetService("Players")
@@ -11,23 +11,51 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local Theme = require(ReplicatedStorage.Shared.Theme)
-local Components = require(script.Parent.Parent.UI.Components)
+
+local PlacementController = require(script.Parent.PlacementController)
+local Notify = require(script.Parent.Parent.UI.Notify)
+local RailHud = require(script.Parent.Parent.UI.RailHud)
 
 local TrainHudController = {}
 
 local player = Players.LocalPlayer
 local seq = 0
+local notch = 0 -- -4 (EB) .. 0 (N) .. +4 (P4)
 local doorsRequested = true
 local lightsOn = true
-local touchThrottle = false
-local touchBrake = false
+local holdThrottle = false
+local holdBrake = false
+local holdAccum = 0
 local hornQueued = false
 local camMode: "Cab" | "Chase" = "Cab"
 local camBound = false
 local boardingBusy = false
+
+local hudHandle: RailHud.RailHudHandle? = nil
+local remotesRef: Remotes.RemoteMap? = nil
+local dockContextObj: GuiObject? = nil
+local lastPlacementState: PlacementController.RailPreviewState? = nil
+local drawerOpen = false
+local drawerLoading = false
+local cachedOverview: {
+	activeTrains: number,
+	maxTrains: number,
+	stations: { RailHud.StationSummary },
+	lines: { RailHud.LineSummary },
+	message: string?,
+	isError: boolean?,
+} =
+	{
+		activeTrains = 0,
+		maxTrains = 2,
+		stations = {},
+		lines = {},
+		message = nil,
+		isError = false,
+	}
 
 local function setCharacterHidden(hidden: boolean)
 	local char = player.Character
@@ -68,10 +96,215 @@ local function restoreCamera()
 	end
 end
 
+local function pushDrawerState()
+	if not hudHandle then
+		return
+	end
+	hudHandle.updateDrawer({
+		open = drawerOpen,
+		loading = drawerLoading,
+		activeTrains = cachedOverview.activeTrains,
+		maxTrains = cachedOverview.maxTrains,
+		stations = cachedOverview.stations,
+		lines = cachedOverview.lines,
+		message = cachedOverview.message,
+		isError = cachedOverview.isError,
+	})
+end
+
+local function pushPlacementState()
+	if not hudHandle or not lastPlacementState then
+		return
+	end
+	local dockOpen = if dockContextObj then dockContextObj.Visible else false
+	hudHandle.updatePlacement({
+		active = lastPlacementState.active,
+		label = lastPlacementState.label,
+		action = lastPlacementState.action,
+		heading = lastPlacementState.heading,
+		elevation = lastPlacementState.elevation,
+		snapped = lastPlacementState.snapped,
+		isCrossing = lastPlacementState.isCrossing,
+		isRamp = lastPlacementState.isRamp,
+		valid = lastPlacementState.valid,
+		touchDraft = lastPlacementState.touchDraft,
+		dockContextOpen = dockOpen,
+	})
+end
+
+function TrainHudController.refreshRailOverview()
+	if not ReleaseConfig.ENABLE_TRAINS or not remotesRef then
+		return
+	end
+	drawerLoading = true
+	pushDrawerState()
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return (remotesRef :: Remotes.RemoteMap).PlaceRail:InvokeServer("GetOverview", 0, 0, 0, "None", 0)
+		end)
+		drawerLoading = false
+		if ok and typeof(res) == "table" and res.ok then
+			cachedOverview.activeTrains = res.activeTrains or 0
+			cachedOverview.maxTrains = res.maxTrains or 2
+			cachedOverview.stations = res.stations or {}
+			cachedOverview.lines = res.lines or {}
+			cachedOverview.isError = false
+		else
+			cachedOverview.message = (ok and typeof(res) == "table" and res.message) or "Could not load rail network"
+			cachedOverview.isError = true
+		end
+		pushDrawerState()
+	end)
+end
+
+function TrainHudController.toggleRailLinesDrawer()
+	if not ReleaseConfig.ENABLE_TRAINS or not hudHandle then
+		return
+	end
+	drawerOpen = not drawerOpen
+	cachedOverview.message = nil
+	cachedOverview.isError = false
+	pushDrawerState()
+	if drawerOpen then
+		TrainHudController.refreshRailOverview()
+	end
+end
+
+local function refreshTrainHud()
+	if not hudHandle then
+		return
+	end
+	local riding = player:GetAttribute("RidingTrainId") ~= nil
+	local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
+	local lead, coach = findActiveTrains()
+	local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
+	local spdLim = if lead
+		then (lead:GetAttribute("TrainSpeedLimit") :: number?) or RailDriverRules.CRUISE_SPEED
+		else RailDriverRules.CRUISE_SPEED
+	local dir = if lead then (lead:GetAttribute("TrainDirection") :: number?) or 1 else 1
+	local doorsOpen = if lead then lead:GetAttribute("TrainDoorsOpen") == true else doorsRequested
+	local hasDriver = if lead then lead:GetAttribute("TrainHasDriver") == true else false
+	local trainName = if lead and typeof(lead:GetAttribute("TrainName")) == "string"
+		then lead:GetAttribute("TrainName") :: string
+		else "Express Shuttle"
+	local nextStation = if lead and typeof(lead:GetAttribute("TrainNextStation")) == "string"
+		then lead:GetAttribute("TrainNextStation") :: string
+		else "Terminus"
+	local nextDistance = if lead then (lead:GetAttribute("TrainNextDistance") :: number?) or 0 else 0
+	local atBerth = if lead then lead:GetAttribute("TrainAtBerth") == true else false
+	local signalAspect = if lead and typeof(lead:GetAttribute("TrainSignal")) == "string"
+		then lead:GetAttribute("TrainSignal") :: string
+		else "CLEAR"
+
+	if riding and driving then
+		local _, _, notchLabel = RailDriverRules.notchToControls(notch)
+		hudHandle.updateDriver({
+			visible = true,
+			kmh = RailDriverRules.speedToKmh(spd),
+			limitKmh = RailDriverRules.speedToKmh(spdLim),
+			speedRatio = math.clamp(spd / math.max(1, spdLim), 0, 1),
+			notchLabel = notchLabel,
+			reverserLabel = if dir >= 0 then "FWD" else "REV",
+			signalAspect = signalAspect,
+			nextStation = nextStation,
+			nextDistance = nextDistance,
+			atBerth = atBerth,
+			doorsOpen = doorsOpen,
+			lightsOn = lightsOn,
+			camMode = camMode,
+		})
+		hudHandle.updatePassenger({
+			visible = false,
+			trainName = trainName,
+			nextStation = nextStation,
+			doorsOpen = doorsOpen,
+			camMode = camMode,
+		})
+		hudHandle.updateBoardPrompt({
+			visible = false,
+			hasDriver = hasDriver,
+			busy = boardingBusy,
+		})
+		return
+	elseif riding then
+		hudHandle.updateDriver({
+			visible = false,
+			kmh = 0,
+			limitKmh = 64,
+			speedRatio = 0,
+			notchLabel = "N",
+			reverserLabel = "FWD",
+			signalAspect = "CLEAR",
+			nextStation = nextStation,
+			nextDistance = 0,
+			atBerth = false,
+			doorsOpen = doorsOpen,
+			lightsOn = lightsOn,
+			camMode = camMode,
+		})
+		hudHandle.updatePassenger({
+			visible = true,
+			trainName = trainName,
+			nextStation = nextStation,
+			doorsOpen = doorsOpen,
+			camMode = camMode,
+		})
+		hudHandle.updateBoardPrompt({
+			visible = false,
+			hasDriver = hasDriver,
+			busy = boardingBusy,
+		})
+		return
+	end
+
+	hudHandle.updateDriver({
+		visible = false,
+		kmh = 0,
+		limitKmh = 64,
+		speedRatio = 0,
+		notchLabel = "N",
+		reverserLabel = "FWD",
+		signalAspect = "CLEAR",
+		nextStation = "",
+		nextDistance = 0,
+		atBerth = false,
+		doorsOpen = doorsOpen,
+		lightsOn = lightsOn,
+		camMode = camMode,
+	})
+	hudHandle.updatePassenger({
+		visible = false,
+		trainName = trainName,
+		nextStation = "",
+		doorsOpen = doorsOpen,
+		camMode = camMode,
+	})
+
+	local showBoard = false
+	if lead and lead.PrimaryPart and player.Character then
+		local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			local d1 = (hrp.Position - lead.PrimaryPart.Position).Magnitude
+			local d2 = if coach and coach.PrimaryPart
+				then (hrp.Position - coach.PrimaryPart.Position).Magnitude
+				else math.huge
+			if math.min(d1, d2) <= 28 and doorsOpen and spd <= 0.1 then
+				showBoard = true
+			end
+		end
+	end
+	hudHandle.updateBoardPrompt({
+		visible = showBoard,
+		hasDriver = hasDriver,
+		busy = boardingBusy,
+	})
+end
+
 function TrainHudController.init(remotes: Remotes.RemoteMap)
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return
 	end
+	remotesRef = remotes
 
 	local playerGui = player:WaitForChild("PlayerGui")
 	local cityHud = playerGui:WaitForChild("CityHUD", 30)
@@ -79,174 +312,33 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		return
 	end
 
-	local panel = Instance.new("Frame")
-	panel.Name = "TrainDrivingBar"
-	panel.AnchorPoint = Vector2.new(0.5, 1)
-	panel.Position = UDim2.new(0.5, 0, 1, -104)
-	panel.Size = UDim2.fromOffset(640, 82)
-	panel.BackgroundColor3 = Theme.Colors.bgPanel
-	panel.BackgroundTransparency = Theme.Transparency.panel
-	panel.Visible = false
-	panel.ZIndex = 30
-	panel.Parent = cityHud
-	Theme.applyCorner(panel, Theme.Radius.md)
-	Theme.applyStroke(panel, Theme.Colors.stroke, Theme.Stroke.hairline)
-
-	local telemetryLabel = Instance.new("TextLabel")
-	telemetryLabel.Name = "Telemetry"
-	telemetryLabel.BackgroundTransparency = 1
-	telemetryLabel.Position = UDim2.fromOffset(10, 4)
-	telemetryLabel.Size = UDim2.new(1, -20, 0, 20)
-	telemetryLabel.Font = Theme.Font.medium
-	telemetryLabel.TextSize = Theme.TextSize.caption
-	telemetryLabel.TextColor3 = Theme.Colors.textDim
-	telemetryLabel.Text = "Train Cab"
-	telemetryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	telemetryLabel.ZIndex = 31
-	telemetryLabel.Parent = panel
-
-	local buttonRow = Instance.new("Frame")
-	buttonRow.Name = "ButtonRow"
-	buttonRow.BackgroundTransparency = 1
-	buttonRow.Position = UDim2.fromOffset(6, 28)
-	buttonRow.Size = UDim2.new(1, -12, 0, 48)
-	buttonRow.ZIndex = 31
-	buttonRow.Parent = panel
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.VerticalAlignment = Enum.VerticalAlignment.Center
-	layout.Padding = UDim.new(0, 6)
-	layout.Parent = buttonRow
-
-	local function makeBtn(name: string, text: string, width: number, color: Color3): TextButton
-		local btn = Instance.new("TextButton")
-		btn.Name = name
-		btn.Size = UDim2.fromOffset(width, 44)
-		btn.BackgroundColor3 = color
-		btn.TextColor3 = Theme.Colors.text
-		btn.Font = Theme.Font.bold
-		btn.TextSize = Theme.TextSize.sm
-		btn.Text = text
-		btn.AutoButtonColor = true
-		btn.ZIndex = 31
-		btn.Parent = buttonRow
-		Theme.applyCorner(btn, Theme.Radius.sm)
-		return btn
+	local function stepNotch(delta: number)
+		notch = math.clamp(notch + delta, RailDriverRules.MIN_NOTCH, RailDriverRules.MAX_NOTCH)
+		refreshTrainHud()
 	end
-
-	local throttleBtn = makeBtn("Throttle", "Throttle", 78, Theme.Colors.accent)
-	local brakeBtn = makeBtn("Brake", "Brake", 66, Theme.Colors.bgAlt)
-	local stopBtn = makeBtn("Stop", "Stop", 54, Theme.Colors.warning)
-	local doorsBtn = makeBtn("Doors", "Doors: Open", 88, Theme.Colors.bgAlt)
-	local lightsBtn = makeBtn("Lights", "Lights: On", 80, Theme.Colors.bgAlt)
-	local hornBtn = makeBtn("Horn", "Horn", 54, Theme.Colors.bgAlt)
-	local viewBtn = makeBtn("View", "View: Cab", 84, Theme.Colors.bgAlt)
-	local exitBtn = makeBtn("Exit", "Exit", 54, Theme.Colors.danger)
-
-	local driveBtn =
-		Components.button(cityHud, "DriveTrainPromptBtn", "Drive Train", UDim2.fromOffset(168, 48), "primary")
-	driveBtn.AnchorPoint = Vector2.new(0.5, 1)
-	driveBtn.Position = UDim2.new(0.5, 0, 1, -104)
-	driveBtn.Visible = false
-	driveBtn.ZIndex = 32
-
-	driveBtn.Activated:Connect(function()
-		if boardingBusy then
-			return
-		end
-		boardingBusy = true
-		driveBtn.Active = false
-		driveBtn.Text = "Boarding…"
-		task.spawn(function()
-			pcall(function()
-				return remotes.EnterVehicle:InvokeServer("train")
-			end)
-			boardingBusy = false
-			driveBtn.Active = true
-			driveBtn.Text = "Drive Train"
-		end)
-	end)
-
-	local function refreshTelemetry()
-		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
-		local lead = findActiveTrains()
-		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
-		local openNow = if lead then lead:GetAttribute("TrainDoorsOpen") == true else doorsRequested
-		if driving then
-			local modeText = if touchBrake then "Braking" elseif touchThrottle then "Power" else "Standby"
-			local doorText = if openNow then "Open" else "Shut"
-			telemetryLabel.Text = string.format(
-				"Driver · %.0f st/s · %s · Doors: %s · View: %s (V) · W/S/Space/E/H/F",
-				spd,
-				modeText,
-				doorText,
-				camMode
-			)
-		else
-			telemetryLabel.Text =
-				string.format("Passenger · %.0f st/s · View: %s (V) · Press F, Exit or B to leave", spd, camMode)
-		end
-	end
-
-	throttleBtn.MouseButton1Down:Connect(function()
-		touchThrottle = true
-		refreshTelemetry()
-	end)
-	throttleBtn.MouseButton1Up:Connect(function()
-		touchThrottle = false
-		refreshTelemetry()
-	end)
-	throttleBtn.MouseLeave:Connect(function()
-		touchThrottle = false
-		refreshTelemetry()
-	end)
-
-	brakeBtn.MouseButton1Down:Connect(function()
-		touchBrake = true
-		refreshTelemetry()
-	end)
-	brakeBtn.MouseButton1Up:Connect(function()
-		touchBrake = false
-		refreshTelemetry()
-	end)
-	brakeBtn.MouseLeave:Connect(function()
-		touchBrake = false
-		refreshTelemetry()
-	end)
-
-	stopBtn.MouseButton1Click:Connect(function()
-		touchThrottle = false
-		touchBrake = true
-		refreshTelemetry()
-		task.delay(0.6, function()
-			touchBrake = false
-			refreshTelemetry()
-		end)
-	end)
 
 	local function toggleDoors()
 		doorsRequested = not doorsRequested
-		doorsBtn.Text = if doorsRequested then "Doors: Open" else "Doors: Shut"
-		refreshTelemetry()
+		if doorsRequested then
+			notch = 0
+		end
+		refreshTrainHud()
 	end
 
-	doorsBtn.MouseButton1Click:Connect(toggleDoors)
-
-	lightsBtn.MouseButton1Click:Connect(function()
+	local function toggleLights()
 		lightsOn = not lightsOn
-		lightsBtn.Text = if lightsOn then "Lights: On" else "Lights: Off"
-		refreshTelemetry()
-	end)
+		refreshTrainHud()
+	end
 
-	hornBtn.MouseButton1Click:Connect(function()
-		hornQueued = true
-	end)
+	local function toggleView()
+		camMode = if camMode == "Cab" then "Chase" else "Cab"
+		refreshTrainHud()
+	end
 
 	local function exitTrain()
-		touchThrottle = false
-		touchBrake = false
+		holdThrottle = false
+		holdBrake = false
+		notch = 0
 		task.spawn(function()
 			pcall(function()
 				return remotes.ExitVehicle:InvokeServer()
@@ -254,15 +346,147 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end)
 	end
 
-	local function toggleView()
-		camMode = if camMode == "Cab" then "Chase" else "Cab"
-		viewBtn.Text = "View: " .. camMode
-		refreshTelemetry()
+	local function boardTrain()
+		if boardingBusy then
+			return
+		end
+		boardingBusy = true
+		refreshTrainHud()
+		task.spawn(function()
+			pcall(function()
+				return remotes.EnterVehicle:InvokeServer("train")
+			end)
+			boardingBusy = false
+			refreshTrainHud()
+		end)
 	end
 
-	viewBtn.MouseButton1Click:Connect(toggleView)
+	hudHandle = RailHud.mount(cityHud, {
+		onThrottleStep = function()
+			stepNotch(1)
+		end,
+		onThrottleHoldStart = function()
+			holdThrottle = true
+			holdAccum = 0
+		end,
+		onThrottleHoldEnd = function()
+			holdThrottle = false
+		end,
+		onBrakeStep = function()
+			stepNotch(-1)
+		end,
+		onBrakeHoldStart = function()
+			holdBrake = true
+			holdAccum = 0
+		end,
+		onBrakeHoldEnd = function()
+			holdBrake = false
+		end,
+		onEmergencyStop = function()
+			notch = RailDriverRules.MIN_NOTCH
+			refreshTrainHud()
+		end,
+		onToggleDoors = toggleDoors,
+		onHorn = function()
+			hornQueued = true
+		end,
+		onToggleLights = toggleLights,
+		onToggleView = toggleView,
+		onExitTrain = exitTrain,
+		onBoardTrain = boardTrain,
+		onRotateRail = function()
+			PlacementController.rotateRail(90)
+		end,
+		onElevStep = function(delta)
+			PlacementController.stepRailElevation(delta)
+		end,
+		onConfirmRailTouch = function()
+			PlacementController.confirmRailTouch()
+		end,
+		onCancelRailTouch = function()
+			PlacementController.cancelRailTouch()
+		end,
+		onToggleLinesDrawer = function()
+			TrainHudController.toggleRailLinesDrawer()
+		end,
+		onRefreshOverview = function()
+			TrainHudController.refreshRailOverview()
+		end,
+		onSpawnTrain = function()
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return remotes.PlaceRail:InvokeServer("SpawnTrain", 0, 0, 0, "Auto", 0)
+				end)
+				local msg = (ok and typeof(res) == "table" and res.message) or "Could not spawn train"
+				local succeeded = ok and typeof(res) == "table" and res.ok == true
+				cachedOverview.message = msg
+				cachedOverview.isError = not succeeded
+				Notify.push(msg, if succeeded then "success" else "warning")
+				TrainHudController.refreshRailOverview()
+			end)
+		end,
+		onDespawnTrains = function()
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return remotes.PlaceRail:InvokeServer("DespawnTrain", 0, 0, 0, "None", 0)
+				end)
+				local msg = (ok and typeof(res) == "table" and res.message) or "Could not despawn trains"
+				cachedOverview.message = msg
+				cachedOverview.isError = not (ok and typeof(res) == "table" and res.ok == true)
+				Notify.push(msg, "info")
+				TrainHudController.refreshRailOverview()
+			end)
+		end,
+		onCreateLine = function(stops)
+			if #stops < 2 then
+				cachedOverview.message = "Select at least 2 stations to create a rail line."
+				cachedOverview.isError = true
+				pushDrawerState()
+				return
+			end
+			local encoded = {}
+			for _, stop in stops do
+				table.insert(encoded, string.format("%d,%d", stop.x, stop.z))
+			end
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return remotes.PlaceRail:InvokeServer("CreateLine", 0, 0, 1, table.concat(encoded, ";"), 0)
+				end)
+				local succeeded = ok and typeof(res) == "table" and res.ok == true
+				local msg = (ok and typeof(res) == "table" and res.message) or "Could not create rail line"
+				cachedOverview.message = msg
+				cachedOverview.isError = not succeeded
+				Notify.push(msg, if succeeded then "success" else "warning")
+				TrainHudController.refreshRailOverview()
+			end)
+		end,
+		onDeleteLine = function(lineId)
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return remotes.PlaceRail:InvokeServer("DeleteLine", 0, 0, 0, lineId, 0)
+				end)
+				local succeeded = ok and typeof(res) == "table" and res.ok == true
+				local msg = (ok and typeof(res) == "table" and res.message) or "Could not remove line"
+				cachedOverview.message = msg
+				cachedOverview.isError = not succeeded
+				TrainHudController.refreshRailOverview()
+			end)
+		end,
+	})
 
-	exitBtn.MouseButton1Click:Connect(exitTrain)
+	local dock = cityHud:FindFirstChild("ConstructionDock")
+	local ctx = if dock then dock:FindFirstChild("ContextPanel") else nil
+	if ctx and ctx:IsA("GuiObject") then
+		dockContextObj = ctx
+		ctx:GetPropertyChangedSignal("Visible"):Connect(pushPlacementState)
+	end
+
+	PlacementController.onRailPreviewChanged(function(state)
+		lastPlacementState = state
+		pushPlacementState()
+	end)
+	lastPlacementState = PlacementController.getRailPreviewState()
+	pushPlacementState()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or UserInputService:GetFocusedTextBox() then
@@ -275,8 +499,17 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			exitTrain()
 		elseif input.KeyCode == Enum.KeyCode.V then
 			toggleView()
-		elseif player:GetAttribute("DrivingTrain") == true then
-			if input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
+		elseif player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true then
+			if input.KeyCode == Enum.KeyCode.W then
+				holdAccum = 0
+				stepNotch(1)
+			elseif input.KeyCode == Enum.KeyCode.S then
+				holdAccum = 0
+				stepNotch(-1)
+			elseif input.KeyCode == Enum.KeyCode.Space then
+				notch = RailDriverRules.MIN_NOTCH
+				refreshTrainHud()
+			elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
 			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
 				hornQueued = true
@@ -320,23 +553,22 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	local function refreshVisibility()
 		local riding = player:GetAttribute("RidingTrainId") ~= nil
 		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
-		panel.Visible = riding
-		throttleBtn.Visible = driving
-		brakeBtn.Visible = driving
-		stopBtn.Visible = driving
-		doorsBtn.Visible = driving
-		lightsBtn.Visible = driving
-		hornBtn.Visible = driving
-		viewBtn.Visible = riding
 		if riding then
-			driveBtn.Visible = false
+			drawerOpen = false
+			pushDrawerState()
+			if driving then
+				notch = 0
+				doorsRequested = true
+			end
 			camMode = if driving then "Cab" else "Chase"
-			viewBtn.Text = "View: " .. camMode
 			bindCabCamera()
 		else
+			notch = 0
+			holdThrottle = false
+			holdBrake = false
 			restoreCamera()
 		end
-		refreshTelemetry()
+		refreshTrainHud()
 	end
 	player:GetAttributeChangedSignal("RidingTrainId"):Connect(refreshVisibility)
 	player:GetAttributeChangedSignal("DrivingTrain"):Connect(refreshVisibility)
@@ -346,49 +578,51 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			restoreCamera()
 		end
 	end)
+	playerGui:GetAttributeChangedSignal("GameplayMode"):Connect(function()
+		if playerGui:GetAttribute("GameplayMode") ~= "Manager" and drawerOpen then
+			drawerOpen = false
+			pushDrawerState()
+		end
+	end)
 	refreshVisibility()
 
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt)
+		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
+		if driving then
+			local focused = UserInputService:GetFocusedTextBox() ~= nil
+			local wDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.W)
+			local sDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.S)
+			if holdThrottle or wDown or holdBrake or sDown then
+				holdAccum += dt
+				if holdAccum >= 0.22 then
+					holdAccum = 0
+					if holdBrake or sDown then
+						stepNotch(-1)
+					elseif holdThrottle or wDown then
+						stepNotch(1)
+					end
+				end
+			else
+				holdAccum = 0
+			end
+			if not focused and UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				notch = RailDriverRules.MIN_NOTCH
+			end
+		end
+
 		elapsed += dt
 		if elapsed < 0.1 then
 			return
 		end
 		elapsed = 0
 
-		local riding = player:GetAttribute("RidingTrainId") ~= nil
-		if riding then
-			refreshTelemetry()
-		else
-			-- Show prominent Drive Train button when stopped nearby in Citizen mode
-			local lead, coach = findActiveTrains()
-			local showDrive = false
-			if lead and lead.PrimaryPart and player.Character then
-				local hrp = player.Character:FindFirstChild("HumanoidRootPart")
-				if hrp and hrp:IsA("BasePart") then
-					local d1 = (hrp.Position - lead.PrimaryPart.Position).Magnitude
-					local d2 = if coach and coach.PrimaryPart
-						then (hrp.Position - coach.PrimaryPart.Position).Magnitude
-						else math.huge
-					local doorsOpen = lead:GetAttribute("TrainDoorsOpen") == true
-					local spd = (lead:GetAttribute("TrainSpeed") :: number?) or 0
-					if math.min(d1, d2) <= 28 and doorsOpen and spd <= 0.1 then
-						showDrive = true
-					end
-				end
-			end
-			driveBtn.Visible = showDrive
-		end
-
-		if player:GetAttribute("DrivingTrain") ~= true then
+		refreshTrainHud()
+		if not driving then
 			return
 		end
-		local focused = UserInputService:GetFocusedTextBox() ~= nil
-		local wDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.W)
-		local sDown = not focused
-			and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Space))
-		local throttle = if touchThrottle or wDown then 1 else 0
-		local brake = if touchBrake or sDown then 1 else 0
+
+		local throttle, brake = RailDriverRules.notchToControls(notch)
 		seq += 1
 		local horn = hornQueued
 		hornQueued = false

@@ -40,4 +40,20 @@ for _, tier in Rules.TIERS do
 	check("2-car train within ceiling at " .. tier, twoCar <= Rules.TWO_CAR_TRAIN_CEILINGS[tier])
 end
 
+-- Standardized 4-stud gauge, flush Y stacking, and catenary clearance
+local g = Rules.TRACK_GEOMETRY
+check("standardized 4-stud gauge (+/-2)", g.GAUGE == 4 and g.GAUGE_HALF == 2)
+local ballastTop = g.BALLAST_Y + g.BALLAST_HEIGHT * 0.5
+local sleeperBot = g.SLEEPER_Y - g.SLEEPER_HEIGHT * 0.5
+local sleeperTop = g.SLEEPER_Y + g.SLEEPER_HEIGHT * 0.5
+local railBot = g.RAIL_Y - g.RAIL_HEIGHT * 0.5
+check(
+	"flush non-clipping Y stacking (ballast -> sleeper -> rail)",
+	math.abs(ballastTop - sleeperBot) < 1e-6 and math.abs(sleeperTop - railBot) < 1e-6
+)
+check(
+	"catenary mast sits cleanly outside train clearance envelope",
+	math.abs(g.CATENARY_MAST_X) > g.TRAIN_HALF_WIDTH and g.CATENARY_ARM_Y > g.TRAIN_TOP_Y
+)
+
 print(string.format("RailModelRules: %d checks passed", checks))

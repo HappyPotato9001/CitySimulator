@@ -498,6 +498,7 @@ function ConstructionDock.mount(
 	opts: {
 		onBusRouteCreate: (() -> ())?,
 		onDistrictCreate: (() -> ())?,
+		onRailLinesToggle: (() -> ())?,
 	}?
 ): DockApi
 	local catalog = buildCatalog()
@@ -698,6 +699,16 @@ function ConstructionDock.mount(
 			create.TextColor3 = Theme.Colors.success
 			create.MouseButton1Click:Connect(opts.onBusRouteCreate)
 			table.insert(toolTiles, create)
+		end
+		if cat == "Transit" and ReleaseConfig.ENABLE_TRAINS and opts and opts.onRailLinesToggle then
+			order += 1
+			local railBtn = Components.button(scroll, "RailLines", "Rail Lines", UDim2.fromOffset(124, 76))
+			railBtn.LayoutOrder = order
+			railBtn.TextWrapped = true
+			railBtn.TextSize = Theme.TextSize.xs
+			railBtn.TextColor3 = Theme.Colors.accent
+			railBtn.MouseButton1Click:Connect(opts.onRailLinesToggle)
+			table.insert(toolTiles, railBtn)
 		end
 		if cat == "Districts" and opts and opts.onDistrictCreate then
 			order += 1

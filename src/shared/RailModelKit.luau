@@ -13,13 +13,16 @@ local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 local RailModelKit = {}
 
 local DARK_METAL = Color3.fromRGB(36, 42, 48)
-local STEEL = Color3.fromRGB(102, 115, 124)
+local STEEL = Color3.fromRGB(118, 130, 140)
 local GLASS = Color3.fromRGB(27, 54, 68)
 local CONCRETE = Color3.fromRGB(136, 139, 135)
+local BALLAST = Color3.fromRGB(102, 98, 92)
 local SLEEPER = Color3.fromRGB(108, 110, 108)
 local WARM_LAMP = Color3.fromRGB(255, 248, 225)
 local TAIL_LAMP = Color3.fromRGB(215, 48, 42)
 local AMBER_LED = Color3.fromRGB(245, 178, 56)
+
+local GEO = RailModelRules.TRACK_GEOMETRY
 
 local function toColor3(rgb: RailModelRules.Rgb): Color3
 	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
@@ -421,11 +424,24 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 		return makePart(model, name, size, cf, color, mat, collide)
 	end
 
-	local trackBed =
-		add("TrackBed", Vector3.new(6.8, 0.3, 56), CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate, true)
+	local trackBed = add(
+		"TrackBed",
+		Vector3.new(6.8, GEO.BALLAST_HEIGHT, 56),
+		CFrame.new(0, GEO.BALLAST_Y, 0),
+		BALLAST,
+		Enum.Material.Pebble,
+		true
+	)
 	model.PrimaryPart = trackBed
-	for _, rx in { -2, 2 } do
-		add("Rail", Vector3.new(0.18, 0.26, 56), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal, false)
+	for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 56),
+			CFrame.new(rx, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
 	end
 	add("Platform", Vector3.new(10, 2, 56), CFrame.new(-8.5, 1, 0), CONCRETE, Enum.Material.Concrete, true)
 	add(
@@ -490,7 +506,14 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 		)
 	end
 	for _, sz in { -16, 16 } do
-		add("Sleeper", Vector3.new(5.2, 0.14, 0.45), CFrame.new(0, 0.34, sz), SLEEPER, Enum.Material.Concrete, false)
+		add(
+			"Sleeper",
+			Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.45),
+			CFrame.new(0, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
 	end
 	for _, lz in { -22, 22 } do
 		add("LampPost", Vector3.new(0.35, 6.2, 0.35), CFrame.new(-5.7, 5.1, lz), DARK_METAL, Enum.Material.Metal, true)
@@ -500,8 +523,8 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 		for _, sz in { -24, -8, 8, 24 } do
 			add(
 				"Sleeper",
-				Vector3.new(5.2, 0.14, 0.45),
-				CFrame.new(0, 0.34, sz),
+				Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.45),
+				CFrame.new(0, GEO.SLEEPER_Y, sz),
 				SLEEPER,
 				Enum.Material.Concrete,
 				false
@@ -571,9 +594,30 @@ function RailModelKit.buildThroughStation(seed: number, tier: RailModelRules.Qua
 	model.PrimaryPart = mainPlat
 	add("PlatformEast", Vector3.new(9, 2, 56), CFrame.new(10, 1, 0), CONCRETE, Enum.Material.Concrete, true)
 	for _, tx in { -3.5, 3.5 } do
-		add("TrackBed", Vector3.new(6.4, 0.3, 56), CFrame.new(tx, 0.15, 0), SLEEPER, Enum.Material.Slate, true)
-		add("Rail", Vector3.new(0.18, 0.26, 56), CFrame.new(tx - 2, 0.45, 0), STEEL, Enum.Material.Metal, false)
-		add("Rail", Vector3.new(0.18, 0.26, 56), CFrame.new(tx + 2, 0.45, 0), STEEL, Enum.Material.Metal, false)
+		add(
+			"TrackBed",
+			Vector3.new(6.4, GEO.BALLAST_HEIGHT, 56),
+			CFrame.new(tx, GEO.BALLAST_Y, 0),
+			BALLAST,
+			Enum.Material.Pebble,
+			true
+		)
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 56),
+			CFrame.new(tx - GEO.GAUGE_HALF, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 56),
+			CFrame.new(tx + GEO.GAUGE_HALF, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
 	end
 	add(
 		"Canopy",
@@ -655,8 +699,22 @@ function RailModelKit.buildThroughStation(seed: number, tier: RailModelRules.Qua
 		)
 	end
 	for _, sz in { -16, 16 } do
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(-3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
 	end
 	if t == "Medium" then
 		return model, count
@@ -682,8 +740,22 @@ function RailModelKit.buildThroughStation(seed: number, tier: RailModelRules.Qua
 		)
 	end
 	for _, sz in { -24, 24 } do
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(-3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
 	end
 	return model, count
 end
@@ -714,9 +786,30 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 	add("Platform", Vector3.new(7, 2, 44), CFrame.new(-10.5, 1, 6), CONCRETE, Enum.Material.Concrete, true)
 	add("PlatformEast", Vector3.new(7, 2, 44), CFrame.new(10.5, 1, 6), CONCRETE, Enum.Material.Concrete, true)
 	for _, tx in { -3.5, 3.5 } do
-		add("TrackBed", Vector3.new(6.4, 0.3, 44), CFrame.new(tx, 0.15, 6), SLEEPER, Enum.Material.Slate, true)
-		add("Rail", Vector3.new(0.18, 0.26, 44), CFrame.new(tx - 2, 0.45, 6), STEEL, Enum.Material.Metal, false)
-		add("Rail", Vector3.new(0.18, 0.26, 44), CFrame.new(tx + 2, 0.45, 6), STEEL, Enum.Material.Metal, false)
+		add(
+			"TrackBed",
+			Vector3.new(6.4, GEO.BALLAST_HEIGHT, 44),
+			CFrame.new(tx, GEO.BALLAST_Y, 6),
+			BALLAST,
+			Enum.Material.Pebble,
+			true
+		)
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 44),
+			CFrame.new(tx - GEO.GAUGE_HALF, GEO.RAIL_Y, 6),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 44),
+			CFrame.new(tx + GEO.GAUGE_HALF, GEO.RAIL_Y, 6),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
 	end
 	add(
 		"Canopy",
@@ -807,8 +900,22 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 		)
 	end
 	for _, sz in { -4, 14 } do
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(-3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
 	end
 	if t == "Medium" then
 		return model, count
@@ -841,8 +948,22 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 		)
 	end
 	for _, sz in { 4, 22 } do
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(-3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
-		add("Sleeper", Vector3.new(4.8, 0.16, 0.6), CFrame.new(3.5, 0.42, sz), SLEEPER, Enum.Material.Concrete, false)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(-3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
+		add(
+			"Sleeper",
+			Vector3.new(4.8, GEO.SLEEPER_HEIGHT, 0.55),
+			CFrame.new(3.5, GEO.SLEEPER_Y, sz),
+			SLEEPER,
+			Enum.Material.Concrete,
+			false
+		)
 	end
 	add("ClockTower", Vector3.new(2.8, 5.4, 2.8), CFrame.new(0, 11.2, -24), DARK_METAL, Enum.Material.Metal, false)
 	return model, count
@@ -851,11 +972,17 @@ end
 function RailModelKit.buildTrackSegment(
 	shape: string,
 	tier: RailModelRules.QualityTier?,
-	elevation: number?
+	elevation: number?,
+	rampSlope: number?
 ): (Model, number)
 	local t = resolveTier(tier)
 	local elev = math.clamp(elevation or 0, 0, 2)
 	local elevH = elev * 12
+	local cellLen = Config.GRID_SIZE
+	local half = cellLen * 0.5
+	local slope = if shape == "Straight" and elev >= 1 and (rampSlope == 1 or rampSlope == -1) then rampSlope else 0
+	local pitch = slope * math.atan2(12, cellLen)
+
 	local model = Instance.new("Model")
 	model.Name = "RailTrack_" .. shape
 	local count = 0
@@ -864,122 +991,225 @@ function RailModelKit.buildTrackSegment(
 		return makePart(model, name, size, cf, color, mat, false)
 	end
 
-	local cellLen = Config.GRID_SIZE
-	local half = cellLen * 0.5
-	local deckMat = if elev >= 1 then Enum.Material.Concrete else Enum.Material.Slate
-	local deckColor = if elev >= 1 then CONCRETE else SLEEPER
+	local deckMat = if elev >= 1 then Enum.Material.Concrete else Enum.Material.Pebble
+	local deckColor = if elev >= 1 then CONCRETE else BALLAST
+
 	if shape == "CurveLeft" or shape == "CurveRight" then
 		local sign = if shape == "CurveRight" then 1 else -1
-		local anchor = add("Ballast", Vector3.new(6.8, 0.3, cellLen + 0.25), CFrame.new(0, 0.15, 0), deckColor, deckMat)
+		local deckW = if elev >= 1 then 7.6 else 6.8
+		local anchor = add(
+			"Ballast",
+			Vector3.new(deckW, GEO.BALLAST_HEIGHT, cellLen + 0.25),
+			CFrame.new(0, GEO.BALLAST_Y, 0),
+			deckColor,
+			deckMat
+		)
 		model.PrimaryPart = anchor
+
 		if t == "Far" then
 			add(
 				"RailStrip",
-				Vector3.new(4.2, 0.2, cellLen + 0.25),
-				CFrame.new(sign * half * 0.5, 0.4, -half * 0.5) * CFrame.Angles(0, -sign * math.rad(45), 0),
+				Vector3.new(GEO.GAUGE + 0.2, GEO.RAIL_HEIGHT, cellLen + 0.25),
+				CFrame.new(sign * half * 0.45, GEO.RAIL_Y, -half * 0.45) * CFrame.Angles(0, -sign * math.rad(45), 0),
 				STEEL,
 				Enum.Material.Metal
 			)
 			return model, count
 		end
-		-- Lead straight across (x,z) from (0, +half) to (0, -half) plus 90-degree arc
-		-- from (0, -half) to (sign*half, -cellLen) so it joins nextCell(x+fx+rx, z+fz+rz).
-		for _, rx in { -2, 2 } do
-			add("Rail", Vector3.new(0.18, 0.26, cellLen + 0.25), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal)
-		end
-		if elev >= 1 then
+
+		local arcCenter = Vector3.new(sign * half, 0, -half)
+		local pStart = Vector3.new(0, 0, -half)
+		local pEnd = Vector3.new(sign * half, 0, -cellLen)
+		local arcChordCf = CFrame.lookAt((pStart + pEnd) * 0.5, pEnd)
+
+		if t == "Low" then
+			if elev >= 1 then
+				add(
+					"Pier",
+					Vector3.new(2.8, elevH, 2.8),
+					CFrame.new(0, -elevH * 0.5, 0),
+					CONCRETE,
+					Enum.Material.Concrete
+				)
+			else
+				add(
+					"BallastArc",
+					Vector3.new(7.4, GEO.BALLAST_HEIGHT, (pEnd - pStart).Magnitude + 1.4),
+					arcChordCf * CFrame.new(0, GEO.BALLAST_Y, 0),
+					deckColor,
+					deckMat
+				)
+			end
 			add(
-				"Pier",
-				Vector3.new(2.8, elevH, 2.8),
-				CFrame.new(0, -elevH * 0.5 - 0.35, 0),
-				CONCRETE,
-				Enum.Material.Concrete
+				"RailStrip",
+				Vector3.new(GEO.GAUGE + 0.2, GEO.RAIL_HEIGHT, cellLen + 0.25),
+				CFrame.new(0, GEO.RAIL_Y, 0),
+				STEEL,
+				Enum.Material.Metal
+			)
+			add(
+				"RailStripArc",
+				Vector3.new(GEO.GAUGE + 0.2, GEO.RAIL_HEIGHT, (pEnd - pStart).Magnitude + 0.6),
+				arcChordCf * CFrame.new(0, GEO.RAIL_Y, 0),
+				STEEL,
+				Enum.Material.Metal
+			)
+			return model, count
+		end
+
+		-- Medium (8 parts) and High (12 parts): twin lead rails + concentric inner/outer curved chords
+		for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
+			add(
+				"Rail",
+				Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, cellLen + 0.25),
+				CFrame.new(rx, GEO.RAIL_Y, 0),
+				STEEL,
+				Enum.Material.Metal
 			)
 		end
-		local arcCenter = Vector3.new(sign * half, 0, -half)
-		local arcSteps = 3
+
+		if elev >= 1 then
+			add("Pier", Vector3.new(2.8, elevH, 2.8), CFrame.new(0, -elevH * 0.5, 0), CONCRETE, Enum.Material.Concrete)
+			if t == "High" then
+				add(
+					"BallastArc",
+					Vector3.new(deckW + 0.8, GEO.BALLAST_HEIGHT, (pEnd - pStart).Magnitude + 1.4),
+					arcChordCf * CFrame.new(0, GEO.BALLAST_Y, 0),
+					deckColor,
+					deckMat
+				)
+				add(
+					"Parapet",
+					Vector3.new(0.45, 1.25, cellLen + 0.25),
+					CFrame.new(-sign * 3.6, 0.625, 0),
+					CONCRETE,
+					Enum.Material.Concrete
+				)
+			end
+		else
+			add(
+				"BallastArc",
+				Vector3.new(7.4, GEO.BALLAST_HEIGHT, (pEnd - pStart).Magnitude + 1.4),
+				arcChordCf * CFrame.new(0, GEO.BALLAST_Y, 0),
+				deckColor,
+				deckMat
+			)
+		end
+
+		local arcSteps = if t == "High" then 3 else 2
 		for stepIdx = 1, arcSteps do
 			local a0 = ((stepIdx - 1) / arcSteps) * (math.pi * 0.5)
 			local a1 = (stepIdx / arcSteps) * (math.pi * 0.5)
-			local am = (a0 + a1) * 0.5
-			local p0 = arcCenter + Vector3.new(-sign * half * math.cos(a0), 0, -half * math.sin(a0))
-			local p1 = arcCenter + Vector3.new(-sign * half * math.cos(a1), 0, -half * math.sin(a1))
-			local chordLen = (p1 - p0).Magnitude + 0.2
-			local mid = (p0 + p1) * 0.5
-			local cf = CFrame.lookAt(mid, p1)
-			add("Ballast", Vector3.new(6.8, 0.3, chordLen), cf * CFrame.new(0, 0.15, 0), deckColor, deckMat)
-			for _, rx in { -2, 2 } do
+			for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
 				local rRad = half - sign * rx
 				local rp0 = arcCenter + Vector3.new(-sign * rRad * math.cos(a0), 0, -rRad * math.sin(a0))
 				local rp1 = arcCenter + Vector3.new(-sign * rRad * math.cos(a1), 0, -rRad * math.sin(a1))
 				local rMid = (rp0 + rp1) * 0.5
 				add(
 					"Rail",
-					Vector3.new(0.18, 0.26, (rp1 - rp0).Magnitude + 0.25),
-					CFrame.lookAt(rMid, rp1) * CFrame.new(0, 0.45, 0),
+					Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, (rp1 - rp0).Magnitude + 0.35),
+					CFrame.lookAt(rMid, rp1) * CFrame.new(0, GEO.RAIL_Y, 0),
 					STEEL,
 					Enum.Material.Metal
 				)
 			end
-			if t ~= "Low" and stepIdx == 2 then
-				local sPos = arcCenter + Vector3.new(-sign * half * math.cos(am), 0, -half * math.sin(am))
-				add(
-					"Sleeper",
-					Vector3.new(5.2, 0.14, 0.45),
-					CFrame.lookAt(sPos, p1) * CFrame.new(0, 0.34, 0),
-					CONCRETE,
-					Enum.Material.Concrete
-				)
-			end
+		end
+
+		if t == "High" and elev == 0 then
+			local am = math.pi * 0.25
+			local tanDir = arcCenter + Vector3.new(-sign * half * math.cos(am + 0.05), 0, -half * math.sin(am + 0.05))
+			local sPos = arcCenter + Vector3.new(-sign * half * math.cos(am), 0, -half * math.sin(am))
+			add(
+				"Sleeper",
+				Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.45),
+				CFrame.new(0, GEO.SLEEPER_Y, 0),
+				SLEEPER,
+				Enum.Material.Concrete
+			)
+			add(
+				"Sleeper",
+				Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.45),
+				CFrame.lookAt(sPos, tanDir) * CFrame.new(0, GEO.SLEEPER_Y, 0),
+				SLEEPER,
+				Enum.Material.Concrete
+			)
 		end
 		return model, count
 	end
 
-	local len = cellLen + 0.25
-	local deckSize = if elev >= 1 then Vector3.new(7.4, 0.5, len) else Vector3.new(6.8, 0.3, len)
-	local ballast = add("Ballast", deckSize, CFrame.new(0, 0.15, 0), deckColor, deckMat)
+	local len = (if slope ~= 0 then math.sqrt(cellLen * cellLen + 144) else cellLen) + 0.25
+	local deckSize = Vector3.new(if elev >= 1 then 7.6 else 6.8, GEO.BALLAST_HEIGHT, len)
+	local ballast = add("Ballast", deckSize, CFrame.new(0, GEO.BALLAST_Y, 0), deckColor, deckMat)
 	model.PrimaryPart = ballast
 
 	if t == "Far" then
-		add("RailStrip", Vector3.new(4.2, 0.2, len), CFrame.new(0, 0.4, 0), STEEL, Enum.Material.Metal)
+		add(
+			"RailStrip",
+			Vector3.new(GEO.GAUGE + 0.2, GEO.RAIL_HEIGHT, len),
+			CFrame.new(0, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
 		return model, count
 	end
 
-	for _, rx in { -2, 2 } do
-		add("Rail", Vector3.new(0.18, 0.26, len), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal)
+	for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, len),
+			CFrame.new(rx, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
 	end
 
 	if elev >= 1 then
-		add(
-			"Pier",
-			Vector3.new(2.8, elevH, 2.8),
-			CFrame.new(0, -elevH * 0.5 - 0.35, 0),
-			CONCRETE,
-			Enum.Material.Concrete
-		)
+		local pierH = if slope ~= 0 then math.max(1, elevH - 6) else elevH
+		local pierCf = if slope ~= 0
+			then CFrame.Angles(-pitch, 0, 0) * CFrame.new(0, -pierH * 0.5, 0)
+			else CFrame.new(0, -pierH * 0.5, 0)
+		add("Pier", Vector3.new(2.8, pierH, 2.8), pierCf, CONCRETE, Enum.Material.Concrete)
 		if t == "Medium" or t == "High" then
-			for _, px in { -3.5, 3.5 } do
-				add("Parapet", Vector3.new(0.4, 1.3, len), CFrame.new(px, 0.65, 0), CONCRETE, Enum.Material.Concrete)
+			for _, px in { -3.6, 3.6 } do
+				add("Parapet", Vector3.new(0.45, 1.25, len), CFrame.new(px, 0.625, 0), CONCRETE, Enum.Material.Concrete)
 			end
 		end
 	end
 
 	local sleepers = if elev >= 1
-		then (if t == "Low" then 0 elseif t == "Medium" then 1 else 3)
+		then (if t == "Low" then 0 elseif t == "Medium" then 2 else 4)
 		elseif t == "Low" then 1
-		elseif t == "Medium" then 4
-		else 6
+		elseif t == "Medium" then 5
+		else 7
 	for s = 1, sleepers do
 		local zOff = -len * 0.4 + (s - 1) * (len * 0.8 / math.max(1, sleepers - 1))
 		if sleepers == 1 then
 			zOff = 0
 		end
-		add("Sleeper", Vector3.new(5.2, 0.14, 0.45), CFrame.new(0, 0.34, zOff), CONCRETE, Enum.Material.Concrete)
+		add(
+			"Sleeper",
+			Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.45),
+			CFrame.new(0, GEO.SLEEPER_Y, zOff),
+			SLEEPER,
+			Enum.Material.Concrete
+		)
 	end
 
 	if t == "High" then
-		add("CatenaryMast", Vector3.new(0.3, 10, 0.3), CFrame.new(-4.8, 5, 0), STEEL, Enum.Material.Metal)
-		add("CatenaryArm", Vector3.new(5.2, 0.2, 0.2), CFrame.new(-2.2, 9.6, 0), STEEL, Enum.Material.Metal)
+		add(
+			"CatenaryMast",
+			Vector3.new(0.32, GEO.CATENARY_MAST_HEIGHT, 0.32),
+			CFrame.new(GEO.CATENARY_MAST_X, GEO.CATENARY_MAST_HEIGHT * 0.5, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
+		add(
+			"CatenaryArm",
+			Vector3.new(6.0, 0.22, 0.22),
+			CFrame.new(-2.6, GEO.CATENARY_ARM_Y, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
 	end
 
 	return model, count
@@ -995,7 +1225,14 @@ function RailModelKit.buildLevelCrossing(tier: RailModelRules.QualityTier?): (Mo
 		return makePart(model, name, size, cf, color, mat, false)
 	end
 
-	local apron = add("Apron", Vector3.new(12, 0.25, 10), CFrame.new(0, 0.2, 0), CONCRETE, Enum.Material.Concrete)
+	local len = Config.GRID_SIZE + 0.25
+	local apron = add(
+		"Apron",
+		Vector3.new(12.4, GEO.BALLAST_HEIGHT, len),
+		CFrame.new(0, GEO.BALLAST_Y, 0),
+		CONCRETE,
+		Enum.Material.Concrete
+	)
 	model.PrimaryPart = apron
 
 	if t == "Far" then
@@ -1003,16 +1240,26 @@ function RailModelKit.buildLevelCrossing(tier: RailModelRules.QualityTier?): (Mo
 		return model, count
 	end
 
+	for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, len),
+			CFrame.new(rx, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal
+		)
+	end
+
 	for _, side in { -1, 1 } do
 		add("Post", Vector3.new(0.4, 5.2, 0.4), CFrame.new(side * 5.2, 2.6, side * 4.5), STEEL, Enum.Material.Metal)
-		add(
-			"StopLamp",
-			Vector3.new(0.5, 0.5, 0.3),
-			CFrame.new(side * 5.2, 4.4, side * 4.2),
-			TAIL_LAMP,
-			Enum.Material.Neon
-		)
 		if t == "Medium" or t == "High" then
+			add(
+				"StopLamp",
+				Vector3.new(0.5, 0.5, 0.3),
+				CFrame.new(side * 5.2, 4.4, side * 4.2),
+				TAIL_LAMP,
+				Enum.Material.Neon
+			)
 			add(
 				"GateArm",
 				Vector3.new(5.4, 0.2, 0.2),
@@ -1052,7 +1299,15 @@ function RailModelKit.buildLevelCrossing(tier: RailModelRules.QualityTier?): (Mo
 			)
 		end
 	end
-	add("SignPlate", Vector3.new(1.8, 0.6, 0.15), CFrame.new(-5.2, 3.6, -4.3), AMBER_LED, Enum.Material.SmoothPlastic)
+	if t == "Low" then
+		add(
+			"SignPlate",
+			Vector3.new(1.8, 0.6, 0.15),
+			CFrame.new(-5.2, 3.6, -4.3),
+			AMBER_LED,
+			Enum.Material.SmoothPlastic
+		)
+	end
 
 	return model, count
 end

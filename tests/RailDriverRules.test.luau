@@ -33,4 +33,15 @@ check("canBoard rejects when car is full (4)", not Rules.canBoard(true, 0, 4))
 check("canBoard rejects when moving", not Rules.canBoard(true, 2, 0))
 check("canBoard rejects when doors closed", not Rules.canBoard(false, 0, 0))
 
+-- Master Controller notch & speedometer helpers
+local tEB, bEB, lEB = Rules.notchToControls(-4)
+check("notch -4 maps to EB full brake", tEB == 0 and bEB == 1 and lEB == "EB")
+local tN, bN, lN = Rules.notchToControls(0)
+check("notch 0 maps to Neutral", tN == 0 and bN == 0 and lN == "N")
+local tP4, bP4, lP4 = Rules.notchToControls(4)
+check("notch +4 maps to P4 full throttle", tP4 == 1 and bP4 == 0 and lP4 == "P4")
+local tNan, bNan, lNan = Rules.notchToControls(0 / 0)
+check("NaN notch safely clamps to N", tNan == 0 and bNan == 0 and lNan == "N")
+check("speedToKmh converts cruise speed (16 -> 64 km/h)", Rules.speedToKmh(16) == 64 and Rules.speedToKmh(0 / 0) == 0)
+
 print(string.format("RailDriverRules: %d checks passed", checks))

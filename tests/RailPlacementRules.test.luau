@@ -90,10 +90,51 @@ local snapList = {
 	{ x = 30, z = 30, heading = 0, shape = "CurveRight" },
 	{ x = 40, z = 40, heading = 90, shape = "CurveLeft" },
 }
-check("snapHeading aligns to straight exit", Rules.snapHeading(20, 19, snapList, 90) == 0)
-check("snapHeading aligns to CurveRight exit", Rules.snapHeading(31, 29, snapList, 0) == 90)
-check("snapHeading aligns to CurveLeft exit", Rules.snapHeading(41, 39, snapList, 180) == 0)
-check("snapHeading falls back when unaligned", Rules.snapHeading(50, 50, snapList, 270) == 270)
+local hStr, snapStr = Rules.snapHeading(20, 19, snapList, 90)
+check("snapHeading aligns to straight exit", hStr == 0 and snapStr)
+local hRear, snapRear = Rules.snapHeading(20, 21, snapList, 90)
+check("snapHeading aligns to rear entry approach", hRear == 0 and snapRear)
+local hCR, snapCR = Rules.snapHeading(31, 29, snapList, 0)
+check("snapHeading aligns to CurveRight exit", hCR == 90 and snapCR)
+local hCL, snapCL = Rules.snapHeading(41, 39, snapList, 180)
+check("snapHeading aligns to CurveLeft exit", hCL == 0 and snapCL)
+local snapStations = {
+	{ anchorX = 60, anchorZ = 60, heading = 90, kind = "SmallHalt" },
+	{ anchorX = 80, anchorZ = 80, heading = 0, kind = "Terminal" },
+}
+local hStnIn, snapStnIn = Rules.snapHeading(59, 60, {}, 0, snapStations)
+check("snapHeading aligns to station entry approach", hStnIn == 90 and snapStnIn)
+local hStnOut, snapStnOut = Rules.snapHeading(74, 60, {}, 0, snapStations)
+check("snapHeading aligns to SmallHalt exit approach", hStnOut == 90 and snapStnOut)
+local hTermBack, snapTermBack = Rules.snapHeading(80, 66, {}, 180, snapStations)
+check("Terminal does not expose rear exit snap", hTermBack == 180 and not snapTermBack)
+local hNone, snapNone = Rules.snapHeading(50, 50, snapList, 270, snapStations)
+check("snapHeading falls back when unaligned", hNone == 270 and not snapNone)
+
+-- Elevation ramp slope detection
+local rampExisting = {
+	{ x = 10, z = 10, heading = 0, shape = "Straight", elevation = 0 },
+	{ x = 10, z = 8, heading = 0, shape = "Straight", elevation = 1 },
+	{ x = 20, z = 20, heading = 0, shape = "Straight", elevation = 1 },
+	{ x = 20, z = 18, heading = 0, shape = "Straight", elevation = 0 },
+}
+check(
+	"rampSlopeForSegment detects upward ramp (0 -> 1)",
+	Rules.rampSlopeForSegment({ x = 10, z = 9, heading = 0, shape = "Straight", elevation = 1 }, rampExisting) == 1
+)
+check(
+	"rampSlopeForSegment detects downward ramp (1 -> 0)",
+	Rules.rampSlopeForSegment({ x = 20, z = 19, heading = 0, shape = "Straight", elevation = 1 }, rampExisting) == -1
+)
+check(
+	"rampSlopeForSegment returns 0 for ground or curved segments",
+	Rules.rampSlopeForSegment({ x = 10, z = 9, heading = 0, shape = "Straight", elevation = 0 }, rampExisting) == 0
+		and Rules.rampSlopeForSegment(
+				{ x = 10, z = 9, heading = 0, shape = "CurveRight", elevation = 1 },
+				rampExisting
+			)
+			== 0
+)
 
 -- Auto level-crossing resolution over roads
 local shClear, okClearRoad, _ = Rules.resolveShapeForRoad("CurveLeft", false, false)

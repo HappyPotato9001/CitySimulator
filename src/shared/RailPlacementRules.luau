@@ -13,6 +13,14 @@ export type SegmentRef = {
 	z: number,
 	heading: number,
 	shape: string,
+	elevation: number?,
+}
+
+export type StationRef = {
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string?,
 }
 
 RailPlacementRules.SEGMENT_CORRIDOR_HALF_WIDTH = 1 -- 3 cells (12 studs) wide
@@ -207,14 +215,74 @@ function RailPlacementRules.straightChain(
 	return out, heading
 end
 
-function RailPlacementRules.snapHeading(x: number, z: number, existing: { SegmentRef }, fallbackHeading: number): number
+function RailPlacementRules.snapHeading(
+	x: number,
+	z: number,
+	existing: { SegmentRef },
+	fallbackHeading: number,
+	stations: { StationRef }?
+): (number, boolean)
+	-- 1. Forward exit of an existing segment
 	for _, seg in existing do
 		local nx, nz, nh = RailPlacementRules.nextCell(seg.x, seg.z, seg.heading, seg.shape)
 		if nx == x and nz == z and RailPlacementRules.VALID_HEADINGS[nh] then
-			return nh
+			return nh, true
 		end
 	end
-	return fallbackHeading
+	-- 2. Rear entry approach of an existing segment
+	for _, seg in existing do
+		local fx, fz = RailPlacementRules.headingVector(seg.heading)
+		if seg.x - fx == x and seg.z - fz == z and RailPlacementRules.VALID_HEADINGS[seg.heading] then
+			return seg.heading, true
+		end
+	end
+	-- 3. Station entry/exit approaches
+	if stations then
+		for _, stn in stations do
+			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
+				local fx, fz = RailPlacementRules.headingVector(stn.heading)
+				if stn.anchorX - fx == x and stn.anchorZ - fz == z then
+					return stn.heading, true
+				end
+				if stn.kind ~= "Terminal" then
+					local exitX = stn.anchorX + fx * RailPlacementRules.SMALL_HALT_LENGTH
+					local exitZ = stn.anchorZ + fz * RailPlacementRules.SMALL_HALT_LENGTH
+					if exitX == x and exitZ == z then
+						return stn.heading, true
+					end
+				end
+			end
+		end
+	end
+	return fallbackHeading, false
+end
+
+function RailPlacementRules.rampSlopeForSegment(seg: SegmentRef, existing: { SegmentRef }): number
+	local elev = seg.elevation or 0
+	if seg.shape ~= "Straight" or elev < 1 then
+		return 0
+	end
+	local lowIn = false
+	local lowOut = false
+	local outX, outZ, outH = RailPlacementRules.nextCell(seg.x, seg.z, seg.heading, seg.shape)
+	for _, other in existing do
+		local otherElev = other.elevation or 0
+		if otherElev == elev - 1 then
+			local nx, nz, nh = RailPlacementRules.nextCell(other.x, other.z, other.heading, other.shape)
+			if nx == seg.x and nz == seg.z and nh == seg.heading then
+				lowIn = true
+			end
+			if other.x == outX and other.z == outZ and other.heading == outH then
+				lowOut = true
+			end
+		end
+	end
+	if lowIn and not lowOut then
+		return 1
+	elseif lowOut and not lowIn then
+		return -1
+	end
+	return 0
 end
 
 function RailPlacementRules.isValidElevation(elevation: any): boolean

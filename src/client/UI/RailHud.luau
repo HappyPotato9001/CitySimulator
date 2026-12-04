@@ -1,0 +1,851 @@
+--!strict
+--[[
+	Dedicated Rail HUD components (Driver Cab HUD, Citizen Boarding Prompt,
+	Passenger HUD, Track Placement Helper Strip, and Rail Lines & Spawn Drawer).
+	Strictly uses Theme tokens and Components helpers with >= 44x44 px targets.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local Components = require(script.Parent.Components)
+
+local RailHud = {}
+
+export type DriverState = {
+	visible: boolean,
+	kmh: number,
+	limitKmh: number,
+	speedRatio: number,
+	notchLabel: string,
+	reverserLabel: string,
+	signalAspect: string,
+	nextStation: string,
+	nextDistance: number,
+	atBerth: boolean,
+	doorsOpen: boolean,
+	lightsOn: boolean,
+	camMode: string,
+}
+
+export type PassengerState = {
+	visible: boolean,
+	trainName: string,
+	nextStation: string,
+	doorsOpen: boolean,
+	camMode: string,
+}
+
+export type BoardPromptState = {
+	visible: boolean,
+	hasDriver: boolean,
+	busy: boolean,
+}
+
+export type PlacementBarState = {
+	active: boolean,
+	label: string,
+	action: string,
+	heading: number,
+	elevation: number,
+	snapped: boolean,
+	isCrossing: boolean,
+	isRamp: boolean,
+	valid: boolean,
+	touchDraft: boolean,
+	dockContextOpen: boolean,
+}
+
+export type StationSummary = {
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string,
+	label: string,
+}
+
+export type LineSummary = {
+	id: string,
+	trainCount: number,
+	dwellSeconds: number,
+	headwaySeconds: number,
+	stopSummary: string,
+	status: string,
+}
+
+export type DrawerState = {
+	open: boolean,
+	loading: boolean,
+	activeTrains: number,
+	maxTrains: number,
+	stations: { StationSummary },
+	lines: { LineSummary },
+	message: string?,
+	isError: boolean?,
+}
+
+export type Callbacks = {
+	onThrottleStep: () -> (),
+	onThrottleHoldStart: () -> (),
+	onThrottleHoldEnd: () -> (),
+	onBrakeStep: () -> (),
+	onBrakeHoldStart: () -> (),
+	onBrakeHoldEnd: () -> (),
+	onEmergencyStop: () -> (),
+	onToggleDoors: () -> (),
+	onHorn: () -> (),
+	onToggleLights: () -> (),
+	onToggleView: () -> (),
+	onExitTrain: () -> (),
+	onBoardTrain: () -> (),
+	onRotateRail: () -> (),
+	onElevStep: (number) -> (),
+	onConfirmRailTouch: () -> (),
+	onCancelRailTouch: () -> (),
+	onToggleLinesDrawer: () -> (),
+	onRefreshOverview: () -> (),
+	onSpawnTrain: () -> (),
+	onDespawnTrains: () -> (),
+	onCreateLine: ({ { x: number, z: number } }) -> (),
+	onDeleteLine: (string) -> (),
+}
+
+export type RailHudHandle = {
+	updateDriver: (DriverState) -> (),
+	updatePassenger: (PassengerState) -> (),
+	updateBoardPrompt: (BoardPromptState) -> (),
+	updatePlacement: (PlacementBarState) -> (),
+	updateDrawer: (DrawerState) -> (),
+	isDrawerOpen: () -> boolean,
+}
+
+local function makePill(parent: Instance, name: string, width: number, height: number, bg: Color3): TextLabel
+	local pill = Instance.new("TextLabel")
+	pill.Name = name
+	pill.Size = UDim2.fromOffset(width, height)
+	pill.BackgroundColor3 = bg
+	pill.BackgroundTransparency = 0.08
+	pill.BorderSizePixel = 0
+	pill.Font = Theme.Font.bold
+	pill.TextSize = Theme.TextSize.xs
+	pill.TextColor3 = Theme.Colors.text
+	pill.Text = ""
+	Theme.applyCorner(pill, Theme.Radius.sm)
+	Theme.applyStroke(pill, Theme.Colors.stroke, Theme.Stroke.hairline)
+	pill.Parent = parent
+	return pill
+end
+
+local function makeSpacer(parent: Instance, name: string, width: number, layoutOrder: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.Size = UDim2.fromOffset(width, 28)
+	f.BackgroundTransparency = 1
+	f.LayoutOrder = layoutOrder
+	f.Parent = parent
+	return f
+end
+
+function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
+	----------------------------------------------------------------------
+	-- 1. Driver Cab HUD (bottom-center, above ModeBar)
+	----------------------------------------------------------------------
+	local driverPanel = Components.panel(
+		cityHud,
+		"RailDriverHud",
+		UDim2.new(1, -Theme.Space.xl, 0, 118),
+		UDim2.new(0.5, 0, 1, -72),
+		true,
+		true
+	)
+	driverPanel.AnchorPoint = Vector2.new(0.5, 1)
+	driverPanel.ZIndex = 30
+	driverPanel.Visible = false
+	Theme.applyPadding(driverPanel, Theme.Space.sm)
+	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
+	if driverBounds then
+		driverBounds.MaxSize = Vector2.new(720, 118)
+	end
+
+	local topRow = Instance.new("Frame")
+	topRow.Name = "TelemetryRow"
+	topRow.Size = UDim2.new(1, 0, 0, 48)
+	topRow.BackgroundTransparency = 1
+	topRow.Parent = driverPanel
+
+	local topLayout = Instance.new("UIListLayout")
+	topLayout.FillDirection = Enum.FillDirection.Horizontal
+	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	topLayout.Padding = UDim.new(0, Theme.Space.sm)
+	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	topLayout.Parent = topRow
+
+	-- Speedometer block
+	local speedBox = Instance.new("Frame")
+	speedBox.Name = "SpeedBox"
+	speedBox.Size = UDim2.fromOffset(144, 46)
+	speedBox.BackgroundColor3 = Theme.Colors.bgAlt
+	speedBox.BackgroundTransparency = 0.2
+	speedBox.LayoutOrder = 1
+	Theme.applyCorner(speedBox, Theme.Radius.sm)
+	Theme.applyPadding(speedBox, Theme.Space.xs)
+	speedBox.Parent = topRow
+
+	local speedText =
+		Components.label(speedBox, "SpeedText", "00 km/h", UDim2.fromOffset(82, 22), UDim2.fromOffset(2, 0))
+	speedText.Font = Theme.Font.mono
+	speedText.TextSize = Theme.TextSize.md
+
+	local limitText =
+		Components.label(speedBox, "LimitText", "LIM 64", UDim2.fromOffset(52, 22), UDim2.fromOffset(82, 0))
+	limitText.Font = Theme.Font.mono
+	limitText.TextSize = Theme.TextSize.xs
+	limitText.TextColor3 = Theme.Colors.textDim
+	limitText.TextXAlignment = Enum.TextXAlignment.Right
+
+	local speedBar = Components.progressBar(speedBox, "SpeedBar", 0, Theme.Colors.accent)
+	speedBar.Position = UDim2.fromOffset(2, 28)
+	speedBar.Size = UDim2.new(1, -4, 0, 8)
+	local speedFill = speedBar:FindFirstChild("Fill") :: Frame?
+
+	-- Master Controller + Reverser pills
+	local notchPill = makePill(topRow, "NotchPill", 54, 34, Theme.Colors.accentSoft)
+	notchPill.LayoutOrder = 2
+	notchPill.Font = Theme.Font.mono
+	notchPill.TextSize = Theme.TextSize.md
+	notchPill.Text = "N"
+
+	local revPill = makePill(topRow, "ReverserPill", 48, 34, Theme.Colors.bgAlt)
+	revPill.LayoutOrder = 3
+	revPill.Font = Theme.Font.mono
+	revPill.Text = "FWD"
+
+	-- Signal aspect badge (colorblind-safe symbol + label)
+	local signalPill = makePill(topRow, "SignalPill", 104, 34, Theme.Colors.overlayHigh)
+	signalPill.LayoutOrder = 4
+	signalPill.Text = "● CLEAR"
+
+	-- Next station + Berth pill
+	local stationInfo =
+		Components.label(topRow, "NextStation", "Next: Terminus", UDim2.new(1, -448, 0, 34), UDim2.new())
+	stationInfo.LayoutOrder = 5
+	stationInfo.Font = Theme.Font.medium
+	stationInfo.TextSize = Theme.TextSize.xs
+	stationInfo.TextColor3 = Theme.Colors.textDim
+	stationInfo.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local berthPill = makePill(topRow, "BerthPill", 64, 30, Theme.Colors.success)
+	berthPill.LayoutOrder = 6
+	berthPill.Text = "✓ BERTH"
+	berthPill.Visible = false
+
+	local function bindCenteredScroll(scroll: ScrollingFrame, layout: UIListLayout)
+		local function syncAlign()
+			local fit = layout.AbsoluteContentSize.X <= scroll.AbsoluteWindowSize.X
+			layout.HorizontalAlignment = if fit then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
+		end
+		scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(syncAlign)
+		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncAlign)
+		syncAlign()
+	end
+
+	-- Bottom Action Row (scrollable horizontally so narrow screens never clip)
+	local actionScroll = Components.scrollArea(driverPanel, "Actions", UDim2.new(1, 0, 0, 48))
+	actionScroll.Position = UDim2.fromOffset(0, 54)
+	actionScroll.ScrollingDirection = Enum.ScrollingDirection.X
+	actionScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	actionScroll.ScrollBarThickness = 2
+
+	local actionLayout = Instance.new("UIListLayout")
+	actionLayout.FillDirection = Enum.FillDirection.Horizontal
+	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	actionLayout.Padding = UDim.new(0, Theme.Space.xs)
+	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	actionLayout.Parent = actionScroll
+	bindCenteredScroll(actionScroll, actionLayout)
+
+	local brakeBtn = Components.button(actionScroll, "Brake", "Brake -", UDim2.fromOffset(74, 44))
+	brakeBtn.LayoutOrder = 1
+	local throttleBtn = Components.button(actionScroll, "Throttle", "Throttle +", UDim2.fromOffset(88, 44), "primary")
+	throttleBtn.LayoutOrder = 2
+	local eStopBtn = Components.button(actionScroll, "EStop", "E-STOP", UDim2.fromOffset(70, 44))
+	eStopBtn.LayoutOrder = 3
+	eStopBtn.TextColor3 = Theme.Colors.warning
+
+	local sep1 = Components.separator(actionScroll, 4)
+	sep1.Parent = actionScroll
+
+	local doorsBtn = Components.button(actionScroll, "Doors", "Doors: Open", UDim2.fromOffset(92, 44))
+	doorsBtn.LayoutOrder = 5
+	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(72, 44))
+	hornBtn.LayoutOrder = 6
+	local lightsBtn = Components.button(actionScroll, "Lights", "Lights: On", UDim2.fromOffset(82, 44))
+	lightsBtn.LayoutOrder = 7
+	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(86, 44))
+	viewBtn.LayoutOrder = 8
+	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(72, 44))
+	exitBtn.LayoutOrder = 9
+	exitBtn.TextColor3 = Theme.Colors.danger
+
+	brakeBtn.MouseButton1Down:Connect(cb.onBrakeHoldStart)
+	brakeBtn.MouseButton1Up:Connect(cb.onBrakeHoldEnd)
+	brakeBtn.MouseLeave:Connect(cb.onBrakeHoldEnd)
+	brakeBtn.Activated:Connect(cb.onBrakeStep)
+
+	throttleBtn.MouseButton1Down:Connect(cb.onThrottleHoldStart)
+	throttleBtn.MouseButton1Up:Connect(cb.onThrottleHoldEnd)
+	throttleBtn.MouseLeave:Connect(cb.onThrottleHoldEnd)
+	throttleBtn.Activated:Connect(cb.onThrottleStep)
+
+	eStopBtn.Activated:Connect(cb.onEmergencyStop)
+	doorsBtn.Activated:Connect(cb.onToggleDoors)
+	hornBtn.Activated:Connect(cb.onHorn)
+	lightsBtn.Activated:Connect(cb.onToggleLights)
+	viewBtn.Activated:Connect(cb.onToggleView)
+	exitBtn.Activated:Connect(cb.onExitTrain)
+
+	----------------------------------------------------------------------
+	-- 2. Citizen Boarding Prompt & Compact Passenger Bar
+	----------------------------------------------------------------------
+	local boardBtn =
+		Components.button(cityHud, "DriveTrainPromptBtn", "Drive Train", UDim2.fromOffset(188, 48), "primary")
+	boardBtn.AnchorPoint = Vector2.new(0.5, 1)
+	boardBtn.Position = UDim2.new(0.5, 0, 1, -76)
+	boardBtn.Visible = false
+	boardBtn.ZIndex = 32
+	boardBtn.Activated:Connect(cb.onBoardTrain)
+
+	local passengerPanel = Components.panel(
+		cityHud,
+		"RailPassengerHud",
+		UDim2.new(1, -Theme.Space.xl, 0, 62),
+		UDim2.new(0.5, 0, 1, -72),
+		true,
+		true
+	)
+	passengerPanel.AnchorPoint = Vector2.new(0.5, 1)
+	passengerPanel.ZIndex = 30
+	passengerPanel.Visible = false
+	Theme.applyPadding(passengerPanel, Theme.Space.sm)
+	local passBounds = passengerPanel:FindFirstChildOfClass("UISizeConstraint")
+	if passBounds then
+		passBounds.MaxSize = Vector2.new(560, 62)
+	end
+
+	local passRow = Instance.new("Frame")
+	passRow.Size = UDim2.fromScale(1, 1)
+	passRow.BackgroundTransparency = 1
+	passRow.Parent = passengerPanel
+	local passLayout = Instance.new("UIListLayout")
+	passLayout.FillDirection = Enum.FillDirection.Horizontal
+	passLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	passLayout.Padding = UDim.new(0, Theme.Space.sm)
+	passLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	passLayout.Parent = passRow
+
+	local passInfo = Components.label(passRow, "Info", "Express Shuttle", UDim2.new(1, -264, 0, 40), UDim2.new())
+	passInfo.LayoutOrder = 1
+	passInfo.TextSize = Theme.TextSize.sm
+	passInfo.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local passDoorBadge = makePill(passRow, "DoorsBadge", 78, 32, Theme.Colors.bgAlt)
+	passDoorBadge.LayoutOrder = 2
+	passDoorBadge.Text = "OPEN"
+
+	local passViewBtn = Components.button(passRow, "View", "View", UDim2.fromOffset(82, 44))
+	passViewBtn.LayoutOrder = 3
+	passViewBtn.Activated:Connect(cb.onToggleView)
+
+	local passExitBtn = Components.button(passRow, "Exit", "Exit (F)", UDim2.fromOffset(78, 44))
+	passExitBtn.LayoutOrder = 4
+	passExitBtn.TextColor3 = Theme.Colors.danger
+	passExitBtn.Activated:Connect(cb.onExitTrain)
+
+	----------------------------------------------------------------------
+	-- 3. Track Placement Helper Strip (Manager mode while rail tool active)
+	----------------------------------------------------------------------
+	local placeBar = Components.panel(
+		cityHud,
+		"RailPlacementBar",
+		UDim2.new(1, -Theme.Space.xl, 0, 58),
+		UDim2.new(0.5, 0, 1, -86),
+		true,
+		true
+	)
+	placeBar.AnchorPoint = Vector2.new(0.5, 1)
+	placeBar.ZIndex = 24
+	placeBar.Visible = false
+	Theme.applyPadding(placeBar, Theme.Space.xs)
+	local placeBounds = placeBar:FindFirstChildOfClass("UISizeConstraint")
+	if placeBounds then
+		placeBounds.MaxSize = Vector2.new(760, 58)
+	end
+
+	local placeScroll = Components.scrollArea(placeBar, "Scroll", UDim2.fromScale(1, 1))
+	placeScroll.ScrollingDirection = Enum.ScrollingDirection.X
+	placeScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+	placeScroll.ScrollBarThickness = 2
+	local placeLayout = Instance.new("UIListLayout")
+	placeLayout.FillDirection = Enum.FillDirection.Horizontal
+	placeLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	placeLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	placeLayout.Padding = UDim.new(0, Theme.Space.xs)
+	placeLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	placeLayout.Parent = placeScroll
+	bindCenteredScroll(placeScroll, placeLayout)
+
+	local pieceTitle = Components.label(placeScroll, "Piece", "Rail Track", UDim2.fromOffset(112, 36), UDim2.new())
+	pieceTitle.LayoutOrder = 1
+	pieceTitle.Font = Theme.Font.bold
+	pieceTitle.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local rotPill = makePill(placeScroll, "RotPill", 48, 32, Theme.Colors.bgAlt)
+	rotPill.LayoutOrder = 2
+	rotPill.Font = Theme.Font.mono
+	rotPill.Text = "0°"
+
+	local elevPill = makePill(placeScroll, "ElevPill", 86, 32, Theme.Colors.bgAlt)
+	elevPill.LayoutOrder = 3
+	elevPill.Text = "Ground"
+
+	local statusPill = makePill(placeScroll, "StatusPill", 78, 32, Theme.Colors.accentSoft)
+	statusPill.LayoutOrder = 4
+	statusPill.Text = "READY"
+
+	local rotBtn = Components.button(placeScroll, "Rotate", "Rotate", UDim2.fromOffset(66, 44))
+	rotBtn.LayoutOrder = 5
+	rotBtn.Activated:Connect(cb.onRotateRail)
+
+	local elevDownBtn = Components.button(placeScroll, "ElevDown", "Height -", UDim2.fromOffset(72, 44))
+	elevDownBtn.LayoutOrder = 6
+	elevDownBtn.Activated:Connect(function()
+		cb.onElevStep(-1)
+	end)
+
+	local elevUpBtn = Components.button(placeScroll, "ElevUp", "Height +", UDim2.fromOffset(72, 44))
+	elevUpBtn.LayoutOrder = 7
+	elevUpBtn.Activated:Connect(function()
+		cb.onElevStep(1)
+	end)
+
+	local linesToggleBtn = Components.button(placeScroll, "Lines", "Lines", UDim2.fromOffset(58, 44))
+	linesToggleBtn.LayoutOrder = 8
+	linesToggleBtn.Activated:Connect(cb.onToggleLinesDrawer)
+
+	local touchCancelBtn = Components.button(placeScroll, "TouchCancel", "Cancel", UDim2.fromOffset(66, 44))
+	touchCancelBtn.LayoutOrder = 9
+	touchCancelBtn.TextColor3 = Theme.Colors.danger
+	touchCancelBtn.Visible = false
+	touchCancelBtn.Activated:Connect(cb.onCancelRailTouch)
+
+	local touchConfirmBtn = Components.button(placeScroll, "TouchConfirm", "Build", UDim2.fromOffset(72, 44), "primary")
+	touchConfirmBtn.LayoutOrder = 10
+	touchConfirmBtn.Visible = false
+	touchConfirmBtn.Activated:Connect(cb.onConfirmRailTouch)
+
+	local currentPlaceBottomOffset = -86
+
+	----------------------------------------------------------------------
+	-- 4. Rail Lines & Spawn Drawer (Top-right, safe inside CoreUISafeInsets)
+	----------------------------------------------------------------------
+	local drawer = Components.panel(
+		cityHud,
+		"RailLinesDrawer",
+		UDim2.fromOffset(332, 392),
+		UDim2.new(1, -Theme.Space.md, 0, Theme.Layout.topBarHeight + Theme.Space.md),
+		true,
+		true
+	)
+	drawer.AnchorPoint = Vector2.new(1, 0)
+	drawer.ZIndex = 36
+	drawer.Visible = false
+	Theme.applyPadding(drawer, Theme.Space.sm)
+
+	local drawerBounds = drawer:FindFirstChildOfClass("UISizeConstraint")
+	local function updateDrawerBounds()
+		if not drawerBounds then
+			return
+		end
+		local cam = Workspace.CurrentCamera
+		local view = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+		local topY = Theme.Layout.topBarHeight + Theme.Space.md
+		local maxW = math.max(260, view.X - Theme.Space.lg)
+		local maxH = math.max(200, view.Y - topY - Theme.Layout.toolbarHeight - Theme.Space.xl)
+		drawerBounds.MaxSize = Vector2.new(math.min(340, maxW), maxH)
+	end
+	updateDrawerBounds()
+	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(updateDrawerBounds)
+
+	local drawerHeader = Instance.new("Frame")
+	drawerHeader.Size = UDim2.new(1, 0, 0, 44)
+	drawerHeader.BackgroundTransparency = 1
+	drawerHeader.Parent = drawer
+
+	local drawerTitle =
+		Components.label(drawerHeader, "Title", "Rail Lines & Fleet", UDim2.new(1, -96, 1, 0), UDim2.new())
+	drawerTitle.Font = Theme.Font.bold
+	drawerTitle.TextSize = Theme.TextSize.md
+
+	local refreshDrawerBtn = Components.button(drawerHeader, "Refresh", "↻", UDim2.fromOffset(44, 44))
+	refreshDrawerBtn.Position = UDim2.new(1, -92, 0, 0)
+	refreshDrawerBtn.Activated:Connect(cb.onRefreshOverview)
+
+	local closeDrawerBtn = Components.button(drawerHeader, "Close", "×", UDim2.fromOffset(44, 44))
+	closeDrawerBtn.Position = UDim2.new(1, -44, 0, 0)
+	closeDrawerBtn.Activated:Connect(cb.onToggleLinesDrawer)
+
+	local fleetBar = Instance.new("Frame")
+	fleetBar.Name = "FleetBar"
+	fleetBar.Position = UDim2.fromOffset(0, 48)
+	fleetBar.Size = UDim2.new(1, 0, 0, 48)
+	fleetBar.BackgroundColor3 = Theme.Colors.bgAlt
+	fleetBar.BackgroundTransparency = 0.2
+	Theme.applyCorner(fleetBar, Theme.Radius.sm)
+	Theme.applyPadding(fleetBar, Theme.Space.xs)
+	fleetBar.Parent = drawer
+
+	local fleetLabel =
+		Components.label(fleetBar, "Cap", "Trains: 0 / 2", UDim2.new(1, -184, 1, 0), UDim2.fromOffset(4, 0))
+	fleetLabel.Font = Theme.Font.mono
+	fleetLabel.TextSize = Theme.TextSize.xs
+
+	local spawnBtn = Components.button(fleetBar, "Spawn", "Spawn Train", UDim2.fromOffset(96, 44), "primary")
+	spawnBtn.Position = UDim2.new(1, -176, 0, -2)
+	spawnBtn.TextSize = Theme.TextSize.xs
+	spawnBtn.Activated:Connect(cb.onSpawnTrain)
+
+	local despawnBtn = Components.button(fleetBar, "Despawn", "Despawn", UDim2.fromOffset(76, 44))
+	despawnBtn.Position = UDim2.new(1, -76, 0, -2)
+	despawnBtn.TextSize = Theme.TextSize.xs
+	despawnBtn.Activated:Connect(cb.onDespawnTrains)
+
+	local feedbackLbl = Components.label(drawer, "Feedback", "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 100))
+	feedbackLbl.TextSize = Theme.TextSize.xs
+	feedbackLbl.TextColor3 = Theme.Colors.textDim
+	feedbackLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local drawerScroll = Components.scrollArea(drawer, "BodyScroll", UDim2.new(1, 0, 1, -126))
+	drawerScroll.Position = UDim2.fromOffset(0, 124)
+	local scrollLayout = Instance.new("UIListLayout")
+	scrollLayout.FillDirection = Enum.FillDirection.Vertical
+	scrollLayout.Padding = UDim.new(0, Theme.Space.xs)
+	scrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	scrollLayout.Parent = drawerScroll
+
+	local selectedStops: { [string]: { x: number, z: number } } = {}
+	local selectedOrder: { string } = {}
+	local drawerItems: { Instance } = {}
+
+	local function clearDrawerItems()
+		for _, item in drawerItems do
+			item:Destroy()
+		end
+		table.clear(drawerItems)
+	end
+
+	local function stopKey(x: number, z: number): string
+		return string.format("%d,%d", x, z)
+	end
+
+	----------------------------------------------------------------------
+	-- Public update API
+	----------------------------------------------------------------------
+	local handle: RailHudHandle = {
+		updateDriver = function(st: DriverState)
+			driverPanel.Visible = st.visible
+			if not st.visible then
+				return
+			end
+			speedText.Text = string.format("%02d km/h", st.kmh)
+			limitText.Text = string.format("LIM %d", st.limitKmh)
+			if speedFill then
+				speedFill.Size = UDim2.fromScale(math.clamp(st.speedRatio, 0, 1), 1)
+				speedFill.BackgroundColor3 = if st.speedRatio > 0.9 then Theme.Colors.warning else Theme.Colors.accent
+			end
+			notchPill.Text = st.notchLabel
+			notchPill.BackgroundColor3 = if st.notchLabel == "EB"
+				then Theme.Colors.danger
+				elseif string.sub(st.notchLabel, 1, 1) == "B" then Theme.Colors.warning
+				elseif string.sub(st.notchLabel, 1, 1) == "P" then Theme.Colors.accentSoft
+				else Theme.Colors.bgAlt
+			revPill.Text = st.reverserLabel
+			if st.signalAspect == "STOP" then
+				signalPill.Text = "■ STOP"
+				signalPill.BackgroundColor3 = Theme.Colors.overlayAlert
+			elseif st.signalAspect == "CAUTION" then
+				signalPill.Text = "▲ CAUTION"
+				signalPill.BackgroundColor3 = Theme.Colors.overlayMid
+			else
+				signalPill.Text = "● CLEAR"
+				signalPill.BackgroundColor3 = Theme.Colors.overlayHigh
+			end
+			stationInfo.Text = string.format("Next: %s (%.0fm)", st.nextStation, st.nextDistance)
+			berthPill.Visible = st.atBerth
+			doorsBtn.Text = if st.doorsOpen then "Doors: Open" else "Doors: Shut"
+			Components.setSelected(doorsBtn, st.doorsOpen)
+			lightsBtn.Text = if st.lightsOn then "Lights: On" else "Lights: Off"
+			Components.setSelected(lightsBtn, st.lightsOn)
+			viewBtn.Text = "View: " .. st.camMode
+		end,
+
+		updatePassenger = function(st: PassengerState)
+			passengerPanel.Visible = st.visible
+			if not st.visible then
+				return
+			end
+			passInfo.Text = string.format("%s · Next: %s", st.trainName, st.nextStation)
+			passDoorBadge.Text = if st.doorsOpen then "OPEN" else "SHUT"
+			passDoorBadge.BackgroundColor3 = if st.doorsOpen then Theme.Colors.overlayHigh else Theme.Colors.bgAlt
+			passViewBtn.Text = "View: " .. st.camMode
+		end,
+
+		updateBoardPrompt = function(st: BoardPromptState)
+			boardBtn.Visible = st.visible
+			if not st.visible then
+				return
+			end
+			boardBtn.Active = not st.busy
+			boardBtn.Text = if st.busy then "Boarding…" elseif st.hasDriver then "Board Train" else "Drive Train"
+		end,
+
+		updatePlacement = function(st: PlacementBarState)
+			placeBar.Visible = st.active
+			if not st.active then
+				return
+			end
+			pieceTitle.Text = st.label
+			rotPill.Text = string.format("%d°", st.heading)
+			local isSeg = st.action == "Segment"
+			elevPill.Visible = isSeg
+			elevDownBtn.Visible = isSeg
+			elevUpBtn.Visible = isSeg
+			rotBtn.Visible = st.action ~= "SpawnTrain"
+			rotPill.Visible = st.action ~= "SpawnTrain"
+			elevPill.Text = if st.elevation == 0
+				then "Ground"
+				elseif st.elevation == 1 then "Elevated 1"
+				else "Elevated 2"
+
+			if not st.valid then
+				statusPill.Text = "BLOCKED"
+				statusPill.BackgroundColor3 = Theme.Colors.overlayAlert
+			elseif st.isCrossing then
+				statusPill.Text = "CROSSING"
+				statusPill.BackgroundColor3 = Theme.Colors.overlayMid
+			elseif st.isRamp then
+				statusPill.Text = "RAMP"
+				statusPill.BackgroundColor3 = Theme.Colors.accentSoft
+			elseif st.snapped then
+				statusPill.Text = "SNAPPED"
+				statusPill.BackgroundColor3 = Theme.Colors.overlayHigh
+			else
+				statusPill.Text = "READY"
+				statusPill.BackgroundColor3 = Theme.Colors.bgAlt
+			end
+
+			touchCancelBtn.Visible = st.touchDraft
+			touchConfirmBtn.Visible = st.touchDraft
+
+			local desiredOffset = if st.dockContextOpen then -242 else -86
+			local cam = Workspace.CurrentCamera
+			if cam and cam.ViewportSize.Y > 0 then
+				local maxUp = -(cam.ViewportSize.Y - Theme.Layout.topBarHeight - 66)
+				desiredOffset = math.max(desiredOffset, math.min(-86, maxUp))
+			end
+			if desiredOffset ~= currentPlaceBottomOffset then
+				currentPlaceBottomOffset = desiredOffset
+				local targetPos = UDim2.new(0.5, 0, 1, desiredOffset)
+				TweenService:Create(placeBar, Theme.getTween("fast"), { Position = targetPos }):Play()
+			end
+		end,
+
+		updateDrawer = function(st: DrawerState)
+			drawer.Visible = st.open
+			if not st.open then
+				return
+			end
+			updateDrawerBounds()
+			fleetLabel.Text = string.format("Trains: %d / %d", st.activeTrains, st.maxTrains)
+			Components.setEnabled(spawnBtn, st.activeTrains < st.maxTrains and not st.loading)
+			Components.setEnabled(despawnBtn, st.activeTrains > 0 and not st.loading)
+			if st.message and st.message ~= "" then
+				feedbackLbl.Text = st.message
+				feedbackLbl.TextColor3 = if st.isError then Theme.Colors.danger else Theme.Colors.success
+			else
+				feedbackLbl.Text = string.format("%d stations · %d lines", #st.stations, #st.lines)
+				feedbackLbl.TextColor3 = Theme.Colors.textDim
+			end
+
+			clearDrawerItems()
+			if st.loading then
+				local loadingLbl =
+					Components.label(drawerScroll, "Loading", "Loading rail network…", UDim2.new(1, 0, 0, 32))
+				loadingLbl.LayoutOrder = 1
+				table.insert(drawerItems, loadingLbl)
+				return
+			end
+
+			local order = 0
+			local stHeader =
+				Components.label(drawerScroll, "StHeader", "Select 2+ Stations for New Line", UDim2.new(1, 0, 0, 22))
+			order += 1
+			stHeader.LayoutOrder = order
+			stHeader.Font = Theme.Font.bold
+			stHeader.TextSize = Theme.TextSize.xs
+			stHeader.TextColor3 = Theme.Colors.textDim
+			table.insert(drawerItems, stHeader)
+
+			if #st.stations == 0 then
+				local emptySt = Components.label(
+					drawerScroll,
+					"EmptyStations",
+					"No stations yet. Place 2+ stations and connect them with track.",
+					UDim2.new(1, 0, 0, 38)
+				)
+				order += 1
+				emptySt.LayoutOrder = order
+				emptySt.TextWrapped = true
+				emptySt.TextSize = Theme.TextSize.xs
+				emptySt.TextColor3 = Theme.Colors.textMuted
+				table.insert(drawerItems, emptySt)
+			else
+				for _, stn in st.stations do
+					local key = stopKey(stn.anchorX, stn.anchorZ)
+					order += 1
+					local isSel = selectedStops[key] ~= nil
+					local rowBtn = Components.button(
+						drawerScroll,
+						"Station_" .. key,
+						(if isSel then "✓ " else "+ ") .. stn.label,
+						UDim2.new(1, 0, 0, Theme.Target.minTouch)
+					)
+					rowBtn.LayoutOrder = order
+					rowBtn.TextXAlignment = Enum.TextXAlignment.Left
+					Theme.applyPadding(rowBtn, Theme.Space.sm)
+					Components.setSelected(rowBtn, isSel)
+					rowBtn.Activated:Connect(function()
+						if selectedStops[key] then
+							selectedStops[key] = nil
+							for idx, existingKey in selectedOrder do
+								if existingKey == key then
+									table.remove(selectedOrder, idx)
+									break
+								end
+							end
+						else
+							selectedStops[key] = { x = stn.anchorX, z = stn.anchorZ }
+							table.insert(selectedOrder, key)
+						end
+						Components.setSelected(rowBtn, selectedStops[key] ~= nil)
+						rowBtn.Text = (if selectedStops[key] ~= nil then "✓ " else "+ ") .. stn.label
+					end)
+					table.insert(drawerItems, rowBtn)
+				end
+
+				order += 1
+				local createBtn = Components.button(
+					drawerScroll,
+					"CreateLine",
+					"Create Rail Line from Selected",
+					UDim2.new(1, 0, 0, Theme.Target.minTouch),
+					"primary"
+				)
+				createBtn.LayoutOrder = order
+				createBtn.Activated:Connect(function()
+					local stops: { { x: number, z: number } } = {}
+					for _, k in selectedOrder do
+						if selectedStops[k] then
+							table.insert(stops, selectedStops[k])
+						end
+					end
+					cb.onCreateLine(stops)
+				end)
+				table.insert(drawerItems, createBtn)
+			end
+
+			order += 1
+			makeSpacer(drawerScroll, "Gap", 4, order)
+
+			order += 1
+			local lnHeader = Components.label(drawerScroll, "LnHeader", "Active Rail Lines", UDim2.new(1, 0, 0, 22))
+			lnHeader.LayoutOrder = order
+			lnHeader.Font = Theme.Font.bold
+			lnHeader.TextSize = Theme.TextSize.xs
+			lnHeader.TextColor3 = Theme.Colors.textDim
+			table.insert(drawerItems, lnHeader)
+
+			if #st.lines == 0 then
+				order += 1
+				local emptyLn = Components.label(
+					drawerScroll,
+					"EmptyLines",
+					"No lines created yet. Connected stations run shuttle service automatically.",
+					UDim2.new(1, 0, 0, 38)
+				)
+				emptyLn.LayoutOrder = order
+				emptyLn.TextWrapped = true
+				emptyLn.TextSize = Theme.TextSize.xs
+				emptyLn.TextColor3 = Theme.Colors.textMuted
+				table.insert(drawerItems, emptyLn)
+			else
+				for _, line in st.lines do
+					order += 1
+					local card = Instance.new("Frame")
+					card.Name = "Line_" .. line.id
+					card.LayoutOrder = order
+					card.Size = UDim2.new(1, 0, 0, 56)
+					card.BackgroundColor3 = Theme.Colors.bgAlt
+					card.BackgroundTransparency = 0.12
+					Theme.applyCorner(card, Theme.Radius.sm)
+					Theme.applyPadding(card, Theme.Space.xs)
+					card.Parent = drawerScroll
+
+					local titleLbl = Components.label(
+						card,
+						"Title",
+						string.format("%s · %s · %d trn", line.id, line.status, line.trainCount),
+						UDim2.new(1, -56, 0, 20),
+						UDim2.fromOffset(4, 2)
+					)
+					titleLbl.Font = Theme.Font.bold
+					titleLbl.TextSize = Theme.TextSize.xs
+					titleLbl.TextColor3 = if line.status == "Active"
+						then Theme.Colors.success
+						elseif line.status == "Ready" then Theme.Colors.accent
+						else Theme.Colors.warning
+
+					local stopsLbl = Components.label(
+						card,
+						"Stops",
+						line.stopSummary,
+						UDim2.new(1, -56, 0, 18),
+						UDim2.fromOffset(4, 24)
+					)
+					stopsLbl.TextSize = Theme.TextSize.caption
+					stopsLbl.TextColor3 = Theme.Colors.textDim
+					stopsLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+					local delBtn = Components.button(card, "Delete", "Del", UDim2.fromOffset(48, 44))
+					delBtn.Position = UDim2.new(1, -48, 0, 2)
+					delBtn.TextSize = Theme.TextSize.xs
+					delBtn.TextColor3 = Theme.Colors.danger
+					delBtn.Activated:Connect(function()
+						cb.onDeleteLine(line.id)
+					end)
+					table.insert(drawerItems, card)
+				end
+			end
+		end,
+
+		isDrawerOpen = function(): boolean
+			return drawer.Visible
+		end,
+	}
+
+	return handle
+end
+
+return RailHud

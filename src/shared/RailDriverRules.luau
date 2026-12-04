@@ -13,9 +13,39 @@ RailDriverRules.HORN_COOLDOWN = 2.0 -- seconds
 RailDriverRules.CRUISE_SPEED = 16
 RailDriverRules.ACCEL = 4
 RailDriverRules.BRAKE = 8
+RailDriverRules.MIN_NOTCH = -4
+RailDriverRules.MAX_NOTCH = 4
+RailDriverRules.KMH_PER_STUD = 4
+
+local NOTCH_TABLE: { [number]: { t: number, b: number, label: string } } = {
+	[-4] = { t = 0, b = 1.0, label = "EB" },
+	[-3] = { t = 0, b = 1.0, label = "B3" },
+	[-2] = { t = 0, b = 0.67, label = "B2" },
+	[-1] = { t = 0, b = 0.33, label = "B1" },
+	[0] = { t = 0, b = 0, label = "N" },
+	[1] = { t = 0.25, b = 0, label = "P1" },
+	[2] = { t = 0.5, b = 0, label = "P2" },
+	[3] = { t = 0.75, b = 0, label = "P3" },
+	[4] = { t = 1.0, b = 0, label = "P4" },
+}
 
 local function isFinite(n: any): boolean
 	return typeof(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+function RailDriverRules.notchToControls(notch: number): (number, number, string)
+	local idx = if isFinite(notch)
+		then math.clamp(math.round(notch), RailDriverRules.MIN_NOTCH, RailDriverRules.MAX_NOTCH)
+		else 0
+	local entry = NOTCH_TABLE[idx] or NOTCH_TABLE[0]
+	return entry.t, entry.b, entry.label
+end
+
+function RailDriverRules.speedToKmh(studsPerSec: number): number
+	if not isFinite(studsPerSec) then
+		return 0
+	end
+	return math.max(0, math.round(studsPerSec * RailDriverRules.KMH_PER_STUD))
 end
 
 function RailDriverRules.validateControl(
