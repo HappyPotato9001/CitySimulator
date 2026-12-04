@@ -704,23 +704,47 @@ function ConstructionDock.mount(
 		syncToolSelection(PlacementController.getTool())
 	end
 
+	local MORE_CATEGORY_HINTS: { [string]: string } = {
+		Electricity = "Plants & power grid",
+		Water = "Pumps & water pipes",
+		Services = "Police, fire & health",
+		Transit = "Rail, stations & bus",
+		Landscaping = "Parks & greenery",
+		Districts = "Zones & policies",
+		Demolish = "Clear buildings & rail",
+		Terrain = "Raise & lower ground",
+	}
+	local MORE_CATEGORY_ACCENTS: { [string]: Color3 } = {
+		Electricity = Theme.Colors.warning,
+		Water = Theme.Colors.info,
+		Services = Theme.Colors.success,
+		Transit = Theme.Colors.accent,
+		Landscaping = Theme.Colors.zoneRes,
+		Districts = Theme.Colors.zoneCom,
+		Demolish = Theme.Colors.danger,
+		Terrain = Theme.Colors.zoneInd,
+	}
+
 	local picker = Instance.new("Frame")
 	picker.Name = "MoreCategories"
 	picker.BackgroundTransparency = 1
 	picker.Size = UDim2.fromScale(1, 1)
 	picker.Visible = false
 	picker.Parent = context
-	local pickerTitle = Components.label(picker, "Title", "More tools", UDim2.new(1, 0, 0, 26))
+	local pickerTitle = Components.label(picker, "Title", "More tools", UDim2.new(1, -34, 0, 26))
 	pickerTitle.Font = Theme.Font.bold
 	pickerTitle.TextSize = Theme.TextSize.lg
+	local closeMoreBtn = Components.button(picker, "CloseMore", "×", UDim2.fromOffset(26, 26))
+	closeMoreBtn.Position = UDim2.new(1, -26, 0, 0)
+	closeMoreBtn.TextSize = Theme.TextSize.md
 	local choices = Instance.new("Frame")
 	choices.BackgroundTransparency = 1
-	choices.Position = UDim2.fromOffset(0, 32)
-	choices.Size = UDim2.new(1, 0, 1, -32)
+	choices.Position = UDim2.fromOffset(0, 30)
+	choices.Size = UDim2.new(1, 0, 1, -30)
 	choices.Parent = picker
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(0.25, -5, 0, 44)
-	grid.CellPadding = UDim2.fromOffset(6, 6)
+	grid.CellSize = UDim2.new(0.25, -6, 0, 47)
+	grid.CellPadding = UDim2.fromOffset(8, 6)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = choices
 	local more = Components.iconButton(categoryScroll, {
@@ -756,6 +780,10 @@ function ConstructionDock.mount(
 		notifyCategory(cat)
 	end
 
+	closeMoreBtn.Activated:Connect(function()
+		setActiveCategory(nil)
+	end)
+
 	cancelBtn.Activated:Connect(function()
 		setActiveCategory(nil)
 	end)
@@ -775,7 +803,7 @@ function ConstructionDock.mount(
 	for order, catId in CATEGORY_ORDER do
 		local def = IconConfig.getCategory(catId)
 		local caption = def.label or catId
-		local btn
+		local btn: TextButton
 		if QUICK_CATEGORIES[catId] then
 			btn = Components.iconButton(categoryScroll, {
 				name = catId,
@@ -786,8 +814,96 @@ function ConstructionDock.mount(
 				tint = def.tint,
 			})
 		else
-			btn = Components.button(choices, catId, caption)
-			btn.TextSize = Theme.TextSize.caption
+			local accentColor = def.tint or MORE_CATEGORY_ACCENTS[catId] or Theme.Colors.accent
+			local card = Instance.new("TextButton")
+			card.Name = catId
+			card.Text = ""
+			card.AutoButtonColor = false
+			card.BackgroundColor3 = Theme.Colors.bgAlt
+			card.BackgroundTransparency = 0.08
+			card.BorderSizePixel = 0
+			card.ClipsDescendants = true
+			Theme.applyCorner(card, Theme.Radius.md)
+			local stroke = Theme.applyStroke(card, Theme.Colors.stroke, Theme.Stroke.hairline)
+			card.Parent = choices
+
+			local strip = Instance.new("Frame")
+			strip.Name = "Accent"
+			strip.Size = UDim2.new(0, 3, 1, 0)
+			strip.BackgroundColor3 = accentColor
+			strip.BorderSizePixel = 0
+			strip.Parent = card
+
+			local badge = Instance.new("Frame")
+			badge.Name = "Badge"
+			badge.AnchorPoint = Vector2.new(0, 0.5)
+			badge.Position = UDim2.new(0, 10, 0.5, 0)
+			badge.Size = UDim2.fromOffset(30, 30)
+			badge.BackgroundColor3 = accentColor
+			badge.BackgroundTransparency = 0.82
+			badge.BorderSizePixel = 0
+			Theme.applyCorner(badge, Theme.Radius.sm)
+			badge.Parent = card
+
+			local imageId = IconConfig.resolveImage(def)
+			if imageId then
+				local img = Instance.new("ImageLabel")
+				img.Name = "Icon"
+				img.BackgroundTransparency = 1
+				img.AnchorPoint = Vector2.new(0.5, 0.5)
+				img.Position = UDim2.fromScale(0.5, 0.5)
+				img.Size = UDim2.fromOffset(18, 18)
+				img.Image = imageId
+				img.ImageColor3 = accentColor
+				img.Parent = badge
+			else
+				local glyph = Instance.new("TextLabel")
+				glyph.Name = "Glyph"
+				glyph.BackgroundTransparency = 1
+				glyph.Size = UDim2.fromScale(1, 1)
+				glyph.Font = Theme.Font.bold
+				glyph.TextSize = Theme.TextSize.md
+				glyph.TextColor3 = accentColor
+				glyph.Text = def.glyph or "•"
+				glyph.Parent = badge
+			end
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Name = "Title"
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Position = UDim2.fromOffset(48, 6)
+			titleLbl.Size = UDim2.new(1, -54, 0, 18)
+			titleLbl.Font = Theme.Font.bold
+			titleLbl.TextSize = Theme.TextSize.sm
+			titleLbl.TextColor3 = Theme.Colors.textPrimary
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			titleLbl.Text = caption
+			titleLbl.Parent = card
+
+			local hintLbl = Instance.new("TextLabel")
+			hintLbl.Name = "Hint"
+			hintLbl.BackgroundTransparency = 1
+			hintLbl.Position = UDim2.fromOffset(48, 25)
+			hintLbl.Size = UDim2.new(1, -54, 0, 16)
+			hintLbl.Font = Theme.Font.regular
+			hintLbl.TextSize = Theme.TextSize.xs
+			hintLbl.TextColor3 = Theme.Colors.textMuted
+			hintLbl.TextXAlignment = Enum.TextXAlignment.Left
+			hintLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			hintLbl.Text = MORE_CATEGORY_HINTS[catId] or ""
+			hintLbl.Parent = card
+
+			card.MouseEnter:Connect(function()
+				card.BackgroundColor3 = Theme.Colors.bgHover
+				stroke.Color = accentColor
+			end)
+			card.MouseLeave:Connect(function()
+				card.BackgroundColor3 = Theme.Colors.bgAlt
+				stroke.Color = Theme.Colors.stroke
+			end)
+
+			btn = card
 		end
 		btn.Activated:Connect(function()
 			setActiveCategory(if activeCategory == catId then nil else catId)
