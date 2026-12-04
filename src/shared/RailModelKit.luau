@@ -69,11 +69,50 @@ local function resolveTier(tier: RailModelRules.QualityTier?): RailModelRules.Qu
 	return "Medium"
 end
 
+local function addStopMarker(
+	add: (string, Vector3, CFrame, Color3, Enum.Material, boolean?) -> BasePart,
+	x: number,
+	z: number,
+	stripeCol: Color3
+)
+	add("StopMarkerPost", Vector3.new(0.24, 3.4, 0.24), CFrame.new(x, 3.7, z), DARK_METAL, Enum.Material.Metal, false)
+	local sign = add(
+		"StopMarkerSign",
+		Vector3.new(1.5, 1.5, 0.18),
+		CFrame.new(x, 5.4, z) * CFrame.Angles(0, 0, math.rad(45)),
+		WARM_LAMP,
+		Enum.Material.SmoothPlastic,
+		false
+	)
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = face
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		sg.PixelsPerStud = 40
+		sg.Parent = sign
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = stripeCol
+		lbl.BackgroundTransparency = 0.1
+		lbl.BorderSizePixel = 0
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextScaled = true
+		lbl.TextColor3 = WARM_LAMP
+		lbl.Text = "2C\nSTOP"
+		lbl.Parent = sg
+	end
+end
+
 function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
 	local t = resolveTier(tier)
 	local liv = RailModelRules.liveryForSeed(seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
+	local bodyMat = if liv.name == "SilverCrimson"
+			or liv.name == "SlateEmerald"
+			or liv.name == "PearlTeal"
+		then Enum.Material.Metal
+		else Enum.Material.SmoothPlastic
 
 	local model = Instance.new("Model")
 	model.Name = "RailPowerCar"
@@ -90,7 +129,7 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 		return makePart(model, name, size, cf, color, mat, false, shape)
 	end
 
-	local shell = add("Shell", Vector3.new(8.6, 8.5, 18), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
+	local shell = add("Shell", Vector3.new(8.6, 8.5, 18), CFrame.new(), bodyCol, bodyMat)
 	model.PrimaryPart = shell
 
 	if t == "Far" then
@@ -122,7 +161,14 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
 		local yaw = if endSign == -1 then 0 else math.pi
 		local noseCf = CFrame.new(0, -0.65, endSign * 11.0) * CFrame.Angles(0, yaw, 0)
-		add("CabNose", Vector3.new(8.4, 7.2, 4.0), noseCf, bodyCol, Enum.Material.SmoothPlastic, "Wedge")
+		add("CabNose", Vector3.new(8.4, 7.2, 4.0), noseCf, bodyCol, bodyMat, "Wedge")
+		add(
+			"FrontGlassMask",
+			Vector3.new(7.4, 0.14, 3.2),
+			noseCf * CFrame.new(0, 1.38, 0.72) * CFrame.Angles(-math.rad(56), 0, 0),
+			DARK_METAL,
+			Enum.Material.SmoothPlastic
+		)
 		add(
 			"Windscreen",
 			Vector3.new(6.4, 0.14, 2.8),
@@ -285,6 +331,11 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 	local liv = RailModelRules.liveryForSeed(seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
+	local bodyMat = if liv.name == "SilverCrimson"
+			or liv.name == "SlateEmerald"
+			or liv.name == "PearlTeal"
+		then Enum.Material.Metal
+		else Enum.Material.SmoothPlastic
 
 	local model = Instance.new("Model")
 	model.Name = "RailTrailerCar"
@@ -301,7 +352,7 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		return makePart(model, name, size, cf, color, mat, false, shape)
 	end
 
-	local shell = add("Shell", Vector3.new(8.6, 8.5, 24), CFrame.new(), bodyCol, Enum.Material.SmoothPlastic)
+	local shell = add("Shell", Vector3.new(8.6, 8.5, 24), CFrame.new(), bodyCol, bodyMat)
 	model.PrimaryPart = shell
 	add("Underframe", Vector3.new(7.4, 1.0, 12.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
 
@@ -519,6 +570,7 @@ function RailModelKit.buildSmallHalt(seed: number, tier: RailModelRules.QualityT
 		add("CanopyPost", Vector3.new(0.45, 10.2, 0.45), CFrame.new(-12.1, 7.1, pz), STEEL, Enum.Material.Metal, true)
 		add("CanopyPost", Vector3.new(0.45, 10.2, 0.45), CFrame.new(-5.7, 7.1, pz), STEEL, Enum.Material.Metal, true)
 	end
+	addStopMarker(add, -4.0, -22, stripeCol)
 	if t == "Low" then
 		return model, count
 	end
@@ -694,6 +746,7 @@ function RailModelKit.buildThroughStation(seed: number, tier: RailModelRules.Qua
 		true
 	)
 	add("TicketHall", Vector3.new(4, 5.2, 8), CFrame.new(-12.5, 4.6, 0), DARK_METAL, Enum.Material.Metal, true)
+	addStopMarker(add, -5.8, -22, stripeCol)
 	if t == "Low" then
 		return model, count
 	end
@@ -894,6 +947,7 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 		Enum.Material.Wood,
 		true
 	)
+	addStopMarker(add, -6.8, -12, stripeCol)
 	if t == "Low" then
 		return model, count
 	end

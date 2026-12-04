@@ -1,9 +1,9 @@
 --!strict
 --[[
-	Orchestrates RailHud (Driver Cab HUD, Citizen Boarding Prompt, Passenger HUD,
-	Track Placement Helper Strip, Rail Lines Drawer), Master Controller notch inputs,
-	and 3-mode Cab POV (Cab with mullions/dashboard/rain wiper, Chase, Window).
-	Gated by ReleaseConfig.ENABLE_TRAINS.
+	Orchestrates RailHud (Japanese Driver Cab HUD, Citizen Boarding Prompt, Passenger HUD,
+	Track Placement Helper Strip, Rail Lines Drawer), One-Handle Mascon inputs, and
+	left-hand Japanese Cab POV (panoramic windscreen, animated Mascon lever,
+	SurfaceGui cab monitor, and rain wiper). Gated by ReleaseConfig.ENABLE_TRAINS.
 ]]
 
 local Players = game:GetService("Players")
@@ -26,13 +26,14 @@ local TrainHudController = {}
 
 local player = Players.LocalPlayer
 local seq = 0
-local notch = 0 -- -4 (EB) .. 0 (N) .. +4 (P4)
+local notch = 0 -- -8 (EB) .. -7..-1 (B7..B1) .. 0 (N) .. 1..4 (P1..P4)
+local masconInverted = false
 local reverser = 1 -- 1 (FWD) | 0 (N) | -1 (REV)
 local emergencyRequested = false
 local doorsRequested = true
 local lightsOn = true
-local holdThrottle = false
-local holdBrake = false
+local holdPlus = false
+local holdMinus = false
 local holdAccum = 0
 local hornQueued = false
 local camMode: "Cab" | "Chase" | "Window" = "Cab"
@@ -40,10 +41,15 @@ local camBound = false
 local boardingBusy = false
 
 local cabOverlayModel: Model? = nil
-local cabMullionLeft: BasePart? = nil
-local cabMullionRight: BasePart? = nil
+local cabPillarLeft: BasePart? = nil
+local cabPillarRight: BasePart? = nil
+local cabCenterMullion: BasePart? = nil
 local cabHeader: BasePart? = nil
-local cabDash: BasePart? = nil
+local cabDesk: BasePart? = nil
+local cabMasconBase: BasePart? = nil
+local cabMasconHandle: BasePart? = nil
+local cabMonitor: BasePart? = nil
+local cabMonitorLabel: TextLabel? = nil
 local cabWiper: BasePart? = nil
 
 local hudHandle: RailHud.RailHudHandle? = nil
@@ -87,10 +93,15 @@ local function destroyCabOverlay()
 		cabOverlayModel:Destroy()
 		cabOverlayModel = nil
 	end
-	cabMullionLeft = nil
-	cabMullionRight = nil
+	cabPillarLeft = nil
+	cabPillarRight = nil
+	cabCenterMullion = nil
 	cabHeader = nil
-	cabDash = nil
+	cabDesk = nil
+	cabMasconBase = nil
+	cabMasconHandle = nil
+	cabMonitor = nil
+	cabMonitorLabel = nil
 	cabWiper = nil
 end
 
@@ -102,12 +113,12 @@ local function ensureCabOverlay(cam: Camera)
 	local model = Instance.new("Model")
 	model.Name = "TrainCabOverlay"
 
-	local function makeFramePart(name: string, size: Vector3, color: Color3): BasePart
+	local function makeFramePart(name: string, size: Vector3, color: Color3, mat: Enum.Material?): BasePart
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Size = size
 		p.Color = color
-		p.Material = Enum.Material.Metal
+		p.Material = mat or Enum.Material.Metal
 		p.Anchored = true
 		p.CanCollide = false
 		p.CanTouch = false
@@ -117,11 +128,34 @@ local function ensureCabOverlay(cam: Camera)
 		return p
 	end
 
-	cabMullionLeft = makeFramePart("LeftMullion", Vector3.new(0.14, 1.85, 0.14), Theme.Colors.bg)
-	cabMullionRight = makeFramePart("RightMullion", Vector3.new(0.14, 1.85, 0.14), Theme.Colors.bg)
-	cabHeader = makeFramePart("TopHeader", Vector3.new(2.9, 0.24, 0.16), Theme.Colors.bgElevated)
-	cabDash = makeFramePart("DashConsole", Vector3.new(2.8, 0.36, 0.54), Theme.Colors.bg)
+	cabPillarLeft = makeFramePart("LeftPillar", Vector3.new(0.14, 1.9, 0.14), Theme.Colors.bg)
+	cabPillarRight = makeFramePart("RightPillar", Vector3.new(0.14, 1.9, 0.14), Theme.Colors.bg)
+	cabCenterMullion = makeFramePart("CenterMullion", Vector3.new(0.08, 1.85, 0.10), Theme.Colors.bg)
+	cabHeader = makeFramePart("TopHeader", Vector3.new(3.8, 0.24, 0.16), Theme.Colors.bgElevated)
+	cabDesk = makeFramePart("DriverDesk", Vector3.new(3.4, 0.34, 0.56), Theme.Colors.bg)
+	cabMasconBase = makeFramePart("MasconBase", Vector3.new(0.22, 0.08, 0.34), Theme.Colors.bgAlt)
+	cabMasconHandle = makeFramePart("MasconHandle", Vector3.new(0.08, 0.24, 0.06), Theme.Colors.accent)
+	cabMonitor = makeFramePart("CabMonitor", Vector3.new(0.60, 0.32, 0.05), Theme.Colors.bgElevated)
 	cabWiper = makeFramePart("WiperArm", Vector3.new(0.04, 0.92, 0.04), Theme.Colors.strokeStrong)
+
+	local sg = Instance.new("SurfaceGui")
+	sg.Name = "MonitorGui"
+	sg.Face = Enum.NormalId.Back
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 200
+	sg.Parent = cabMonitor
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.fromScale(1, 1)
+	lbl.BackgroundColor3 = Theme.Colors.bg
+	lbl.BackgroundTransparency = 0.05
+	lbl.BorderSizePixel = 0
+	lbl.Font = Theme.Font.mono
+	lbl.TextScaled = true
+	lbl.TextColor3 = Theme.Colors.overlayHigh
+	lbl.Text = "00 km/h · N · CLEAR"
+	lbl.Parent = sg
+	cabMonitorLabel = lbl
 
 	model.Parent = cam
 	cabOverlayModel = model
@@ -139,26 +173,50 @@ local function isRainyWeather(): boolean
 	return id == "Rain" or id == "HeavyRain" or id == "Storm" or (snap.rainRate or 0) > 0
 end
 
-local function updateCabOverlay(cam: Camera)
+local function updateCabOverlay(cam: Camera, spd: number, signalAspect: string, atpActive: boolean)
 	ensureCabOverlay(cam)
 	local baseCf = cam.CFrame
-	if cabMullionLeft then
-		cabMullionLeft.CFrame = baseCf * CFrame.new(-1.34, 0, -1.7) * CFrame.Angles(0, 0, math.rad(-4))
+	if cabPillarLeft then
+		cabPillarLeft.CFrame = baseCf * CFrame.new(-1.55, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(-4))
 	end
-	if cabMullionRight then
-		cabMullionRight.CFrame = baseCf * CFrame.new(1.34, 0, -1.7) * CFrame.Angles(0, 0, math.rad(4))
+	if cabPillarRight then
+		cabPillarRight.CFrame = baseCf * CFrame.new(1.95, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(4))
+	end
+	if cabCenterMullion then
+		cabCenterMullion.CFrame = baseCf * CFrame.new(0.38, 0.04, -1.75)
 	end
 	if cabHeader then
-		cabHeader.CFrame = baseCf * CFrame.new(0, 0.88, -1.7)
+		cabHeader.CFrame = baseCf * CFrame.new(0.20, 0.92, -1.75)
 	end
-	if cabDash then
-		cabDash.CFrame = baseCf * CFrame.new(0, -0.78, -1.55) * CFrame.Angles(math.rad(-14), 0, 0)
+	if cabDesk then
+		cabDesk.CFrame = baseCf * CFrame.new(-0.08, -0.78, -1.52) * CFrame.Angles(math.rad(-14), 0, 0)
+	end
+	if cabMasconBase then
+		cabMasconBase.CFrame = baseCf * CFrame.new(-0.34, -0.58, -1.38) * CFrame.Angles(math.rad(-10), 0, 0)
+	end
+	if cabMasconHandle then
+		local handlePitch = math.rad(-notch * 4.5)
+		local handlePivot = baseCf * CFrame.new(-0.34, -0.54, -1.38) * CFrame.Angles(handlePitch, 0, 0)
+		cabMasconHandle.CFrame = handlePivot * CFrame.new(0, 0.12, 0)
+	end
+	if cabMonitor then
+		cabMonitor.CFrame = baseCf * CFrame.new(0.46, -0.50, -1.52) * CFrame.Angles(math.rad(-12), math.rad(-8), 0)
+	end
+	if cabMonitorLabel then
+		local _, _, nLabel = RailDriverRules.notchToControls(notch)
+		local kmh = RailDriverRules.speedToKmh(spd)
+		local atpTxt = if atpActive then " [ATS]" else ""
+		cabMonitorLabel.Text = string.format("%02d km/h · %s\n%s%s", kmh, nLabel, signalAspect, atpTxt)
+		cabMonitorLabel.TextColor3 = if signalAspect == "STOP" or signalAspect == "RED"
+			then Theme.Colors.overlayAlert
+			elseif signalAspect == "CAUTION" or signalAspect == "YELLOW" then Theme.Colors.overlayMid
+			else Theme.Colors.overlayHigh
 	end
 	if cabWiper then
 		local wiperAngle = if isRainyWeather() and not Theme.isReducedMotion()
 			then math.sin(os.clock() * 3.8) * math.rad(38)
 			else math.rad(82)
-		local pivot = baseCf * CFrame.new(0.15, -0.58, -1.72)
+		local pivot = baseCf * CFrame.new(-0.20, -0.58, -1.76)
 		cabWiper.CFrame = pivot * CFrame.Angles(0, 0, wiperAngle) * CFrame.new(0, 0.46, 0)
 	end
 end
@@ -291,12 +349,18 @@ local function refreshTrainHud()
 		else "Terminus"
 	local nextDistance = if lead then (lead:GetAttribute("TrainNextDistance") :: number?) or 0 else 0
 	local atBerth = if lead then lead:GetAttribute("TrainAtBerth") == true else false
+	local stopOffset = if lead and typeof(lead:GetAttribute("TrainStopOffset")) == "number"
+		then lead:GetAttribute("TrainStopOffset") :: number
+		else 0
+	local stopGrade = if lead and typeof(lead:GetAttribute("TrainStopGrade")) == "string"
+		then lead:GetAttribute("TrainStopGrade") :: string
+		else ""
 	local stopStatus = if lead and typeof(lead:GetAttribute("TrainStopStatus")) == "string"
 		then lead:GetAttribute("TrainStopStatus") :: string
 		else ""
 	local signalAspect = if lead and typeof(lead:GetAttribute("TrainSignal")) == "string"
 		then lead:GetAttribute("TrainSignal") :: string
-		else "GREEN"
+		else "CLEAR"
 	local atpActive = if lead then lead:GetAttribute("TrainAtpActive") == true else false
 	local deadmanWarn = if lead then lead:GetAttribute("TrainDeadmanWarn") == true else false
 	local ebLatched = if lead then lead:GetAttribute("TrainEmergencyLatched") == true else emergencyRequested
@@ -310,11 +374,15 @@ local function refreshTrainHud()
 			limitKmh = RailDriverRules.speedToKmh(spdLim),
 			speedRatio = math.clamp(spd / math.max(1, spdLim), 0, 1),
 			notchLabel = notchLabel,
+			notchValue = notch,
+			masconInverted = masconInverted,
 			reverserLabel = revLabel,
 			signalAspect = signalAspect,
 			nextStation = nextStation,
 			nextDistance = nextDistance,
 			atBerth = atBerth,
+			stopOffset = stopOffset,
+			stopGrade = stopGrade,
 			stopStatus = stopStatus,
 			doorsOpen = doorsOpen,
 			doorProgress = doorProgress,
@@ -344,11 +412,15 @@ local function refreshTrainHud()
 			limitKmh = 64,
 			speedRatio = 0,
 			notchLabel = "N",
+			notchValue = 0,
+			masconInverted = masconInverted,
 			reverserLabel = "FWD",
-			signalAspect = "GREEN",
+			signalAspect = "CLEAR",
 			nextStation = nextStation,
 			nextDistance = 0,
 			atBerth = false,
+			stopOffset = 0,
+			stopGrade = "",
 			stopStatus = "",
 			doorsOpen = doorsOpen,
 			doorProgress = doorProgress,
@@ -379,11 +451,15 @@ local function refreshTrainHud()
 		limitKmh = 64,
 		speedRatio = 0,
 		notchLabel = "N",
+		notchValue = 0,
+		masconInverted = masconInverted,
 		reverserLabel = "FWD",
-		signalAspect = "GREEN",
+		signalAspect = "CLEAR",
 		nextStation = "",
 		nextDistance = 0,
 		atBerth = false,
+		stopOffset = 0,
+		stopGrade = "",
 		stopStatus = "",
 		doorsOpen = doorsOpen,
 		doorProgress = doorProgress,
@@ -433,11 +509,21 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		return
 	end
 
-	local function stepNotch(delta: number)
-		notch = math.clamp(notch + delta, RailDriverRules.MIN_NOTCH, RailDriverRules.MAX_NOTCH)
+	local function stepNotch(delta: number, applyInvert: boolean?)
+		notch = RailDriverRules.stepMascon(notch, delta, applyInvert == true and masconInverted)
 		local lead = findActiveTrains()
 		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
 		if notch > RailDriverRules.MIN_NOTCH and notch >= 0 and spd <= 0.05 then
+			emergencyRequested = false
+		end
+		refreshTrainHud()
+	end
+
+	local function coastNeutral()
+		notch = 0
+		local lead = findActiveTrains()
+		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
+		if spd <= 0.05 then
 			emergencyRequested = false
 		end
 		refreshTrainHud()
@@ -485,8 +571,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	end
 
 	local function exitTrain()
-		holdThrottle = false
-		holdBrake = false
+		holdPlus = false
+		holdMinus = false
 		notch = 0
 		emergencyRequested = false
 		task.spawn(function()
@@ -513,24 +599,35 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 
 	hudHandle = RailHud.mount(cityHud, {
 		onThrottleStep = function()
-			stepNotch(1)
+			stepNotch(1, false)
 		end,
 		onThrottleHoldStart = function()
-			holdThrottle = true
+			holdPlus = true
 			holdAccum = 0
 		end,
 		onThrottleHoldEnd = function()
-			holdThrottle = false
+			holdPlus = false
 		end,
 		onBrakeStep = function()
-			stepNotch(-1)
+			stepNotch(-1, false)
 		end,
 		onBrakeHoldStart = function()
-			holdBrake = true
+			holdMinus = true
 			holdAccum = 0
 		end,
 		onBrakeHoldEnd = function()
-			holdBrake = false
+			holdMinus = false
+		end,
+		onCoastNeutral = coastNeutral,
+		onToggleMasconInvert = function()
+			masconInverted = not masconInverted
+			Notify.push(
+				if masconInverted
+					then "Mascon handle inverted: S = Power, W = Brake"
+					else "Mascon handle standard: W = Power, S = Brake",
+				"info"
+			)
+			refreshTrainHud()
 		end,
 		onEmergencyStop = function()
 			notch = RailDriverRules.MIN_NOTCH
@@ -652,18 +749,22 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		elseif input.KeyCode == Enum.KeyCode.V then
 			toggleView()
 		elseif player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true then
-			if input.KeyCode == Enum.KeyCode.W then
+			if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
 				holdAccum = 0
-				stepNotch(1)
-			elseif input.KeyCode == Enum.KeyCode.S then
+				stepNotch(1, true)
+			elseif input.KeyCode == Enum.KeyCode.S or input.KeyCode == Enum.KeyCode.Down then
 				holdAccum = 0
-				stepNotch(-1)
+				stepNotch(-1, true)
+			elseif input.KeyCode == Enum.KeyCode.N then
+				coastNeutral()
 			elseif input.KeyCode == Enum.KeyCode.Space then
 				notch = RailDriverRules.MIN_NOTCH
 				emergencyRequested = true
 				refreshTrainHud()
 			elseif input.KeyCode == Enum.KeyCode.R then
 				cycleReverser()
+			elseif input.KeyCode == Enum.KeyCode.L then
+				toggleLights()
 			elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
 			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
@@ -691,6 +792,10 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			local leadCf = lead.PrimaryPart.CFrame
 			local dir = (lead:GetAttribute("TrainDirection") :: number?) or 1
 			local spd = (lead:GetAttribute("TrainSpeed") :: number?) or 0
+			local sig = if typeof(lead:GetAttribute("TrainSignal")) == "string"
+				then lead:GetAttribute("TrainSignal") :: string
+				else "CLEAR"
+			local atp = lead:GetAttribute("TrainAtpActive") == true
 			local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
 			local cabFwd = if dir >= 0 then leadCf else leadCf * CFrame.Angles(0, math.pi, 0)
 			cam.CameraType = Enum.CameraType.Scriptable
@@ -707,10 +812,11 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 					bounceY = math.sin(t * 13.0) * 0.018 * ratio
 					rollSway = math.sin(t * 4.2) * math.rad(0.45) * ratio
 				end
+				-- Left-hand Japanese driver seat position looking down the tracks
 				cam.CFrame = cabFwd
-					* CFrame.new(swayX, 1.35 + bounceY, -9.0)
-					* CFrame.Angles(-math.rad(1.2), 0, rollSway)
-				updateCabOverlay(cam)
+					* CFrame.new(-1.65 + swayX, 1.42 + bounceY, -8.9)
+					* CFrame.Angles(-math.rad(1.4), 0, rollSway)
+				updateCabOverlay(cam, spd, sig, atp)
 			elseif camMode == "Window" then
 				destroyCabOverlay()
 				setCharacterHidden(true)
@@ -742,8 +848,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		else
 			notch = 0
 			emergencyRequested = false
-			holdThrottle = false
-			holdBrake = false
+			holdPlus = false
+			holdMinus = false
 			restoreCamera()
 		end
 		refreshTrainHud()
@@ -769,16 +875,22 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
 		if driving then
 			local focused = UserInputService:GetFocusedTextBox() ~= nil
-			local wDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.W)
-			local sDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.S)
-			if holdThrottle or wDown or holdBrake or sDown then
+			local upDown = not focused
+				and (UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up))
+			local downDown = not focused
+				and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down))
+			if holdPlus or holdMinus or upDown or downDown then
 				holdAccum += dt
-				if holdAccum >= 0.22 then
+				if holdAccum >= 0.2 then
 					holdAccum = 0
-					if holdBrake or sDown then
-						stepNotch(-1)
-					elseif holdThrottle or wDown then
-						stepNotch(1)
+					if holdMinus then
+						stepNotch(-1, false)
+					elseif holdPlus then
+						stepNotch(1, false)
+					elseif downDown then
+						stepNotch(-1, true)
+					elseif upDown then
+						stepNotch(1, true)
 					end
 				end
 			else

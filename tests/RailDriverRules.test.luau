@@ -33,15 +33,22 @@ check("canBoard rejects when car is full (4)", not Rules.canBoard(true, 0, 4))
 check("canBoard rejects when moving", not Rules.canBoard(true, 2, 0))
 check("canBoard rejects when doors closed", not Rules.canBoard(false, 0, 0))
 
--- Master Controller notch & speedometer helpers
-local tEB, bEB, lEB = Rules.notchToControls(-4)
-check("notch -4 maps to EB full brake", tEB == 0 and bEB == 1 and lEB == "EB")
+-- Master Controller notch & speedometer helpers (One-Handle Mascon EB=-8 .. B7..B1 .. N=0 .. P1..P4)
+local tEB, bEB, lEB = Rules.notchToControls(-8)
+check("notch -8 maps to EB full brake", tEB == 0 and bEB == 1 and lEB == "EB")
+local tB7, bB7, lB7 = Rules.notchToControls(-7)
+local tB1, bB1, lB1 = Rules.notchToControls(-1)
+check("service brakes B1..B7 scale monotonically", lB7 == "B7" and lB1 == "B1" and bB7 > bB1 and bB1 > 0)
 local tN, bN, lN = Rules.notchToControls(0)
 check("notch 0 maps to Neutral", tN == 0 and bN == 0 and lN == "N")
 local tP4, bP4, lP4 = Rules.notchToControls(4)
 check("notch +4 maps to P4 full throttle", tP4 == 1 and bP4 == 0 and lP4 == "P4")
 local tNan, bNan, lNan = Rules.notchToControls(0 / 0)
 check("NaN notch safely clamps to N", tNan == 0 and bNan == 0 and lNan == "N")
+check(
+	"stepMascon supports standard and inverted handles",
+	Rules.stepMascon(0, 1, false) == 1 and Rules.stepMascon(0, 1, true) == -1
+)
 check("speedToKmh converts cruise speed (16 -> 64 km/h)", Rules.speedToKmh(16) == 64 and Rules.speedToKmh(0 / 0) == 0)
 
 -- Reverser zero-speed interlock & optional validateControl args
@@ -89,6 +96,26 @@ check(
 		and string.find(msgShort, "Short") ~= nil
 		and not isOver
 		and string.find(msgOver, "Overshot") ~= nil
+)
+
+local msgPerf, gPerf, dPerf = Rules.stopPositionGrade(1.2, 0)
+local msgAln, gAln, dAln = Rules.stopPositionGrade(-4.5, 0)
+local msgSh, gSh, dSh = Rules.stopPositionGrade(-10, 0)
+local msgOv, gOv, dOv = Rules.stopPositionGrade(8, 0)
+check(
+	"stopPositionGrade distinguishes Perfect, Aligned, Short, and Overshot",
+	gPerf == "Perfect"
+		and dPerf
+		and string.find(msgPerf, "Perfect") ~= nil
+		and gAln == "Aligned"
+		and dAln
+		and string.find(msgAln, "Aligned") ~= nil
+		and gSh == "Short"
+		and not dSh
+		and string.find(msgSh, "Short") ~= nil
+		and gOv == "Overshot"
+		and not dOv
+		and string.find(msgOv, "Overshot") ~= nil
 )
 
 print(string.format("RailDriverRules: %d checks passed", checks))

@@ -18,7 +18,7 @@ RailDriverRules.ROLLING_RESISTANCE = 0.22
 RailDriverRules.AERO_DRAG = 0.0045
 RailDriverRules.GRADE_GRAVITY = 2.2
 RailDriverRules.YELLOW_SPEED_LIMIT = 9
-RailDriverRules.MIN_NOTCH = -4
+RailDriverRules.MIN_NOTCH = -8
 RailDriverRules.MAX_NOTCH = 4
 RailDriverRules.KMH_PER_STUD = 4
 
@@ -35,15 +35,19 @@ export type PhysicsOpts = {
 }
 
 local NOTCH_TABLE: { [number]: { t: number, b: number, label: string } } = {
-	[-4] = { t = 0, b = 1.0, label = "EB" },
-	[-3] = { t = 0, b = 1.0, label = "B3" },
-	[-2] = { t = 0, b = 0.67, label = "B2" },
-	[-1] = { t = 0, b = 0.33, label = "B1" },
+	[-8] = { t = 0, b = 1.0, label = "EB" },
+	[-7] = { t = 0, b = 1.0, label = "B7" },
+	[-6] = { t = 0, b = 0.86, label = "B6" },
+	[-5] = { t = 0, b = 0.71, label = "B5" },
+	[-4] = { t = 0, b = 0.57, label = "B4" },
+	[-3] = { t = 0, b = 0.43, label = "B3" },
+	[-2] = { t = 0, b = 0.29, label = "B2" },
+	[-1] = { t = 0, b = 0.14, label = "B1" },
 	[0] = { t = 0, b = 0, label = "N" },
 	[1] = { t = 0.25, b = 0, label = "P1" },
-	[2] = { t = 0.5, b = 0, label = "P2" },
+	[2] = { t = 0.50, b = 0, label = "P2" },
 	[3] = { t = 0.75, b = 0, label = "P3" },
-	[4] = { t = 1.0, b = 0, label = "P4" },
+	[4] = { t = 1.00, b = 0, label = "P4" },
 }
 
 local function isFinite(n: any): boolean
@@ -56,6 +60,12 @@ function RailDriverRules.notchToControls(notch: number): (number, number, string
 		else 0
 	local entry = NOTCH_TABLE[idx] or NOTCH_TABLE[0]
 	return entry.t, entry.b, entry.label
+end
+
+function RailDriverRules.stepMascon(notch: number, delta: number, inverted: boolean?): number
+	local base = if isFinite(notch) then math.round(notch) else 0
+	local step = if inverted then -delta else delta
+	return math.clamp(base + step, RailDriverRules.MIN_NOTCH, RailDriverRules.MAX_NOTCH)
 end
 
 function RailDriverRules.speedToKmh(studsPerSec: number): number
@@ -113,6 +123,24 @@ function RailDriverRules.resolveReverser(currentDir: number, requestedDir: numbe
 	return requestedDir, true
 end
 
+function RailDriverRules.stopPositionGrade(signedOffset: number, speed: number): (string, string, boolean)
+	if not isFinite(speed) or math.abs(speed) > 0.05 or not isFinite(signedOffset) then
+		return "", "", false
+	end
+	local absOff = math.abs(signedOffset)
+	if absOff <= 2 then
+		return string.format("Perfect Stop (%.1fm)", absOff), "Perfect", true
+	elseif absOff <= 6 then
+		return "Aligned at platform — Doors ready", "Aligned", true
+	elseif absOff <= 22 then
+		if signedOffset > 0 then
+			return string.format("Overshot +%.1fm — reverse", absOff), "Overshot", false
+		end
+		return string.format("Short -%.1fm — pull forward", absOff), "Short", false
+	end
+	return "Stopped between stations", "Away", false
+end
+
 function RailDriverRules.stationStopFeedback(
 	distToBerth: number,
 	signedOffset: number,
@@ -147,14 +175,14 @@ function RailDriverRules.stepTrainPhysics(
 	local ebLatched = (o.emergencyLatched == true) or (o.emergencyRequested == true)
 	local deadmanActive = (o.inputAge or 0) >= RailDriverRules.DEADMAN_TIMEOUT
 
-	local aspect = o.signalAspect or "GREEN"
+	local aspect = o.signalAspect or "CLEAR"
 	local limit = math.min(RailDriverRules.CRUISE_SPEED, o.speedLimit or RailDriverRules.CRUISE_SPEED)
 	if aspect == "YELLOW" or aspect == "CAUTION" then
 		limit = math.min(limit, RailDriverRules.YELLOW_SPEED_LIMIT)
 	end
 	local stopDist = (curSpeed * curSpeed) / (2 * RailDriverRules.BRAKE)
 	local atpStop = (aspect == "RED" or aspect == "STOP")
-		or (o.distToRed ~= nil and aspect ~= "GREEN" and o.distToRed <= stopDist + 4)
+		or (o.distToRed ~= nil and aspect ~= "GREEN" and aspect ~= "CLEAR" and o.distToRed <= stopDist + 4)
 	local atpOverLimit = curSpeed > limit + 0.1
 	local atpActive = atpStop or atpOverLimit
 

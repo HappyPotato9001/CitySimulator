@@ -562,3 +562,10 @@ RailSimulationRules: 18 checks passed
 - `selene` on rail modules: `0 errors, 0 warnings, 0 parse errors` (`exit 0`); `selene src`: `0 errors, 115 pre-existing warnings, 0 parse errors`
 - `stylua --check` on all modified/new `.luau` files: `exit 0`
 
+## Japanese-Style Trains (`ENABLE_TRAINS`)
+- Implemented full 13-step One-Handle Mascon notch ladder (`P4..P1`, `N`, `B1..B7`, `EB`), `stepMascon` (standard & inverted handle mapping), and `stopPositionGrade` (`Perfect` `<= 2m`, `Aligned` `<= 6m`, `Short`, `Overshot`) in `src/shared/RailDriverRules.luau`.
+- Updated `src/shared/RailModelKit.luau` & `src/shared/RailModelRules.luau` with brushed stainless-steel / express EMU body finishes, black `FrontGlassMask` cab glazing surrounds (`powerCar` `5/21/37/51`), and platform `2C STOP` marker signs (`SurfaceGui`) at `SmallHalt`, `ThroughStation`, and `Terminal` berths while keeping all counts inside `CEILINGS`.
+- Upgraded left-hand Japanese driver Cab POV in `src/client/Controllers/TrainHudController.luau` (`Cab`, `Chase`, `Window`) with panoramic windscreen framing, angled driver desk, animated Mascon handle pitch, live `SurfaceGui` cab monitor, rain wiper sweep, and speed-scaled sway (disabled under `reducedMotion`), plus precision Stop Position Gauge & stepped Mascon HUD in `src/client/UI/RailHud.luau`.
+- Studio visual and driving checks remain **Not run** (`TEST_PLAN.md`).
+
+

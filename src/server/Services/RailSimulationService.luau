@@ -261,9 +261,9 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			local targetDist = if dirSign >= 0 then train.routeLength else minDist
 			local remDist = math.max(0, math.abs(targetDist - train.distance))
 			local sigAspect = if train.state == "Held" or remDist <= 4
-				then "RED"
-				elseif remDist <= RailSimulationRules.stoppingDistance(train.speed) + 22 then "YELLOW"
-				else "GREEN"
+				then "STOP"
+				elseif remDist <= RailSimulationRules.stoppingDistance(train.speed) + 22 then "CAUTION"
+				else "CLEAR"
 
 			local nextSpd, ebLatched, atpAct, deadmanAct =
 				RailDriverRules.stepTrainPhysics(train.speed, driverThrottle, driverBrake, clampedDt, {
@@ -632,12 +632,12 @@ local function mountShuttle(
 		local signedBerthOff = if distToEnd <= distToStart
 			then (runtime.distance - poly.length)
 			else (minDist - runtime.distance)
-		local stopMsg, stopAligned =
-			RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
+		local stopMsg, stopGrade = RailDriverRules.stopPositionGrade(signedBerthOff, runtime.speed)
+		local _, stopAligned = RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
 		local signalAspect = if runtime.state == "Held" or remDist <= 4
-			then "RED"
-			elseif remDist <= RailSimulationRules.stoppingDistance(runtime.speed) + 22 then "YELLOW"
-			else "GREEN"
+			then "STOP"
+			elseif remDist <= RailSimulationRules.stoppingDistance(runtime.speed) + 22 then "CAUTION"
+			else "CLEAR"
 		local nextStationName = if travelDir >= 0
 			then (endLabel or "East Terminus")
 			else (startLabel or "West Terminus")
@@ -645,7 +645,7 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainSpeed", runtime.speed)
 		leadCar:SetAttribute(
 			"TrainSpeedLimit",
-			if signalAspect == "YELLOW"
+			if signalAspect == "CAUTION"
 				then math.min(currentCurveLimit, RailDriverRules.YELLOW_SPEED_LIMIT)
 				else currentCurveLimit
 		)
@@ -660,6 +660,8 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainNextStation", nextStationName)
 		leadCar:SetAttribute("TrainNextDistance", remDist)
 		leadCar:SetAttribute("TrainAtBerth", stopAligned)
+		leadCar:SetAttribute("TrainStopOffset", signedBerthOff)
+		leadCar:SetAttribute("TrainStopGrade", stopGrade)
 		leadCar:SetAttribute("TrainStopStatus", stopMsg)
 		leadCar:SetAttribute("TrainSignal", signalAspect)
 		leadCar:SetAttribute("TrainAtpActive", driverAtpActive)

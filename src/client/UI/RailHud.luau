@@ -20,11 +20,15 @@ export type DriverState = {
 	limitKmh: number,
 	speedRatio: number,
 	notchLabel: string,
+	notchValue: number,
+	masconInverted: boolean,
 	reverserLabel: string,
 	signalAspect: string,
 	nextStation: string,
 	nextDistance: number,
 	atBerth: boolean,
+	stopOffset: number,
+	stopGrade: string,
 	stopStatus: string,
 	doorsOpen: boolean,
 	doorProgress: number,
@@ -98,6 +102,8 @@ export type Callbacks = {
 	onBrakeStep: () -> (),
 	onBrakeHoldStart: () -> (),
 	onBrakeHoldEnd: () -> (),
+	onCoastNeutral: () -> (),
+	onToggleMasconInvert: () -> (),
 	onEmergencyStop: () -> (),
 	onToggleDoors: () -> (),
 	onHorn: () -> (),
@@ -161,7 +167,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	local driverPanel = Components.panel(
 		cityHud,
 		"RailDriverHud",
-		UDim2.new(1, -Theme.Space.xl, 0, 118),
+		UDim2.new(1, -Theme.Space.xl, 0, 142),
 		UDim2.new(0.5, 0, 1, -72),
 		true,
 		true
@@ -172,7 +178,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	Theme.applyPadding(driverPanel, Theme.Space.sm)
 	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
 	if driverBounds then
-		driverBounds.MaxSize = Vector2.new(720, 118)
+		driverBounds.MaxSize = Vector2.new(760, 142)
 	end
 
 	local topRow = Instance.new("Frame")
@@ -216,36 +222,101 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	speedBar.Size = UDim2.new(1, -4, 0, 8)
 	local speedFill = speedBar:FindFirstChild("Fill") :: Frame?
 
-	-- Master Controller + Reverser pills
-	local notchPill = makePill(topRow, "NotchPill", 54, 34, Theme.Colors.accentSoft)
-	notchPill.LayoutOrder = 2
+	-- Master Controller cluster (Notch badge + stepped Mascon gauge + Reverser)
+	local notchCluster = Instance.new("Frame")
+	notchCluster.Name = "NotchCluster"
+	notchCluster.Size = UDim2.fromOffset(112, 46)
+	notchCluster.BackgroundColor3 = Theme.Colors.bgAlt
+	notchCluster.BackgroundTransparency = 0.2
+	notchCluster.LayoutOrder = 2
+	Theme.applyCorner(notchCluster, Theme.Radius.sm)
+	Theme.applyPadding(notchCluster, Theme.Space.xs)
+	notchCluster.Parent = topRow
+
+	local notchPill = makePill(notchCluster, "NotchPill", 48, 22, Theme.Colors.bgAlt)
+	notchPill.Position = UDim2.fromOffset(0, 0)
 	notchPill.Font = Theme.Font.mono
-	notchPill.TextSize = Theme.TextSize.md
+	notchPill.TextSize = Theme.TextSize.sm
 	notchPill.Text = "N"
 
-	local revPill = makePill(topRow, "ReverserPill", 48, 34, Theme.Colors.bgAlt)
-	revPill.LayoutOrder = 3
+	local revPill = makePill(notchCluster, "ReverserPill", 48, 22, Theme.Colors.bgAlt)
+	revPill.Position = UDim2.fromOffset(54, 0)
 	revPill.Font = Theme.Font.mono
+	revPill.TextSize = Theme.TextSize.xs
 	revPill.Text = "FWD"
 
+	local notchTrack = Components.progressBar(notchCluster, "MasconTrack", 0.67, Theme.Colors.overlayHigh)
+	notchTrack.Position = UDim2.fromOffset(0, 28)
+	notchTrack.Size = UDim2.new(1, 0, 0, 8)
+	local notchFill = notchTrack:FindFirstChild("Fill") :: Frame?
+
 	-- Signal aspect badge (colorblind-safe symbol + label)
-	local signalPill = makePill(topRow, "SignalPill", 104, 34, Theme.Colors.overlayHigh)
-	signalPill.LayoutOrder = 4
+	local signalPill = makePill(topRow, "SignalPill", 108, 36, Theme.Colors.overlayHigh)
+	signalPill.LayoutOrder = 3
 	signalPill.Text = "● CLEAR"
 
 	-- Next station + Berth pill
 	local stationInfo =
-		Components.label(topRow, "NextStation", "Next: Terminus", UDim2.new(1, -448, 0, 34), UDim2.new())
-	stationInfo.LayoutOrder = 5
+		Components.label(topRow, "NextStation", "Next: Terminus", UDim2.new(1, -464, 0, 36), UDim2.new())
+	stationInfo.LayoutOrder = 4
 	stationInfo.Font = Theme.Font.medium
 	stationInfo.TextSize = Theme.TextSize.xs
 	stationInfo.TextColor3 = Theme.Colors.textDim
 	stationInfo.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local berthPill = makePill(topRow, "BerthPill", 64, 30, Theme.Colors.success)
-	berthPill.LayoutOrder = 6
+	local berthPill = makePill(topRow, "BerthPill", 72, 30, Theme.Colors.success)
+	berthPill.LayoutOrder = 5
 	berthPill.Text = "✓ BERTH"
 	berthPill.Visible = false
+
+	-- Precision Stop Position Gauge (Japanese approach marker)
+	local stopGaugeRow = Instance.new("Frame")
+	stopGaugeRow.Name = "StopGaugeRow"
+	stopGaugeRow.Position = UDim2.fromOffset(0, 50)
+	stopGaugeRow.Size = UDim2.new(1, 0, 0, 22)
+	stopGaugeRow.BackgroundTransparency = 1
+	stopGaugeRow.Visible = false
+	stopGaugeRow.Parent = driverPanel
+
+	local stopPrefix =
+		Components.label(stopGaugeRow, "StopPrefix", "STOP MARKER", UDim2.fromOffset(90, 20), UDim2.new())
+	stopPrefix.Font = Theme.Font.mono
+	stopPrefix.TextSize = Theme.TextSize.caption
+	stopPrefix.TextColor3 = Theme.Colors.textDim
+
+	local stopTrack = Instance.new("Frame")
+	stopTrack.Name = "StopTrack"
+	stopTrack.Position = UDim2.fromOffset(94, 5)
+	stopTrack.Size = UDim2.new(1, -172, 0, 10)
+	stopTrack.BackgroundColor3 = Theme.Colors.surfaceInset
+	stopTrack.BorderSizePixel = 0
+	Theme.applyCorner(stopTrack, Theme.Radius.pill)
+	stopTrack.Parent = stopGaugeRow
+
+	local stopTarget = Instance.new("Frame")
+	stopTarget.Name = "TargetTick"
+	stopTarget.AnchorPoint = Vector2.new(0.5, 0.5)
+	stopTarget.Position = UDim2.fromScale(40 / 60, 0.5)
+	stopTarget.Size = UDim2.fromOffset(4, 16)
+	stopTarget.BackgroundColor3 = Theme.Colors.success
+	stopTarget.BorderSizePixel = 0
+	stopTarget.Parent = stopTrack
+
+	local stopMarker = Instance.new("Frame")
+	stopMarker.Name = "NoseMarker"
+	stopMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+	stopMarker.Position = UDim2.fromScale(0, 0.5)
+	stopMarker.Size = UDim2.fromOffset(10, 14)
+	stopMarker.BackgroundColor3 = Theme.Colors.accent
+	stopMarker.BorderSizePixel = 0
+	Theme.applyCorner(stopMarker, Theme.Radius.sm)
+	stopMarker.Parent = stopTrack
+
+	local stopDistText =
+		Components.label(stopGaugeRow, "StopDist", "0.0m", UDim2.fromOffset(72, 20), UDim2.new(1, -72, 0, 0))
+	stopDistText.Font = Theme.Font.mono
+	stopDistText.TextSize = Theme.TextSize.xs
+	stopDistText.TextXAlignment = Enum.TextXAlignment.Right
 
 	local function bindCenteredScroll(scroll: ScrollingFrame, layout: UIListLayout)
 		local function syncAlign()
@@ -259,7 +330,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 
 	-- Bottom Action Row (scrollable horizontally so narrow screens never clip)
 	local actionScroll = Components.scrollArea(driverPanel, "Actions", UDim2.new(1, 0, 0, 48))
-	actionScroll.Position = UDim2.fromOffset(0, 54)
+	actionScroll.Position = UDim2.fromOffset(0, 76)
 	actionScroll.ScrollingDirection = Enum.ScrollingDirection.X
 	actionScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	actionScroll.ScrollBarThickness = 2
@@ -273,32 +344,38 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	actionLayout.Parent = actionScroll
 	bindCenteredScroll(actionScroll, actionLayout)
 
-	local revBtn = Components.button(actionScroll, "Reverser", "Rev: FWD", UDim2.fromOffset(78, 44))
-	revBtn.LayoutOrder = 0
-	local brakeBtn = Components.button(actionScroll, "Brake", "Brake -", UDim2.fromOffset(72, 44))
+	local brakeBtn = Components.button(actionScroll, "Brake", "Notch -", UDim2.fromOffset(70, 44))
 	brakeBtn.LayoutOrder = 1
-	local throttleBtn = Components.button(actionScroll, "Throttle", "Throttle +", UDim2.fromOffset(86, 44), "primary")
-	throttleBtn.LayoutOrder = 2
-	local eStopBtn = Components.button(actionScroll, "EStop", "E-STOP", UDim2.fromOffset(68, 44))
-	eStopBtn.LayoutOrder = 3
-	eStopBtn.TextColor3 = Theme.Colors.warning
+	local coastBtn = Components.button(actionScroll, "Coast", "N (Coast)", UDim2.fromOffset(74, 44))
+	coastBtn.LayoutOrder = 2
+	local throttleBtn = Components.button(actionScroll, "Throttle", "Notch +", UDim2.fromOffset(74, 44), "primary")
+	throttleBtn.LayoutOrder = 3
+	local eStopBtn = Components.button(actionScroll, "EStop", "EB", UDim2.fromOffset(48, 44))
+	eStopBtn.LayoutOrder = 4
+	eStopBtn.TextColor3 = Theme.Colors.overlayAlert
+	local invertBtn = Components.button(actionScroll, "MasconMode", "Std", UDim2.fromOffset(52, 44))
+	invertBtn.LayoutOrder = 5
+	local revBtn = Components.button(actionScroll, "Reverser", "Rev: FWD", UDim2.fromOffset(76, 44))
+	revBtn.LayoutOrder = 6
 
-	local sep1 = Components.separator(actionScroll, 4)
+	local sep1 = Components.separator(actionScroll, 7)
 	sep1.Parent = actionScroll
 
 	local doorsBtn = Components.button(actionScroll, "Doors", "Doors: Open", UDim2.fromOffset(96, 44))
-	doorsBtn.LayoutOrder = 5
-	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(70, 44))
-	hornBtn.LayoutOrder = 6
-	local lightsBtn = Components.button(actionScroll, "Lights", "Lights: On", UDim2.fromOffset(80, 44))
-	lightsBtn.LayoutOrder = 7
-	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(92, 44))
-	viewBtn.LayoutOrder = 8
-	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(70, 44))
-	exitBtn.LayoutOrder = 9
+	doorsBtn.LayoutOrder = 8
+	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(68, 44))
+	hornBtn.LayoutOrder = 9
+	local lightsBtn = Components.button(actionScroll, "Lights", "Lights (L)", UDim2.fromOffset(78, 44))
+	lightsBtn.LayoutOrder = 10
+	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(88, 44))
+	viewBtn.LayoutOrder = 11
+	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(68, 44))
+	exitBtn.LayoutOrder = 12
 	exitBtn.TextColor3 = Theme.Colors.danger
 
 	revBtn.Activated:Connect(cb.onCycleReverser)
+	coastBtn.Activated:Connect(cb.onCoastNeutral)
+	invertBtn.Activated:Connect(cb.onToggleMasconInvert)
 	brakeBtn.MouseButton1Down:Connect(cb.onBrakeHoldStart)
 	brakeBtn.MouseButton1Up:Connect(cb.onBrakeHoldEnd)
 	brakeBtn.MouseLeave:Connect(cb.onBrakeHoldEnd)
@@ -574,31 +651,59 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 				speedFill.Size = UDim2.fromScale(math.clamp(st.speedRatio, 0, 1), 1)
 				speedFill.BackgroundColor3 = if st.speedRatio > 0.9 then Theme.Colors.warning else Theme.Colors.accent
 			end
-			notchPill.Text = if st.emergencyLatched and st.notchLabel ~= "EB" then "EB" else st.notchLabel
-			notchPill.BackgroundColor3 = if st.emergencyLatched or st.notchLabel == "EB"
-				then Theme.Colors.danger
-				elseif string.sub(st.notchLabel, 1, 1) == "B" then Theme.Colors.warning
-				elseif string.sub(st.notchLabel, 1, 1) == "P" then Theme.Colors.accentSoft
+			local isEB = st.emergencyLatched or st.notchLabel == "EB"
+			local isPower = st.notchValue > 0 and not isEB
+			local isBrake = st.notchValue < 0 and not isEB
+			notchPill.Text = if isEB then "EB" else st.notchLabel
+			notchPill.BackgroundColor3 = if isEB
+				then Theme.Colors.overlayAlert
+				elseif isBrake then Theme.Colors.overlayMid
+				elseif isPower then Theme.Colors.overlayHigh
 				else Theme.Colors.bgAlt
+			if notchFill then
+				local norm = math.clamp((st.notchValue + 8) / 12, 0.05, 1)
+				notchFill.Size = UDim2.fromScale(norm, 1)
+				notchFill.BackgroundColor3 = notchPill.BackgroundColor3
+			end
 			revPill.Text = st.reverserLabel
 			revBtn.Text = "Rev: " .. st.reverserLabel
+			invertBtn.Text = if st.masconInverted then "Inv" else "Std"
+			Components.setSelected(invertBtn, st.masconInverted)
 			if st.deadmanWarn then
 				signalPill.Text = "! VIGILANCE"
 				signalPill.BackgroundColor3 = Theme.Colors.danger
 			elseif st.signalAspect == "RED" or st.signalAspect == "STOP" then
-				signalPill.Text = if st.atpActive then "■ RED·ATP" else "■ RED"
+				signalPill.Text = if st.atpActive then "■ STOP·ATS" else "■ STOP"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayAlert
 			elseif st.signalAspect == "YELLOW" or st.signalAspect == "CAUTION" then
-				signalPill.Text = if st.atpActive then "▲ YEL·ATP" else "▲ YELLOW"
+				signalPill.Text = if st.atpActive then "▲ CAUT·ATS" else "▲ CAUTION"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayMid
 			else
-				signalPill.Text = "● GREEN"
+				signalPill.Text = "● CLEAR"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayHigh
 			end
 			stationInfo.Text = if st.stopStatus ~= ""
 				then st.stopStatus
-				else string.format("Next: %s (%.0fm)", st.nextStation, st.nextDistance)
+				else string.format("Next: %s · %.0fm", st.nextStation, st.nextDistance)
 			berthPill.Visible = st.atBerth
+			berthPill.Text = if st.stopGrade == "Perfect" then "✓ PERFECT" else "✓ BERTH"
+			berthPill.BackgroundColor3 = if st.stopGrade == "Perfect"
+				then Theme.Colors.overlayHigh
+				else Theme.Colors.success
+
+			local showStopGauge = st.nextDistance <= 40 or (st.stopGrade ~= "" and st.stopGrade ~= "Away")
+			stopGaugeRow.Visible = showStopGauge
+			if showStopGauge then
+				local gaugeOff = if st.kmh == 0 and st.stopGrade ~= "" then st.stopOffset else -st.nextDistance
+				local alpha = math.clamp((40 + gaugeOff) / 60, 0, 1)
+				stopMarker.Position = UDim2.fromScale(alpha, 0.5)
+				stopMarker.BackgroundColor3 = if st.stopGrade == "Perfect"
+					then Theme.Colors.overlayHigh
+					elseif st.stopGrade == "Overshot" then Theme.Colors.overlayAlert
+					else Theme.Colors.accent
+				stopDistText.Text = string.format("%+.1fm", gaugeOff)
+			end
+
 			doorsBtn.Text = if st.doorsOpen
 				then (if st.doorProgress < 0.95 then "Doors: Opening" else "Doors: Open")
 				else (if st.doorProgress > 0.05 then "Doors: Closing" else "Doors: Shut")
