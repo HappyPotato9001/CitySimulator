@@ -15,6 +15,7 @@ local RoadService = require(script.Parent.RoadService)
 local TerrainService = require(script.Parent.TerrainService)
 local PlayableVehicleService = require(script.Parent.PlayableVehicleService)
 local InteriorService = require(script.Parent.InteriorService)
+local RailSimulationService = require(script.Parent.RailSimulationService)
 
 local GameplayModeService = {}
 
@@ -75,6 +76,7 @@ function GameplayModeService.setMode(player: Player, mode: string): Types.Action
 	if PlayableVehicleService.getOccupancy(player) then
 		PlayableVehicleService.exitVehicle(player)
 	end
+	RailSimulationService.exitPlayer(player, "mode")
 
 	modes[player.UserId] = mode
 	local spawnCf: CFrame? = nil

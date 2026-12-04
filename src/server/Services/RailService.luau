@@ -14,7 +14,6 @@ local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSaveRules = require(ReplicatedStorage.Shared.RailSaveRules)
-local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -673,7 +672,7 @@ function RailService.getOverview(): { [string]: any }
 		stations = stationSummaries,
 		lines = lineSummaries,
 		activeTrains = activeCount,
-		maxTrains = RailSimulationRules.MAX_TRAINS_NORMAL,
+		maxTrains = RailSimulationService.getMaxTrains(),
 		segmentCount = #segments,
 	}
 end

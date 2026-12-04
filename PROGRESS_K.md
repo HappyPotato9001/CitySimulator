@@ -584,4 +584,9 @@ RailSimulationRules: 18 checks passed
 - Wired `RailSimulationService.luau` to execute the full station dwell cycle, flip train headlamps/tail lamps during terminal `"Cab Changeover"` (`Turnaround`), enforce strict door traction interlocks, and populate train/station `DestBoard` `SurfaceGui`s plus HUD schedule/service attributes (`TrainScheduleStatus`, `TrainDwellStatus`, `TrainServicePattern`, `TrainDepartsIn`).
 - Added silent-safe `FeedbackSounds.railBell = ""` slot and transition-guarded hook + `"REDUCED"` aspect badge in `TrainHudController.luau` & `RailHud.luau`. Studio runtime checks remain **Not run** (`TEST_PLAN.md`).
 
+## Final Polish & QA Hardening Pass (`ENABLE_TRAINS`)
+- Wired `RailSimulationService.exitPlayer(player, "mode")` inside `GameplayModeService.luau` so switching away from Citizen mode mid-ride always vacates the cab/seat, restores client camera/visibility, and evacuates safely.
+- Wired `RailSimulationService.setQuality` + `getMaxTrains()` from `SaveDataService.setSettings` (`ENABLE_TRAINS`-gated) to enforce `MAX_TRAINS_LOW = 1` vs `MAX_TRAINS_NORMAL = 2`, and separated driver cab count from passenger seat count (`MAX_PASSENGERS_PER_CAR = 4`) in `boardPlayer` and walk-in `Seat.Occupant` handling.
+- Completed end-to-end headless verification (`stylua --check`, `selene`, `luau-analyze` on pure shared modules, all 17 active Lune suites, and `rojo build`). Studio runtime/visual checks remain **Not run** (`TEST_PLAN.md`).
+
 

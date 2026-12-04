@@ -305,6 +305,14 @@ function SaveDataService.setSettings(settings: Types.PlayerSettings)
 	if okPed and CitizenPresentationService and CitizenPresentationService.setQuality then
 		CitizenPresentationService.setQuality(settings.visualQuality or 2)
 	end
+	if ReleaseConfig.ENABLE_TRAINS then
+		local okRailSim, RailSimulationService = pcall(function()
+			return require(script.Parent.RailSimulationService)
+		end)
+		if okRailSim and RailSimulationService and RailSimulationService.setQuality then
+			RailSimulationService.setQuality(settings.visualQuality or 2)
+		end
+	end
 	SaveDataService.markDirty("settings")
 	broadcastStatus(nil)
 end

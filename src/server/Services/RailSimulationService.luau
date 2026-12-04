@@ -82,6 +82,7 @@ local currentCurveLimit = RailDriverRules.CRUISE_SPEED
 local safeEscapePos: Vector3? = nil
 local hooksConnected = false
 local simClock = 0
+local lowQualityMode = false
 
 local function setDestBoardText(part: BasePart, face: Enum.NormalId, text: string)
 	if part:GetAttribute("BoardText") == text then
@@ -234,6 +235,14 @@ function RailSimulationService.clearAll()
 	simClock = 0
 end
 
+function RailSimulationService.setQuality(q: number)
+	lowQualityMode = (q == 1)
+end
+
+function RailSimulationService.getMaxTrains(): number
+	return if lowQualityMode then RailSimulationRules.MAX_TRAINS_LOW else RailSimulationRules.MAX_TRAINS_NORMAL
+end
+
 function RailSimulationService.getActiveCount(): number
 	local count = 0
 	for _ in trains do
@@ -246,7 +255,7 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return nil
 	end
-	if RailSimulationService.getActiveCount() >= RailSimulationRules.MAX_TRAINS_NORMAL then
+	if RailSimulationService.getActiveCount() >= RailSimulationService.getMaxTrains() then
 		return nil
 	end
 	local minLead, _, fits = RailSimulationRules.travelBounds(routeLength)
@@ -567,11 +576,14 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 	if math.min(leadDist, coachDist) > 28 then
 		return { ok = false, message = "Walk closer to a stopped train to board" }
 	end
-	local occCount = 0
-	for _ in occupants do
-		occCount += 1
+	local passCount = 0
+	for p in occupants do
+		if p ~= activeDriver then
+			passCount += 1
+		end
 	end
-	local canBoard, reason = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
+	local seatCheckCount = if activeDriver == nil then 0 else passCount
+	local canBoard, reason = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, seatCheckCount)
 	if not canBoard then
 		return { ok = false, message = reason }
 	end
@@ -664,11 +676,13 @@ local function mountShuttle(
 					occHum.Sit = false
 					return
 				end
-				local occCount = 0
-				for _ in occupants do
-					occCount += 1
+				local passCount = 0
+				for p in occupants do
+					if p ~= activeDriver then
+						passCount += 1
+					end
 				end
-				local ok = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
+				local ok = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, passCount)
 				if not ok then
 					occHum.Sit = false
 					return
@@ -981,7 +995,7 @@ function RailSimulationService.spawnPlayerTrain(
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
-	if RailSimulationService.getActiveCount() >= RailSimulationRules.MAX_TRAINS_NORMAL then
+	if RailSimulationService.getActiveCount() >= RailSimulationService.getMaxTrains() then
 		return { ok = false, message = "Maximum active trains already running" }
 	end
 
