@@ -429,17 +429,53 @@ function TitleMenuController.init(remotes: any)
 	constraint.MinSize = Vector2.new(200, 200)
 	constraint.MaxSize = Vector2.new(680, 740)
 	constraint.Parent = card
+	local accentStrip = Instance.new("Frame")
+	accentStrip.Size = UDim2.new(1, 0, 0, 4)
+	accentStrip.BackgroundColor3 = Theme.Colors.accentPrimary
+	accentStrip.BorderSizePixel = 0
+	accentStrip.Parent = card
 	local cityMark = Components.vectorIcon(card, "Buildings", 30, Theme.Colors.accentPrimary)
 	if cityMark then
 		cityMark.AnchorPoint = Vector2.zero
-		cityMark.Position = UDim2.fromOffset(Theme.Space.md, 20)
+		cityMark.Position = UDim2.fromOffset(Theme.Space.md, 18)
 	end
-	local title = label(card, "City Foundry", UDim2.new(1, -72, 0, 50), UDim2.fromOffset(56, 10), Theme.TextSize.title)
+	local title = label(card, "City Foundry", UDim2.new(1, -150, 0, 34), UDim2.fromOffset(56, 12), Theme.TextSize.title)
 	title.Font = Theme.Font.bold
+	local verLabel = label(
+		card,
+		"v" .. ReleaseConfig.VERSION,
+		UDim2.fromOffset(72, 24),
+		UDim2.new(1, -88, 0, 16),
+		Theme.TextSize.caption
+	)
+	verLabel.TextXAlignment = Enum.TextXAlignment.Right
+	verLabel.TextColor3 = Theme.Colors.accentPrimary
+	local subtitle = label(
+		card,
+		"Build neighborhoods, run express trains, and explore your city on foot.",
+		UDim2.new(1, -72, 0, 20),
+		UDim2.fromOffset(56, 44),
+		Theme.TextSize.caption
+	)
+	subtitle.TextColor3 = Theme.Colors.textSecondary
+	local quickStrip = label(
+		card,
+		"Pick a slot  ·  Build roads & homes  ·  Press M to walk, drive, or board trains",
+		UDim2.new(1, -32, 0, 24),
+		UDim2.fromOffset(16, 70),
+		Theme.TextSize.caption
+	)
+	quickStrip.TextColor3 = Theme.Colors.textDim
+	local divider = Instance.new("Frame")
+	divider.Position = UDim2.fromOffset(16, 98)
+	divider.Size = UDim2.new(1, -32, 0, 1)
+	divider.BackgroundColor3 = Theme.Colors.border
+	divider.BorderSizePixel = 0
+	divider.Parent = card
 	messageLabel = label(card, "Loading…", UDim2.new(1, -32, 0, 34), UDim2.new(0, 16, 1, -42), Theme.TextSize.caption)
 	body = Instance.new("Frame")
-	body.Position = UDim2.fromOffset(16, 70)
-	body.Size = UDim2.new(1, -32, 1, -126)
+	body.Position = UDim2.fromOffset(16, 106)
+	body.Size = UDim2.new(1, -32, 1, -158)
 	body.BackgroundTransparency = 1
 	body.Parent = card
 	activeRemotes.SaveStatusUpdated.OnClientEvent:Connect(function(status)

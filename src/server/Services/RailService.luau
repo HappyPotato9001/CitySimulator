@@ -30,6 +30,7 @@ local segments: { RailSaveRules.RailSegmentSave } = {}
 local stations: { RailSaveRules.RailStationSave } = {}
 local lines: { RailSaveRules.RailLineSave } = {}
 local reservedCells: { [string]: string } = {}
+local segmentCenters: { [string]: string } = {}
 local modelsByTag: { [string]: Model } = {}
 local graphRevision = 0
 
@@ -97,11 +98,16 @@ end
 local function hasConflict(
 	cells: { RailPlacementRules.Cell },
 	externalOccupied: { [string]: any }?,
-	allowRoad: boolean?
+	allowRoad: boolean?,
+	allowAdjacentTracks: boolean?
 ): boolean
-	local ok = RailPlacementRules.checkOverlap(cells, reservedCells)
-	if not ok then
-		return true
+	for _, cell in cells do
+		local tag = reservedCells[cellKey(cell.x, cell.z)]
+		if tag then
+			if not allowAdjacentTracks or string.sub(tag, 1, 4) == "stn:" then
+				return true
+			end
+		end
 	end
 	if externalOccupied then
 		local extOk = RailPlacementRules.checkOverlap(cells, externalOccupied)
@@ -134,6 +140,11 @@ local function releaseTag(ownerTag: string)
 			reservedCells[key] = nil
 		end
 	end
+	for key, tag in segmentCenters do
+		if tag == ownerTag then
+			segmentCenters[key] = nil
+		end
+	end
 end
 
 function RailService.init()
@@ -149,6 +160,7 @@ function RailService.clearAll()
 	stations = {}
 	lines = {}
 	reservedCells = {}
+	segmentCenters = {}
 	graphRevision += 1
 	RailSimulationService.clearAll()
 end
@@ -188,8 +200,11 @@ function RailService.placeSegment(
 	if not RailPlacementRules.inBounds(cells, Config.MAP_CELLS) then
 		return { ok = false, message = "Track footprint goes outside the map" }
 	end
-	if hasConflict(cells, externalOccupied, shape == "LevelCrossing") then
-		return { ok = false, message = "Space is occupied by another road, building, or rail" }
+	if segmentCenters[cellKey(x, z)] then
+		return { ok = false, message = "A rail track already occupies this cell" }
+	end
+	if hasConflict(cells, externalOccupied, shape == "LevelCrossing", true) then
+		return { ok = false, message = "Space is occupied by another road, building, or station" }
 	end
 
 	local cost = RailPlacementRules.COSTS[shape] or 0
@@ -199,6 +214,7 @@ function RailService.placeSegment(
 
 	local tag = string.format("seg:%d,%d,%d", x, z, heading)
 	reserveFootprint(cells, tag)
+	segmentCenters[cellKey(x, z)] = tag
 	table.insert(segments, {
 		x = x,
 		z = z,
@@ -349,6 +365,7 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 		local cells = RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, seg.shape)
 		local tag = string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)
 		reserveFootprint(cells, tag)
+		segmentCenters[cellKey(seg.x, seg.z)] = tag
 		table.insert(segments, table.clone(seg))
 		spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape)
 	end

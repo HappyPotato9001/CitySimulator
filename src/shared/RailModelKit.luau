@@ -7,6 +7,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 
 local RailModelKit = {}
@@ -857,7 +858,68 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 		return makePart(model, name, size, cf, color, mat, false)
 	end
 
-	local len = if shape == "Straight" then 4 else 5.6
+	local cellLen = Config.GRID_SIZE
+	local half = cellLen * 0.5
+	if shape == "CurveLeft" or shape == "CurveRight" then
+		local sign = if shape == "CurveRight" then 1 else -1
+		local anchor =
+			add("Ballast", Vector3.new(6.8, 0.3, cellLen + 0.25), CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
+		model.PrimaryPart = anchor
+		if t == "Far" then
+			add(
+				"RailStrip",
+				Vector3.new(4.2, 0.2, cellLen + 0.25),
+				CFrame.new(sign * half * 0.5, 0.4, -half * 0.5) * CFrame.Angles(0, -sign * math.rad(45), 0),
+				STEEL,
+				Enum.Material.Metal
+			)
+			return model, count
+		end
+		-- Lead straight across (x,z) from (0, +half) to (0, -half) plus 90-degree arc
+		-- from (0, -half) to (sign*half, -cellLen) so it joins nextCell(x+fx+rx, z+fz+rz).
+		for _, rx in { -2, 2 } do
+			add("Rail", Vector3.new(0.18, 0.26, cellLen + 0.25), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal)
+		end
+		local arcCenter = Vector3.new(sign * half, 0, -half)
+		local arcSteps = 3
+		for stepIdx = 1, arcSteps do
+			local a0 = ((stepIdx - 1) / arcSteps) * (math.pi * 0.5)
+			local a1 = (stepIdx / arcSteps) * (math.pi * 0.5)
+			local am = (a0 + a1) * 0.5
+			local p0 = arcCenter + Vector3.new(-sign * half * math.cos(a0), 0, -half * math.sin(a0))
+			local p1 = arcCenter + Vector3.new(-sign * half * math.cos(a1), 0, -half * math.sin(a1))
+			local chordLen = (p1 - p0).Magnitude + 0.2
+			local mid = (p0 + p1) * 0.5
+			local cf = CFrame.lookAt(mid, p1)
+			add("Ballast", Vector3.new(6.8, 0.3, chordLen), cf * CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
+			for _, rx in { -2, 2 } do
+				local rRad = half - sign * rx
+				local rp0 = arcCenter + Vector3.new(-sign * rRad * math.cos(a0), 0, -rRad * math.sin(a0))
+				local rp1 = arcCenter + Vector3.new(-sign * rRad * math.cos(a1), 0, -rRad * math.sin(a1))
+				local rMid = (rp0 + rp1) * 0.5
+				add(
+					"Rail",
+					Vector3.new(0.18, 0.26, (rp1 - rp0).Magnitude + 0.25),
+					CFrame.lookAt(rMid, rp1) * CFrame.new(0, 0.45, 0),
+					STEEL,
+					Enum.Material.Metal
+				)
+			end
+			if t ~= "Low" and stepIdx == 2 then
+				local sPos = arcCenter + Vector3.new(-sign * half * math.cos(am), 0, -half * math.sin(am))
+				add(
+					"Sleeper",
+					Vector3.new(5.2, 0.14, 0.45),
+					CFrame.lookAt(sPos, p1) * CFrame.new(0, 0.34, 0),
+					CONCRETE,
+					Enum.Material.Concrete
+				)
+			end
+		end
+		return model, count
+	end
+
+	local len = cellLen + 0.25
 	local ballast = add("Ballast", Vector3.new(6.8, 0.3, len), CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
 	model.PrimaryPart = ballast
 
