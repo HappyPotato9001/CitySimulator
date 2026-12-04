@@ -345,7 +345,13 @@ function TitleMenuController.refresh()
 			UDim2.fromOffset(16, 72),
 			Theme.TextSize.sm
 		)
-		button(body, "Retry", UDim2.new(0, 16, 1, -68), UDim2.new(1, -32, 0, 52), function()
+		local retryBtn: TextButton
+		retryBtn = button(body, "Retry", UDim2.new(0, 16, 1, -68), UDim2.new(1, -32, 0, 52), function()
+			if not retryBtn.Active then
+				return
+			end
+			retryBtn.Active = false
+			retryBtn.Text = "Retrying…"
 			TitleMenuController.refresh()
 		end)
 		setMessage("Your city data has not been changed.", Theme.Colors.warning)
@@ -403,8 +409,8 @@ function TitleMenuController.init(remotes: any)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "CityTitleMenu"
 	gui.DisplayOrder = 1000
-	gui.IgnoreGuiInset = false
-	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.None
 	gui.ResetOnSpawn = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = playerGui
@@ -416,6 +422,10 @@ function TitleMenuController.init(remotes: any)
 	shade.Color = ColorSequence.new(Theme.Colors.bg, Theme.Colors.surfaceRaised)
 	shade.Rotation = 32
 	shade.Parent = overlay
+	local safePad = Instance.new("UIPadding")
+	safePad.PaddingTop = UDim.new(0, 56)
+	safePad.PaddingBottom = UDim.new(0, 16)
+	safePad.Parent = overlay
 	overlay.Active = true
 	overlay.Parent = gui
 	local card = Instance.new("Frame")
@@ -469,7 +479,7 @@ function TitleMenuController.init(remotes: any)
 	local divider = Instance.new("Frame")
 	divider.Position = UDim2.fromOffset(16, 98)
 	divider.Size = UDim2.new(1, -32, 0, 1)
-	divider.BackgroundColor3 = Theme.Colors.border
+	divider.BackgroundColor3 = Theme.Colors.stroke
 	divider.BorderSizePixel = 0
 	divider.Parent = card
 	messageLabel = label(card, "Loading…", UDim2.new(1, -32, 0, 34), UDim2.new(0, 16, 1, -42), Theme.TextSize.caption)

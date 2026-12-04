@@ -11,7 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 print("[Client] City Simulator boot starting...")
 
-local function showStartupError(message: string)
+local function showStartupError(message: string, onRetry: (() -> boolean)?)
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui", 5)
 	if not playerGui or playerGui:FindFirstChild("CityStartupError") then
 		return
@@ -28,7 +28,8 @@ local function showStartupError(message: string)
 	local errorGui = Instance.new("ScreenGui")
 	errorGui.Name = "CityStartupError"
 	errorGui.ResetOnSpawn = false
-	errorGui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	errorGui.IgnoreGuiInset = true
+	errorGui.ScreenInsets = Enum.ScreenInsets.None
 	errorGui.DisplayOrder = 1100
 
 	local backdrop = Instance.new("Frame")
@@ -38,9 +39,16 @@ local function showStartupError(message: string)
 	backdrop.Active = true
 	backdrop.Parent = errorGui
 
+	local safeArea = Instance.new("Frame")
+	safeArea.Name = "SafeArea"
+	safeArea.BackgroundTransparency = 1
+	safeArea.Position = UDim2.fromOffset(0, 56)
+	safeArea.Size = UDim2.new(1, 0, 1, -56)
+	safeArea.Parent = backdrop
+
 	local title = Instance.new("TextLabel")
 	title.AnchorPoint = Vector2.new(0.5, 1)
-	title.Position = UDim2.fromScale(0.5, 0.47)
+	title.Position = UDim2.fromScale(0.5, 0.45)
 	title.Size = UDim2.new(0.9, 0, 0, 38)
 	title.BackgroundTransparency = 1
 	title.Text = "Could not open City Foundry"
@@ -50,11 +58,11 @@ local function showStartupError(message: string)
 	local textSize = Instance.new("UITextSizeConstraint")
 	textSize.MaxTextSize = if sizes then sizes.title else 28
 	textSize.Parent = title
-	title.Parent = backdrop
+	title.Parent = safeArea
 
 	local details = Instance.new("TextLabel")
 	details.AnchorPoint = Vector2.new(0.5, 0)
-	details.Position = UDim2.fromScale(0.5, 0.5)
+	details.Position = UDim2.fromScale(0.5, 0.48)
 	details.Size = UDim2.new(0.84, 0, 0, 64)
 	details.BackgroundTransparency = 1
 	details.Text = message .. " Leave and rejoin to try again."
@@ -62,7 +70,40 @@ local function showStartupError(message: string)
 	details.TextColor3 = if colors then colors.textSecondary else Color3.fromRGB(152, 162, 176)
 	details.Font = if fonts then fonts.regular else Enum.Font.Gotham
 	details.TextSize = if sizes then sizes.md else 16
-	details.Parent = backdrop
+	details.Parent = safeArea
+
+	if onRetry then
+		local retry = Instance.new("TextButton")
+		retry.Name = "Retry"
+		retry.AnchorPoint = Vector2.new(0.5, 0)
+		retry.Position = UDim2.new(0.5, 0, 0.48, 76)
+		retry.Size = UDim2.fromOffset(180, 48)
+		retry.BackgroundColor3 = if colors then colors.accentPrimary else Color3.fromRGB(70, 140, 200)
+		retry.TextColor3 = if colors then colors.textPrimary else Color3.fromRGB(236, 240, 246)
+		retry.Font = if fonts then fonts.bold else Enum.Font.GothamBold
+		retry.TextSize = if sizes then sizes.md else 16
+		retry.Text = "Retry"
+		retry.BorderSizePixel = 0
+		retry.Parent = safeArea
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = retry
+		retry.Activated:Connect(function()
+			if not retry.Active then
+				return
+			end
+			retry.Active = false
+			retry.Text = "Retrying…"
+			local recovered = onRetry()
+			if recovered then
+				errorGui:Destroy()
+			else
+				retry.Active = true
+				retry.Text = "Retry"
+			end
+		end)
+	end
+
 	errorGui.Parent = playerGui
 end
 
@@ -191,10 +232,16 @@ if TrainHudController and TrainHudController.init then
 end
 
 if TitleMenuController and TitleMenuController.init then
-	local ok, err = pcall(TitleMenuController.init, remotes)
-	if not ok then
-		warn("[Client] TitleMenuController.init failed:", err)
-		showStartupError("The list of cities could not load.")
+	local function tryInitTitleMenu(): boolean
+		local ok, err = pcall(TitleMenuController.init, remotes)
+		if not ok then
+			warn("[Client] TitleMenuController.init failed:", err)
+			return false
+		end
+		return true
+	end
+	if not tryInitTitleMenu() then
+		showStartupError("The list of cities could not load.", tryInitTitleMenu)
 	end
 else
 	showStartupError("The list of cities could not load.")

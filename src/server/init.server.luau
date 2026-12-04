@@ -911,9 +911,19 @@ end)
 
 bindRF(remotes.RequestSlotIndex, "RequestSlotIndex", function(player)
 	if not SaveDataService then
+		warn("[Server] RequestSlotIndex failed for", player.UserId, ": SaveDataService unavailable")
 		return { ok = false, message = "City slot service is unavailable" }
 	end
-	return SaveDataService.getSlotIndexFor(player)
+	local result = SaveDataService.getSlotIndexFor(player)
+	if typeof(result) ~= "table" or result.ok ~= true then
+		warn(
+			"[Server] RequestSlotIndex failed for",
+			player.UserId,
+			":",
+			if typeof(result) == "table" then result.message else "Invalid result"
+		)
+	end
+	return result
 end)
 
 bindRF(remotes.SelectCitySlot, "SelectCitySlot", function(player, slot, action)
