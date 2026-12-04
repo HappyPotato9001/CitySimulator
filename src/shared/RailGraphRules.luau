@@ -172,10 +172,64 @@ function RailGraphRules.segmentArcPoints(
 	}
 end
 
+local function distSq2D(a: Point2D, b: Point2D): number
+	local dx = a.x - b.x
+	local dz = a.z - b.z
+	return dx * dx + dz * dz
+end
+
+local function appendPointsOriented(dst: { Point2D }, pts: { Point2D }, rev: boolean)
+	if rev then
+		for i = #pts, 1, -1 do
+			table.insert(dst, pts[i])
+		end
+	else
+		for i = 1, #pts do
+			table.insert(dst, pts[i])
+		end
+	end
+end
+
+function RailGraphRules.chainPoints(
+	chain: { SegmentRef },
+	gridSize: number,
+	originX: number?,
+	originZ: number?
+): { Point2D }
+	local out: { Point2D } = {}
+	if #chain == 0 then
+		return out
+	end
+	local segPtsList: { { Point2D } } = {}
+	for i, seg in chain do
+		segPtsList[i] = RailGraphRules.segmentArcPoints(seg, gridSize, originX, originZ)
+	end
+	if #segPtsList == 1 then
+		appendPointsOriented(out, segPtsList[1], false)
+		return out
+	end
+	local first = segPtsList[1]
+	local second = segPtsList[2]
+	if #first > 0 and #second > 0 then
+		local dStart = math.min(distSq2D(first[1], second[1]), distSq2D(first[1], second[#second]))
+		local dEnd = math.min(distSq2D(first[#first], second[1]), distSq2D(first[#first], second[#second]))
+		appendPointsOriented(out, first, dStart < dEnd)
+	end
+	for i = 2, #segPtsList do
+		local pts = segPtsList[i]
+		if #pts > 0 then
+			local prevPt = out[#out]
+			local rev = distSq2D(pts[#pts], prevPt) < distSq2D(pts[1], prevPt)
+			appendPointsOriented(out, pts, rev)
+		end
+	end
+	return out
+end
+
 function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
-	local points: { Point2D } = {}
+	local dedup: { Point2D } = {}
 	for _, p in rawPoints do
-		local prev = points[#points]
+		local prev = dedup[#dedup]
 		local py = p.y or 0
 		local prevY = if prev then (prev.y or 0) else 0
 		if
@@ -184,8 +238,34 @@ function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
 			or math.abs(p.z - prev.z) > 1e-4
 			or math.abs(py - prevY) > 1e-4
 		then
-			table.insert(points, { x = p.x, z = p.z, y = p.y })
+			table.insert(dedup, { x = p.x, z = p.z, y = p.y })
 		end
+	end
+	-- Collapse collinear intermediate points at matching elevation to avoid 16-stud boundary micro-kinks.
+	local points: { Point2D } = {}
+	for _, p in dedup do
+		while #points >= 2 do
+			local a = points[#points - 1]
+			local b = points[#points]
+			local ya = a.y or 0
+			local yb = b.y or 0
+			local yc = p.y or 0
+			if math.abs(ya - yb) <= 1e-4 and math.abs(yb - yc) <= 1e-4 then
+				local abx, abz = b.x - a.x, b.z - a.z
+				local bcx, bcz = p.x - b.x, p.z - b.z
+				local cross = math.abs(abx * bcz - abz * bcx)
+				local dot = abx * bcx + abz * bcz
+				local mag = math.sqrt(abx * abx + abz * abz) * math.sqrt(bcx * bcx + bcz * bcz)
+				if mag > 1e-5 and cross <= mag * 1e-4 and dot > 0 then
+					table.remove(points)
+				else
+					break
+				end
+			else
+				break
+			end
+		end
+		table.insert(points, p)
 	end
 	local cumLen: { number } = {}
 	local total = 0

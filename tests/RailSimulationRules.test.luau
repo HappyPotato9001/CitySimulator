@@ -51,6 +51,7 @@ end
 check("braking approach is monotonic with no inch-worm oscillation", not increasingDuringBrake and bArrived)
 
 -- Rigidly coupled car distances & safe travel bounds prevent stacking and inch-worming
+check("CAR_SPACING >= 27 exceeds combined PowerCar + TrailerCar half-lengths", Rules.CAR_SPACING >= 27)
 local minLead, maxLead, fits100 = Rules.travelBounds(100)
 local _, _, fitsShort = Rules.travelBounds(30)
 check("travelBounds accepts 100-stud route and rejects 30-stud route", fits100 and not fitsShort)

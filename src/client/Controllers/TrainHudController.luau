@@ -55,18 +55,6 @@ local cabMonitorLabel: TextLabel? = nil
 local cabWiper: BasePart? = nil
 local hiddenCarModels: { Model } = {}
 
-local CAB_OBSTRUCT_NAMES: { [string]: boolean } = {
-	Shell = true,
-	CabNose = true,
-	NoseFront = true,
-	NoseBack = true,
-	FrontGlassMask = true,
-	Windscreen = true,
-	FrontBulkhead = true,
-	RearBulkhead = true,
-	Bellows = true,
-}
-
 local hudHandle: RailHud.RailHudHandle? = nil
 local remotesRef: Remotes.RemoteMap? = nil
 local dockContextObj: GuiObject? = nil
@@ -263,13 +251,24 @@ local function applyHiddenCabModel(car: Model?)
 	if not car then
 		return
 	end
+	for i = #hiddenCarModels, 1, -1 do
+		local m = hiddenCarModels[i]
+		if m ~= car then
+			for _, desc in m:GetDescendants() do
+				if desc:IsA("BasePart") or desc:IsA("Decal") then
+					desc.LocalTransparencyModifier = 0
+				end
+			end
+			table.remove(hiddenCarModels, i)
+		end
+	end
 	for _, existing in hiddenCarModels do
 		if existing == car then
 			return
 		end
 	end
 	for _, desc in car:GetDescendants() do
-		if (desc:IsA("BasePart") or desc:IsA("Decal")) and CAB_OBSTRUCT_NAMES[desc.Name] then
+		if desc:IsA("BasePart") or desc:IsA("Decal") then
 			desc.LocalTransparencyModifier = 1
 		end
 	end
@@ -873,7 +872,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
 			local cabTargetCar: Model = lead
 			local cabFwd = leadCf
-			local noseZ = -13.2
+			local noseZ = -13.5
 			if dir < 0 then
 				if coach and coach.PrimaryPart then
 					local offYAttr = coach:GetAttribute("PrimaryOffsetY")
@@ -881,7 +880,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 					local coachCenterCf = coach.PrimaryPart.CFrame * CFrame.new(0, -offY, 0)
 					cabFwd = coachCenterCf * CFrame.Angles(0, math.pi, 0)
 					cabTargetCar = coach
-					noseZ = -12.2
+					noseZ = -12.5
 				else
 					cabFwd = leadCf * CFrame.Angles(0, math.pi, 0)
 				end
@@ -891,20 +890,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			if camMode == "Cab" and driving then
 				setCharacterHidden(true)
 				applyHiddenCabModel(cabTargetCar)
-				local swayX = 0
-				local bounceY = 0
-				local rollSway = 0
-				if not Theme.isReducedMotion() and spd > 0.2 then
-					local ratio = math.clamp(spd / RailDriverRules.CRUISE_SPEED, 0, 1)
-					local t = os.clock()
-					swayX = math.sin(t * 6.5) * 0.03 * ratio
-					bounceY = math.sin(t * 13.0) * 0.018 * ratio
-					rollSway = math.sin(t * 4.2) * math.rad(0.45) * ratio
-				end
-				-- Left-hand Japanese driver seat position cleanly ahead of nose/bulkhead
-				cam.CFrame = cabFwd
-					* CFrame.new(-1.65 + swayX, 1.65 + bounceY, noseZ)
-					* CFrame.Angles(-math.rad(1.4), 0, rollSway)
+				local camPos = (cabFwd * CFrame.new(0, 1.8, noseZ)).Position
+				cam.CFrame = CFrame.lookAt(camPos, camPos + cabFwd.LookVector, Vector3.yAxis)
 				updateCabOverlay(cam, spd, sig, atp)
 			elseif camMode == "Window" then
 				destroyCabOverlay()

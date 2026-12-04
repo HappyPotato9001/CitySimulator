@@ -722,11 +722,10 @@ local function mountShuttle(
 		local clamped = math.clamp(dist, 0, poly.length)
 		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, clamped, halfWheelbase)
 		local elevY, gradeSlope = RailGraphRules.sampleGrade(poly, clamped)
-		local _, bankRad = RailGraphRules.sampleCurvatureAndBank(poly, clamped, RailSimulationRules.MAX_BANK_RAD)
 		local p = Vector3.new(cx, 5.65 + elevY, cz)
-		local base = CFrame.lookAt(p, p + Vector3.new(dx, 0, dz))
+		local base = CFrame.lookAt(p, p + Vector3.new(dx, 0, dz), Vector3.yAxis)
 		local pitch = math.asin(math.clamp(gradeSlope, -0.5, 0.5))
-		return base * CFrame.Angles(pitch, 0, bankRad)
+		return base * CFrame.Angles(pitch, 0, 0)
 	end
 
 	local function animateCarDetails(model: Model, carCf: CFrame, spinAngle: number)
@@ -958,12 +957,7 @@ function RailSimulationService.syncShuttleForStations(
 	end
 
 	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
-	local rawPts: { RailGraphRules.Point2D } = {}
-	for _, seg in path do
-		for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
-			table.insert(rawPts, pt)
-		end
-	end
+	local rawPts = RailGraphRules.chainPoints(path, Config.GRID_SIZE, -halfMap, -halfMap)
 
 	local poly = RailGraphRules.buildPolyline(rawPts)
 	local s1Label = string.format("Station (%d,%d)", s1.anchorX, s1.anchorZ)
@@ -1057,11 +1051,24 @@ function RailSimulationService.spawnPlayerTrain(
 			table.insert(chain, nextSeg)
 			cur = nextSeg
 		end
-		for _, seg in chain do
-			for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
-				table.insert(rawPts, pt)
+		-- Also extend backward from the clicked segment so clicking a mid-track cell includes the whole line.
+		local backCur = chain[1]
+		for _ = 1, 64 do
+			local prevSeg: RailGraphRules.SegmentRef? = nil
+			for _, cand in segmentList do
+				if not visited[cand] and RailPlacementRules.areConnected(cand :: any, backCur :: any) then
+					prevSeg = cand
+					break
+				end
 			end
+			if not prevSeg then
+				break
+			end
+			visited[prevSeg] = true
+			table.insert(chain, 1, prevSeg)
+			backCur = prevSeg
 		end
+		rawPts = RailGraphRules.chainPoints(chain, Config.GRID_SIZE, -halfMap, -halfMap)
 		escapePos = GridUtil.gridToWorld(clickedSeg.x, clickedSeg.z, 2)
 	end
 

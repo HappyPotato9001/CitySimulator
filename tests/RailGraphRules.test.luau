@@ -97,4 +97,46 @@ local slopePoly = Graph.buildPolyline({
 local yMid, gradeMid = Graph.sampleGrade(slopePoly, 16)
 check("sampleGrade interpolates elevation and positive uphill slope", near(yMid, 6, 0.5) and gradeMid > 0.2)
 
+-- Multi-cell straight polyline collapses boundary vertices, stays upright with zero lateral drift & constant spacing
+local multiStraight = {
+	{ x = 5, z = 10, heading = 0, shape = "Straight" },
+	{ x = 5, z = 9, heading = 0, shape = "Straight" },
+	{ x = 5, z = 8, heading = 0, shape = "Straight" },
+	{ x = 5, z = 7, heading = 0, shape = "Straight" },
+	{ x = 5, z = 6, heading = 0, shape = "Straight" },
+}
+local reversedChain = {
+	{ x = 5, z = 6, heading = 0, shape = "Straight" },
+	{ x = 5, z = 7, heading = 0, shape = "Straight" },
+	{ x = 5, z = 8, heading = 0, shape = "Straight" },
+	{ x = 5, z = 9, heading = 0, shape = "Straight" },
+	{ x = 5, z = 10, heading = 0, shape = "Straight" },
+}
+local straightPoly = Graph.buildPolyline(Graph.chainPoints(multiStraight, 16, 0, 0))
+local revPoly = Graph.buildPolyline(Graph.chainPoints(reversedChain, 16, 0, 0))
+check(
+	"multi-cell straight polyline collapses collinear vertices and eliminates sawtooth length",
+	#straightPoly.points == 2
+		and near(straightPoly.length, 80, 1e-4)
+		and #revPoly.points == 2
+		and near(revPoly.length, 80, 1e-4)
+)
+local straightClean = true
+for d = 34, 74, 2 do
+	local sx1, _, _, sdz1 = Graph.sampleBogieChord(straightPoly, d, 6)
+	local sx2, _, _, sdz2 = Graph.sampleBogieChord(straightPoly, d - 28, 7.5)
+	local k, b = Graph.sampleCurvatureAndBank(straightPoly, d)
+	if
+		math.abs(sx1 - sx2) > 1e-4
+		or math.abs(sdz1 + 1) > 1e-4
+		or math.abs(sdz2 + 1) > 1e-4
+		or math.abs(k) > 1e-5
+		or math.abs(b) > 1e-5
+	then
+		straightClean = false
+		break
+	end
+end
+check("straight 5-cell run has zero lateral offset, zero bank/roll, and constant car alignment", straightClean)
+
 print(string.format("RailGraphRules: %d checks passed", checks))
