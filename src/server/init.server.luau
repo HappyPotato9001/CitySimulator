@@ -1504,6 +1504,23 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 	local result: Types.ActionResult
 	if action == "Segment" then
 		result = RailService.placeSegment(x, z, heading, kindOrShape)
+	elseif action == "Chain" then
+		local exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
+		local ex = if exStr then tonumber(exStr) else nil
+		local ez = if ezStr then tonumber(ezStr) else nil
+		if
+			not ex
+			or not ez
+			or ex % 1 ~= 0
+			or ez % 1 ~= 0
+			or ex < 0
+			or ez < 0
+			or ex >= Config.MAP_CELLS
+			or ez >= Config.MAP_CELLS
+		then
+			return { ok = false, message = "Invalid rail chain coordinates" }
+		end
+		result = RailService.placeSegmentChain(x, z, ex, ez, heading)
 	elseif action == "Station" then
 		result = RailService.placeStation(x, z, heading, kindOrShape)
 	elseif action == "Demolish" then

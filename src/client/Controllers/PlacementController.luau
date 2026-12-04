@@ -22,6 +22,7 @@ local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local PlacementRules = require(ReplicatedStorage.Shared.PlacementRules)
 local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
+local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -69,6 +70,10 @@ local selectedCell: Types.GridCoord? = nil
 local selectedRoadType: string = RoadCatalog.DEFAULT
 local officeTowerRotation = 0
 local railHeading = 0
+local manualRailRotate = false
+local lastEffectiveRailHeading = 0
+local railGhostKey: string? = nil
+local railGhostModels: { Model } = {}
 local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } = {
 	RailStraight = { action = "Segment", kind = "Straight", label = "Rail Track" },
 	RailCurveLeft = { action = "Segment", kind = "CurveLeft", label = "Rail Curve L" },
@@ -112,6 +117,8 @@ local function isPointerOverGui(position: Vector2?): boolean
 end
 
 local function clearPreview()
+	railGhostKey = nil
+	table.clear(railGhostModels)
 	if previewFolder then
 		previewFolder:ClearAllChildren()
 	end
@@ -545,6 +552,117 @@ local function updateFacilityPreview(kind: Types.UtilityFacilityKind)
 	showCostBillboard(hoverX, hoverZ, FormatUtil.money(def.cost) .. " · " .. def.displayName, true)
 end
 
+local function clientHasRoadAt(x: number, z: number): boolean
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local roads = if city then city:FindFirstChild(Config.FOLDER_ROADS) else nil
+	return if roads then roads:FindFirstChild(string.format("Road_%d_%d", x, z)) ~= nil else false
+end
+
+local function clientRoadIsParallel(x: number, z: number, heading: number): boolean
+	local fx, fz = RailPlacementRules.headingVector(heading)
+	local rx, rz = RailPlacementRules.rightVector(heading)
+	local along = clientHasRoadAt(x + fx, z + fz) or clientHasRoadAt(x - fx, z - fz)
+	local across = clientHasRoadAt(x + rx, z + rz) or clientHasRoadAt(x - rx, z - rz)
+	return along and not across
+end
+
+local function clientCollectRailSegments(): { RailPlacementRules.SegmentRef }
+	local list: { RailPlacementRules.SegmentRef } = {}
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local railFolder = if city then city:FindFirstChild("Rail") else nil
+	if not railFolder then
+		return list
+	end
+	for _, child in railFolder:GetChildren() do
+		local sx, sz, sh = string.match(child.Name, "^seg:(%-?%d+),(%-?%d+),(%-?%d+)$")
+		if sx and sz and sh then
+			local nx = tonumber(sx)
+			local nz = tonumber(sz)
+			local nh = tonumber(sh)
+			local shapeAttr = child:GetAttribute("RailShape")
+			if nx and nz and nh then
+				table.insert(list, {
+					x = nx,
+					z = nz,
+					heading = nh,
+					shape = if typeof(shapeAttr) == "string" then shapeAttr else "Straight",
+				})
+			end
+		end
+	end
+	return list
+end
+
+local function styleRailGhost(model: Model, valid: boolean)
+	local tint = if valid then Theme.Colors.previewValid else Theme.Colors.previewInvalid
+	for _, desc in model:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.CastShadow = false
+			local base = desc:GetAttribute("BaseColor")
+			local orig = if typeof(base) == "Color3" then base else desc.Color
+			if typeof(base) ~= "Color3" then
+				desc:SetAttribute("BaseColor", orig)
+			end
+			local isRail = string.find(desc.Name, "Rail") ~= nil or desc.Name == "DirChevron"
+			desc.Transparency = if isRail then 0.35 else 0.52
+			desc.Color = orig:Lerp(tint, if isRail then 0.45 else 0.72)
+		end
+	end
+end
+
+local function buildRailGhost(action: string, kind: string): Model
+	local model: Model
+	if action == "Station" then
+		if kind == "ThroughStation" then
+			model = RailModelKit.buildThroughStation(1, "Low")
+		elseif kind == "Terminal" then
+			model = RailModelKit.buildTerminal(1, "Low")
+		else
+			model = RailModelKit.buildSmallHalt(1, "Low")
+		end
+	elseif kind == "LevelCrossing" then
+		model = RailModelKit.buildLevelCrossing("Low")
+	else
+		model = RailModelKit.buildTrackSegment(kind, "Low")
+	end
+
+	local primary = model.PrimaryPart
+	if primary then
+		local chevron = Instance.new("WedgePart")
+		chevron.Name = "DirChevron"
+		chevron.Size = Vector3.new(2.4, 0.4, 3.6)
+		chevron.Material = Enum.Material.Neon
+		chevron.Color = Theme.Colors.previewValid
+		if action == "Station" then
+			chevron.CFrame = primary.CFrame * CFrame.new(0, 2.5, -34)
+		elseif kind == "CurveLeft" then
+			chevron.CFrame = primary.CFrame * CFrame.new(-16, 1.1, -16) * CFrame.Angles(0, math.rad(90), 0)
+		elseif kind == "CurveRight" then
+			chevron.CFrame = primary.CFrame * CFrame.new(16, 1.1, -16) * CFrame.Angles(0, math.rad(-90), 0)
+		else
+			chevron.CFrame = primary.CFrame * CFrame.new(0, 1.1, -6.2)
+		end
+		chevron.Parent = model
+	end
+	return model
+end
+
+local function pivotRailGhost(model: Model, action: string, kind: string, x: number, z: number, heading: number)
+	if action == "Station" then
+		local fx, fz = RailPlacementRules.headingVector(heading)
+		local worldCenter = GridUtil.gridToWorld(x + fx * 6.5, z + fz * 6.5, 0)
+		local pivotOffset = if kind == "SmallHalt" then CFrame.new(-4.5, 1, 0) else CFrame.new(0, 1, 0)
+		model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * pivotOffset)
+	else
+		local world = GridUtil.gridToWorld(x, z, 0)
+		model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
+	end
+end
+
 local function refreshPreview()
 	if currentTool == "None" then
 		return
@@ -630,24 +748,114 @@ local function refreshPreview()
 		end
 		local railSpec = RAIL_TOOLS[currentTool]
 		if railSpec then
-			clearPreview()
-			ensurePreviewFolder()
-			local cells = if railSpec.action == "Station"
-				then RailPlacementRules.stationFootprint(hoverX, hoverZ, railHeading, railSpec.kind)
-				else RailPlacementRules.segmentFootprint(hoverX, hoverZ, railHeading, railSpec.kind)
-			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS)
-			local color = if valid then Color3.fromRGB(17, 111, 113) else Theme.Colors.previewInvalid
-			for _, cell in cells do
-				if GridUtil.inBounds(cell.x, cell.z) then
-					makePreviewPart(cell.x, cell.z, color, 0.55)
+			local existingSegments = clientCollectRailSegments()
+			local effectiveHeading = if manualRailRotate
+				then railHeading
+				else RailPlacementRules.snapHeading(hoverX, hoverZ, existingSegments, railHeading)
+			lastEffectiveRailHeading = effectiveHeading
+
+			if currentTool == "RailStraight" and dragging then
+				local chain, chainHeading = RailPlacementRules.straightChain(
+					dragStartX,
+					dragStartZ,
+					hoverX,
+					hoverZ,
+					RailPlacementRules.MAX_DRAG_SEGMENTS,
+					effectiveHeading
+				)
+				lastEffectiveRailHeading = chainHeading
+				local key = string.format("chain|%d,%d|%d,%d|%d", dragStartX, dragStartZ, hoverX, hoverZ, chainHeading)
+				if railGhostKey == key and #railGhostModels > 0 then
+					return
 				end
+				clearPreview()
+				ensurePreviewFolder()
+				railGhostKey = key
+				local allValid = true
+				local firstReason: string? = nil
+				for _, seg in chain do
+					local hasRoadHere = clientHasRoadAt(seg.x, seg.z)
+					local parallel = hasRoadHere and clientRoadIsParallel(seg.x, seg.z, seg.heading)
+					local effShape, shapeOk, shapeErr =
+						RailPlacementRules.resolveShapeForRoad("Straight", hasRoadHere, parallel)
+					local segCells = RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, effShape)
+					local inMap = RailPlacementRules.inBounds(segCells, Config.MAP_CELLS)
+					local segValid = inMap and shapeOk
+					if not segValid then
+						allValid = false
+						if not firstReason then
+							firstReason = shapeErr or "Outside map bounds"
+						end
+					end
+					local ghost = buildRailGhost("Segment", effShape)
+					ghost.Name = "Ghost_" .. effShape
+					pivotRailGhost(ghost, "Segment", effShape, seg.x, seg.z, seg.heading)
+					styleRailGhost(ghost, segValid)
+					ghost.Parent = previewFolder
+					table.insert(railGhostModels, ghost)
+				end
+				local text = if firstReason
+					then string.format("%s · %d segments · %s", railSpec.label, #chain, firstReason)
+					else string.format("%s · %d segments · Release to build", railSpec.label, #chain)
+				showCostBillboard(hoverX, hoverZ, text, allValid)
+				return
 			end
-			showCostBillboard(
+
+			local effKind = railSpec.kind
+			local roadOk = true
+			local roadErr: string? = nil
+			if railSpec.action == "Segment" then
+				local hasRoadHere = clientHasRoadAt(hoverX, hoverZ)
+				local parallel = hasRoadHere and clientRoadIsParallel(hoverX, hoverZ, effectiveHeading)
+				effKind, roadOk, roadErr = RailPlacementRules.resolveShapeForRoad(railSpec.kind, hasRoadHere, parallel)
+			end
+			local cells = if railSpec.action == "Station"
+				then RailPlacementRules.stationFootprint(hoverX, hoverZ, effectiveHeading, effKind)
+				else RailPlacementRules.segmentFootprint(hoverX, hoverZ, effectiveHeading, effKind)
+			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS) and roadOk
+			local key = string.format(
+				"single|%s|%s|%d|%d,%d|%s",
+				currentTool,
+				effKind,
+				effectiveHeading,
 				hoverX,
 				hoverZ,
-				string.format("%s · %d° · [ ] rotate", railSpec.label, railHeading),
-				valid
+				tostring(valid)
 			)
+			if railGhostKey == key and #railGhostModels > 0 then
+				return
+			end
+			ensurePreviewFolder()
+			local reused = #railGhostModels == 1 and railGhostModels[1].Name == ("Ghost_" .. effKind)
+			if reused then
+				local ghost = railGhostModels[1]
+				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading)
+				styleRailGhost(ghost, valid)
+				railGhostKey = key
+				if costLabel then
+					costLabel:Destroy()
+					costLabel = nil
+				end
+			else
+				clearPreview()
+				ensurePreviewFolder()
+				railGhostKey = key
+				local ghost = buildRailGhost(railSpec.action, effKind)
+				ghost.Name = "Ghost_" .. effKind
+				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading)
+				styleRailGhost(ghost, valid)
+				ghost.Parent = previewFolder
+				table.insert(railGhostModels, ghost)
+			end
+			local labelText = if roadErr
+				then roadErr
+				elseif effKind == "LevelCrossing" then string.format(
+					"Level Crossing · %d° · Auto on road",
+					effectiveHeading
+				)
+				elseif valid then string.format("%s · %d° · [ ] rotate", railSpec.label, effectiveHeading)
+				else "Outside map bounds"
+			showCostBillboard(hoverX, hoverZ, labelText, valid)
 			return
 		end
 		local civicDef = ServiceConfig.CIVIC[currentTool]
@@ -753,6 +961,24 @@ local function finishDrag()
 			local facility = facilityKindFromTool(submittedTool)
 			if facility then
 				return remotes.PlaceUtilityFacility:InvokeServer(facility, dragStartX, dragStartZ)
+			end
+			if submittedTool == "RailStraight" then
+				if dragStartX == targetX and dragStartZ == targetZ then
+					return remotes.PlaceRail:InvokeServer(
+						"Segment",
+						dragStartX,
+						dragStartZ,
+						lastEffectiveRailHeading,
+						"Straight"
+					)
+				end
+				return remotes.PlaceRail:InvokeServer(
+					"Chain",
+					dragStartX,
+					dragStartZ,
+					lastEffectiveRailHeading,
+					string.format("%d,%d", targetX, targetZ)
+				)
 			end
 			if currentTool == "Road" then
 				return remotes.PlaceRoad:InvokeServer(dragStartX, dragStartZ, hoverX, hoverZ, selectedRoadType, nil)
@@ -938,6 +1164,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			and (
 				facilityKind
 				or currentTool == "Road"
+				or currentTool == "RailStraight"
 				or zoneTypeFromTool(currentTool)
 				or conduitKindFromTool(currentTool)
 			)
@@ -1018,11 +1245,21 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 
 		local railSpec = RAIL_TOOLS[currentTool]
 		if railSpec then
+			if currentTool == "RailStraight" then
+				refreshPreview()
+				return
+			end
 			dragging = false
 			busy = true
 			task.spawn(function()
 				local ok, result = pcall(function()
-					return remotes.PlaceRail:InvokeServer(railSpec.action, gx, gz, railHeading, railSpec.kind)
+					return remotes.PlaceRail:InvokeServer(
+						railSpec.action,
+						gx,
+						gz,
+						lastEffectiveRailHeading,
+						railSpec.kind
+					)
 				end)
 				busy = false
 				clearPreview()
@@ -1412,6 +1649,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			RAIL_TOOLS[currentTool]
 			and (Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode))
 		then
+			manualRailRotate = true
 			railHeading = (railHeading + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270) % 360
 			refreshPreview()
 		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
@@ -1467,6 +1705,7 @@ function PlacementController.setTool(tool: Types.ToolId)
 		PlacementController.cancelTouchDraft()
 	end
 	currentTool = tool
+	manualRailRotate = false
 	dragging = false
 	if tool ~= "Road" then
 		multiSegmentMode = false

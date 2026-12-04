@@ -55,6 +55,7 @@ local function spawnSegmentModel(tag: string, x: number, z: number, heading: num
 		then RailModelKit.buildLevelCrossing("Medium")
 		else RailModelKit.buildTrackSegment(shape, "Medium")
 	model.Name = tag
+	model:SetAttribute("RailShape", shape)
 	local world = GridUtil.gridToWorld(x, z, 0)
 	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(0, 0.15, 0))
 	model.Parent = ensureRailFolder()
@@ -173,12 +174,13 @@ function RailService.isCellReserved(x: number, z: number): boolean
 	return reservedCells[cellKey(x, z)] ~= nil
 end
 
-function RailService.placeSegment(
+local function insertSegment(
 	x: number,
 	z: number,
 	heading: number,
 	shape: string,
-	externalOccupied: { [string]: any }?
+	externalOccupied: { [string]: any }?,
+	deferSync: boolean?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
@@ -196,7 +198,17 @@ function RailService.placeSegment(
 		return { ok = false, message = "Rail segment limit reached" }
 	end
 
-	local effectiveShape = if shape == "Straight" and RoadService.hasRoad(x, z) then "LevelCrossing" else shape
+	local hasRoadHere = RoadService.hasRoad(x, z)
+	local fx, fz = RailPlacementRules.headingVector(heading)
+	local rx, rz = RailPlacementRules.rightVector(heading)
+	local roadParallel = hasRoadHere
+		and (RoadService.hasRoad(x + fx, z + fz) or RoadService.hasRoad(x - fx, z - fz))
+		and not (RoadService.hasRoad(x + rx, z + rz) or RoadService.hasRoad(x - rx, z - rz))
+	local effectiveShape, shapeOk, shapeErr = RailPlacementRules.resolveShapeForRoad(shape, hasRoadHere, roadParallel)
+	if not shapeOk then
+		return { ok = false, message = shapeErr or "Cannot cross road here" }
+	end
+
 	local cells = RailPlacementRules.segmentFootprint(x, z, heading, effectiveShape)
 	if not RailPlacementRules.inBounds(cells, Config.MAP_CELLS) then
 		return { ok = false, message = "Track footprint goes outside the map" }
@@ -223,12 +235,77 @@ function RailService.placeSegment(
 		shape = effectiveShape,
 	})
 	spawnSegmentModel(tag, x, z, heading, effectiveShape)
-	RailSimulationService.syncShuttleForStations(stations, segments)
-	graphRevision += 1
+	if not deferSync then
+		RailSimulationService.syncShuttleForStations(stations, segments)
+		graphRevision += 1
+	end
 	return {
 		ok = true,
 		message = if effectiveShape == "LevelCrossing" then "Level crossing placed" else "Rail track placed",
 	}
+end
+
+function RailService.placeSegment(
+	x: number,
+	z: number,
+	heading: number,
+	shape: string,
+	externalOccupied: { [string]: any }?
+): Types.ActionResult
+	return insertSegment(x, z, heading, shape, externalOccupied, false)
+end
+
+function RailService.placeSegmentChain(
+	startX: number,
+	startZ: number,
+	endX: number,
+	endZ: number,
+	fallbackHeading: number,
+	externalOccupied: { [string]: any }?
+): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if
+		not isFiniteInt(startX)
+		or not isFiniteInt(startZ)
+		or not isFiniteInt(endX)
+		or not isFiniteInt(endZ)
+		or not RailPlacementRules.VALID_HEADINGS[fallbackHeading]
+	then
+		return { ok = false, message = "Invalid rail chain parameters" }
+	end
+	local chain = RailPlacementRules.straightChain(
+		startX,
+		startZ,
+		endX,
+		endZ,
+		RailPlacementRules.MAX_DRAG_SEGMENTS,
+		fallbackHeading
+	)
+	local placed = 0
+	local crossings = 0
+	local lastErr: string? = nil
+	for _, seg in chain do
+		local res = insertSegment(seg.x, seg.z, seg.heading, seg.shape, externalOccupied, true)
+		if res.ok then
+			placed += 1
+			if res.message == "Level crossing placed" then
+				crossings += 1
+			end
+		elseif not lastErr then
+			lastErr = res.message
+		end
+	end
+	if placed > 0 then
+		RailSimulationService.syncShuttleForStations(stations, segments)
+		graphRevision += 1
+		local msg = if crossings > 0
+			then string.format("Placed %d rail tracks (%d crossings)", placed, crossings)
+			else string.format("Placed %d rail tracks", placed)
+		return { ok = true, message = msg }
+	end
+	return { ok = false, message = lastErr or "Could not place rail track" }
 end
 
 function RailService.placeStation(

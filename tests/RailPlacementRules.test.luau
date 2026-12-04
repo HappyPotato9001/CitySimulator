@@ -67,4 +67,45 @@ for kind, cost in Rules.COSTS do
 end
 check("pilot costs and refunds are 0", Rules.COSTS.SmallHalt == 0 and Rules.demolishRefund("SmallHalt") == 0)
 
+-- Straight drag-chain generation
+local chainH, hEast = Rules.straightChain(10, 10, 14, 11)
+check(
+	"straightChain dominant +X heading is 90",
+	hEast == 90 and #chainH == 5 and chainH[5].x == 14 and chainH[5].z == 10
+)
+local chainW, hWest = Rules.straightChain(10, 10, 7, 10)
+check("straightChain -X heading is 270", hWest == 270 and #chainW == 4 and chainW[4].x == 7)
+local chainN, hNorth = Rules.straightChain(10, 10, 10, 6)
+check("straightChain -Z heading is 0", hNorth == 0 and #chainN == 5 and chainN[5].z == 6)
+local chainS, hSouth = Rules.straightChain(10, 10, 10, 13)
+check("straightChain +Z heading is 180", hSouth == 180 and #chainS == 4 and chainS[4].z == 13)
+local chainCap, _ = Rules.straightChain(10, 10, 80, 10, 32)
+check("straightChain respects MAX_DRAG_SEGMENTS cap", #chainCap == 32)
+local chainSingle, hFallback = Rules.straightChain(5, 5, 5, 5, 32, 180)
+check("straightChain zero-delta uses fallbackHeading", #chainSingle == 1 and hFallback == 180)
+
+-- Endpoint snap heading
+local snapList = {
+	{ x = 20, z = 20, heading = 0, shape = "Straight" },
+	{ x = 30, z = 30, heading = 0, shape = "CurveRight" },
+	{ x = 40, z = 40, heading = 90, shape = "CurveLeft" },
+}
+check("snapHeading aligns to straight exit", Rules.snapHeading(20, 19, snapList, 90) == 0)
+check("snapHeading aligns to CurveRight exit", Rules.snapHeading(31, 29, snapList, 0) == 90)
+check("snapHeading aligns to CurveLeft exit", Rules.snapHeading(41, 39, snapList, 180) == 0)
+check("snapHeading falls back when unaligned", Rules.snapHeading(50, 50, snapList, 270) == 270)
+
+-- Auto level-crossing resolution over roads
+local shClear, okClearRoad, _ = Rules.resolveShapeForRoad("CurveLeft", false, false)
+check("no road keeps original shape", shClear == "CurveLeft" and okClearRoad)
+local shCross, okCross, errCross = Rules.resolveShapeForRoad("Straight", true, false)
+check(
+	"perpendicular road promotes Straight to LevelCrossing",
+	shCross == "LevelCrossing" and okCross and errCross == nil
+)
+local _, okPar, errPar = Rules.resolveShapeForRoad("Straight", true, true)
+check("parallel road rejects Straight track", not okPar and errPar ~= nil)
+local _, okCurveRoad, errCurveRoad = Rules.resolveShapeForRoad("CurveRight", true, false)
+check("curve over road rejected", not okCurveRoad and errCurveRoad ~= nil)
+
 print(string.format("RailPlacementRules: %d checks passed", checks))

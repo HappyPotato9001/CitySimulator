@@ -20,6 +20,7 @@ RailPlacementRules.SMALL_HALT_WIDTH = 5 -- 20 studs
 RailPlacementRules.SMALL_HALT_LENGTH = 14 -- 56 studs
 RailPlacementRules.REFUND_RATE = 0.25
 RailPlacementRules.UNDO_SUPPORTED = false
+RailPlacementRules.MAX_DRAG_SEGMENTS = 32
 
 -- Pilot defaults to zero cost and zero upkeep until approved.
 RailPlacementRules.COSTS = {
@@ -156,6 +157,78 @@ end
 function RailPlacementRules.demolishRefund(kind: string): number
 	local cost = RailPlacementRules.COSTS[kind] or 0
 	return math.floor(cost * RailPlacementRules.REFUND_RATE)
+end
+
+function RailPlacementRules.straightChain(
+	startX: number,
+	startZ: number,
+	endX: number,
+	endZ: number,
+	maxLen: number?,
+	fallbackHeading: number?
+): ({ SegmentRef }, number)
+	local dx = endX - startX
+	local dz = endZ - startZ
+	if dx == 0 and dz == 0 then
+		local h = if RailPlacementRules.VALID_HEADINGS[fallbackHeading :: number] then fallbackHeading :: number else 0
+		return { { x = startX, z = startZ, heading = h, shape = "Straight" } }, h
+	end
+
+	local heading: number
+	local stepX: number
+	local stepZ: number
+	local steps: number
+	if math.abs(dx) >= math.abs(dz) then
+		stepX = if dx > 0 then 1 else -1
+		stepZ = 0
+		heading = if dx > 0 then 90 else 270
+		steps = math.abs(dx)
+	else
+		stepX = 0
+		stepZ = if dz > 0 then 1 else -1
+		heading = if dz > 0 then 180 else 0
+		steps = math.abs(dz)
+	end
+
+	local cap = math.max(1, maxLen or RailPlacementRules.MAX_DRAG_SEGMENTS)
+	local count = math.clamp(steps + 1, 1, cap)
+	local out: { SegmentRef } = {}
+	for i = 0, count - 1 do
+		table.insert(out, {
+			x = startX + stepX * i,
+			z = startZ + stepZ * i,
+			heading = heading,
+			shape = "Straight",
+		})
+	end
+	return out, heading
+end
+
+function RailPlacementRules.snapHeading(x: number, z: number, existing: { SegmentRef }, fallbackHeading: number): number
+	for _, seg in existing do
+		local nx, nz, nh = RailPlacementRules.nextCell(seg.x, seg.z, seg.heading, seg.shape)
+		if nx == x and nz == z and RailPlacementRules.VALID_HEADINGS[nh] then
+			return nh
+		end
+	end
+	return fallbackHeading
+end
+
+function RailPlacementRules.resolveShapeForRoad(
+	shape: string,
+	hasRoad: boolean,
+	roadIsParallel: boolean?
+): (string, boolean, string?)
+	if not hasRoad then
+		return shape, true, nil
+	end
+	if shape ~= "Straight" then
+		return shape, false, "Curves cannot cross roads"
+	end
+	if roadIsParallel == true then
+		return "Straight", false, "Track cannot run parallel along a road"
+	end
+	return "LevelCrossing", true, nil
 end
 
 return RailPlacementRules
