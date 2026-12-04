@@ -45,6 +45,11 @@ local coverWaste: { [Types.CellKey]: boolean } = {}
 local coverageDirty = true
 
 local lastStats: Types.PublicServiceStats? = nil
+local beforeDemolish: ((string) -> ())? = nil
+
+function PublicServiceService.setBeforeDemolish(callback: (string) -> ())
+	beforeDemolish = callback
+end
 
 local function folder(): Folder
 	return MapService.getFolder(ServiceConfig.FOLDER_SERVICES)
@@ -337,6 +342,9 @@ function PublicServiceService.removeAt(x: number, z: number, doRefund: boolean):
 	local id = byCell[key]
 	if not id then
 		return nil
+	end
+	if beforeDemolish then
+		beforeDemolish(id)
 	end
 	local data = civics[id]
 	local def = if data then ServiceConfig.CIVIC[data.kind] else nil

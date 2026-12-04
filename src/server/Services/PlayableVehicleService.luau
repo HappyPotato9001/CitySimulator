@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
@@ -614,9 +615,15 @@ function PlayableVehicleService.exitVehicle(player: Player): Types.ActionResult
 		local hrp = character:FindFirstChild("HumanoidRootPart")
 		if hrp and hrp:IsA("BasePart") and model and model.PrimaryPart then
 			local right = model.PrimaryPart.CFrame.RightVector
-			hrp.CFrame = CFrame.new(
-				model.PrimaryPart.Position + right * GameplayModeConfig.SAFE_EXIT_OFFSET + Vector3.new(0, 3, 0)
-			)
+			local candidate = model.PrimaryPart.Position + right * GameplayModeConfig.SAFE_EXIT_OFFSET
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { model, character }
+			local origin = Vector3.new(candidate.X, math.max(candidate.Y + 60, Config.MAP_HEIGHT + 120), candidate.Z)
+			local hit = Workspace:Raycast(origin, Vector3.new(0, -320, 0), params)
+			local groundY = if hit then hit.Position.Y else Config.MAP_HEIGHT
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(candidate.X, groundY + 3.5, candidate.Z)
 		end
 	end
 

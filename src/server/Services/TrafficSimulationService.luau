@@ -414,11 +414,11 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 		speed *= 0.65
 	end
 	local weatherMult = 1
-	local okEnv, EnvironmentService = pcall(function()
+	local okEnv, envSvc = pcall(function()
 		return require(script.Parent.EnvironmentService)
 	end)
-	if okEnv and EnvironmentService and EnvironmentService.getRoadSpeedMult then
-		weatherMult = EnvironmentService.getRoadSpeedMult()
+	if okEnv and envSvc and envSvc.getRoadSpeedMult then
+		weatherMult = envSvc.getRoadSpeedMult()
 	end
 	v.speed = speed * (v.speedMult or 1) * weatherMult
 	v.status = "Moving"
@@ -753,7 +753,7 @@ function TrafficSimulationService.shutdown()
 	end
 	running = false
 	paused = true
-	for id, v in vehicles do
+	for _id, v in vehicles do
 		destroyVehicle(v, true)
 	end
 	for _, bucket in modelPool do

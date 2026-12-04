@@ -35,6 +35,11 @@ local lastUtilization = 0
 local tourismMult = 1
 local weatherMult = 1
 local attractivenessScore = 0
+local beforeDemolish: ((string) -> ())? = nil
+
+function TourismService.setBeforeDemolish(callback: (string) -> ())
+	beforeDemolish = callback
+end
 
 local function folder(): Folder
 	local city = MapService.getCityFolder()
@@ -208,6 +213,9 @@ end
 function TourismService.removeAt(x: number, z: number, doRefund: boolean): Types.ActionResult?
 	for id, a in attractions do
 		if a.x == x and a.z == z then
+			if beforeDemolish then
+				beforeDemolish(id)
+			end
 			local def = EconomyConfig.ATTRACTIONS[a.kind]
 			if a.model then
 				Architecture.destroy(a.model)

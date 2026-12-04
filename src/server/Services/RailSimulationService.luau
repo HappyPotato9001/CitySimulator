@@ -57,6 +57,7 @@ local occupants: { [Player]: { trainId: string, diedConn: RBXScriptConnection? }
 local activeDriver: Player? = nil
 local lastDriverSeq = 0
 local lastInputAt = 0
+local lastHornAt = 0
 local driverThrottle = 0
 local driverBrake = 0
 local safeEscapePos: Vector3? = nil
@@ -76,6 +77,7 @@ function RailSimulationService.exitPlayer(player: Player, _reason: string?)
 	if activeDriver == player then
 		activeDriver = nil
 		lastDriverSeq = 0
+		lastHornAt = 0
 		driverThrottle = 0
 		driverBrake = 0
 	end
@@ -326,6 +328,17 @@ function RailSimulationService.handleControl(
 			train.doorsOpen = false
 		end
 	end
+	if horn then
+		local now = os.clock()
+		if now - lastHornAt >= RailDriverRules.HORN_COOLDOWN then
+			lastHornAt = now
+			for _, model in shuttleModels do
+				if model.Name == "RailPowerCar" then
+					model:SetAttribute("HornPulse", now)
+				end
+			end
+		end
+	end
 end
 
 local function stationTrackWorldPos(stn: { anchorX: number, anchorZ: number, heading: number }): Vector3
@@ -373,7 +386,15 @@ function RailSimulationService.syncShuttleForStations(
 	leadCar.Parent = folder
 	local coachCar = RailModelKit.buildTrailerCar(1, "Medium")
 	coachCar.Parent = folder
-	shuttleModels = { leadCar, coachCar }
+	local gangway = Instance.new("Part")
+	gangway.Name = "Gangway"
+	gangway.Size = Vector3.new(3.8, 5.4, 3.6)
+	gangway.Color = Color3.fromRGB(36, 39, 46)
+	gangway.Material = Enum.Material.Fabric
+	gangway.Anchored = true
+	gangway.CanCollide = false
+	gangway.Parent = folder
+	shuttleModels = { leadCar, coachCar, gangway }
 
 	local prompt: ProximityPrompt? = nil
 	if leadCar.PrimaryPart then
@@ -433,6 +454,22 @@ function RailSimulationService.syncShuttleForStations(
 		return CFrame.lookAt(p, p + Vector3.new(dx, 0, dz))
 	end
 
+	local lastLampDir = 0
+	local function updateHeadlamps(dir: number, leadCf: CFrame)
+		if dir == lastLampDir then
+			return
+		end
+		lastLampDir = dir
+		local warm = Color3.fromRGB(255, 240, 200)
+		local tail = Color3.fromRGB(235, 65, 65)
+		for _, desc in leadCar:GetDescendants() do
+			if desc:IsA("BasePart") and desc.Name == "Headlamp" then
+				local dot = (desc.Position - leadCf.Position):Dot(leadCf.LookVector) * dir
+				desc.Color = if dot > 0 then warm else tail
+			end
+		end
+	end
+
 	local function positionShuttle()
 		local runtime = trains[id]
 		if not runtime then
@@ -441,8 +478,15 @@ function RailSimulationService.syncShuttleForStations(
 		local leadDist = runtime.distance
 		local coachDist = math.clamp(leadDist - 22 * runtime.direction, 0, poly.length)
 		local leadCf = carCFrame(leadDist, 6)
+		local coachCf = carCFrame(coachDist, 7.5)
 		leadCar:PivotTo(leadCf)
-		coachCar:PivotTo(carCFrame(coachDist, 7.5))
+		coachCar:PivotTo(coachCf)
+		local sep = leadCf.Position - coachCf.Position
+		if sep.Magnitude > 0.1 then
+			local mid = (leadCf.Position + coachCf.Position) * 0.5
+			gangway.CFrame = CFrame.lookAt(mid, leadCf.Position)
+		end
+		updateHeadlamps(runtime.direction, leadCf)
 		if prompt then
 			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
 		end
