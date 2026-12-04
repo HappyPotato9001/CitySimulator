@@ -90,4 +90,14 @@ check("crossing clear when no train", Rules.crossingState(false, true) == "Clear
 check("crossing drains road users before closing", Rules.crossingState(true, true) == "Draining")
 check("crossing closes once road drained", Rules.crossingState(true, false) == "Closed")
 
+-- Emergency brake, wheelset spin math, and curve bank limits
+check("EMERGENCY_BRAKE is 1.6x service brake", math.abs(Rules.EMERGENCY_BRAKE - Rules.BRAKE * 1.6) < 1e-6)
+check(
+	"wheelSpinAngle scales linearly with distance and handles NaN",
+	Rules.wheelSpinAngle(0) == 0
+		and Rules.wheelSpinAngle(0 / 0) == 0
+		and Rules.wheelSpinAngle(11) > Rules.wheelSpinAngle(5)
+)
+check("MAX_BANK_RAD matches 5 degrees", math.abs(Rules.MAX_BANK_RAD - math.rad(5)) < 1e-6)
+
 print(string.format("RailSimulationRules: %d checks passed", checks))

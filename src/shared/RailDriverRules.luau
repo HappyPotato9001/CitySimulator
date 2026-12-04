@@ -13,9 +13,26 @@ RailDriverRules.HORN_COOLDOWN = 2.0 -- seconds
 RailDriverRules.CRUISE_SPEED = 16
 RailDriverRules.ACCEL = 4
 RailDriverRules.BRAKE = 8
+RailDriverRules.EMERGENCY_BRAKE = RailDriverRules.BRAKE * 1.6
+RailDriverRules.ROLLING_RESISTANCE = 0.22
+RailDriverRules.AERO_DRAG = 0.0045
+RailDriverRules.GRADE_GRAVITY = 2.2
+RailDriverRules.YELLOW_SPEED_LIMIT = 9
 RailDriverRules.MIN_NOTCH = -4
 RailDriverRules.MAX_NOTCH = 4
 RailDriverRules.KMH_PER_STUD = 4
+
+export type PhysicsOpts = {
+	speedLimit: number?,
+	gradeSlope: number?,
+	signalAspect: string?,
+	distToRed: number?,
+	doorsLocked: boolean?,
+	emergencyRequested: boolean?,
+	emergencyLatched: boolean?,
+	reverser: number?,
+	inputAge: number?,
+}
 
 local NOTCH_TABLE: { [number]: { t: number, b: number, label: string } } = {
 	[-4] = { t = 0, b = 1.0, label = "EB" },
@@ -55,7 +72,9 @@ function RailDriverRules.validateControl(
 	brake: any,
 	doors: any,
 	lights: any,
-	horn: any
+	horn: any,
+	reverser: any,
+	emergency: any
 ): (boolean, string?)
 	if not isFinite(seq) or seq % 1 ~= 0 or seq < 0 or seq > 2_147_483_647 then
 		return false, "Invalid control sequence"
@@ -72,7 +91,107 @@ function RailDriverRules.validateControl(
 	if typeof(doors) ~= "boolean" or typeof(lights) ~= "boolean" or typeof(horn) ~= "boolean" then
 		return false, "Control flags must be booleans"
 	end
+	if reverser ~= nil and reverser ~= -1 and reverser ~= 0 and reverser ~= 1 then
+		return false, "Invalid reverser setting"
+	end
+	if emergency ~= nil and typeof(emergency) ~= "boolean" then
+		return false, "Emergency flag must be a boolean"
+	end
 	return true, nil
+end
+
+function RailDriverRules.resolveReverser(currentDir: number, requestedDir: number, speed: number): (number, boolean)
+	if requestedDir ~= -1 and requestedDir ~= 0 and requestedDir ~= 1 then
+		return currentDir, false
+	end
+	if requestedDir == currentDir then
+		return currentDir, true
+	end
+	if not isFinite(speed) or math.abs(speed) > 0.05 then
+		return currentDir, false
+	end
+	return requestedDir, true
+end
+
+function RailDriverRules.stationStopFeedback(
+	distToBerth: number,
+	signedOffset: number,
+	speed: number
+): (string, boolean)
+	if not isFinite(speed) or math.abs(speed) > 0.05 then
+		return "", false
+	end
+	if distToBerth <= 6 then
+		return "Aligned at platform — Doors ready", true
+	elseif distToBerth <= 22 then
+		return (if signedOffset > 0
+			then "Overshot platform — reverse to align"
+			else "Short of platform — pull forward"),
+			false
+	end
+	return "Stopped between stations", false
+end
+
+function RailDriverRules.stepTrainPhysics(
+	speed: number,
+	throttle: number,
+	brake: number,
+	dt: number,
+	opts: PhysicsOpts?
+): (number, boolean, boolean, boolean)
+	local o: PhysicsOpts = opts or {}
+	local clampedDt = math.clamp(dt, 0, 0.25)
+	local curSpeed = math.max(0, if isFinite(speed) then speed else 0)
+	local thr = if isFinite(throttle) then math.clamp(throttle, 0, 1) else 0
+	local brk = if isFinite(brake) then math.clamp(brake, 0, 1) else 0
+	local ebLatched = (o.emergencyLatched == true) or (o.emergencyRequested == true)
+	local deadmanActive = (o.inputAge or 0) >= RailDriverRules.DEADMAN_TIMEOUT
+
+	local aspect = o.signalAspect or "GREEN"
+	local limit = math.min(RailDriverRules.CRUISE_SPEED, o.speedLimit or RailDriverRules.CRUISE_SPEED)
+	if aspect == "YELLOW" or aspect == "CAUTION" then
+		limit = math.min(limit, RailDriverRules.YELLOW_SPEED_LIMIT)
+	end
+	local stopDist = (curSpeed * curSpeed) / (2 * RailDriverRules.BRAKE)
+	local atpStop = (aspect == "RED" or aspect == "STOP")
+		or (o.distToRed ~= nil and aspect ~= "GREEN" and o.distToRed <= stopDist + 4)
+	local atpOverLimit = curSpeed > limit + 0.1
+	local atpActive = atpStop or atpOverLimit
+
+	local nextSpeed = curSpeed
+	if ebLatched then
+		nextSpeed = math.max(0, curSpeed - RailDriverRules.EMERGENCY_BRAKE * clampedDt)
+		if nextSpeed <= 0.05 then
+			nextSpeed = 0
+			if o.emergencyRequested ~= true and thr == 0 and brk == 0 then
+				ebLatched = false
+			end
+		end
+	elseif atpStop or deadmanActive or o.doorsLocked == true then
+		nextSpeed = math.max(0, curSpeed - RailDriverRules.BRAKE * clampedDt)
+		if nextSpeed <= 0.02 then
+			nextSpeed = 0
+		end
+	elseif brk > 0 then
+		nextSpeed = math.max(0, curSpeed - RailDriverRules.BRAKE * brk * clampedDt)
+	elseif atpOverLimit then
+		nextSpeed = math.max(limit, curSpeed - RailDriverRules.BRAKE * 0.65 * clampedDt)
+	elseif thr > 0 and (o.reverser or 1) ~= 0 then
+		local taper = math.clamp(1.0 - 0.55 * (curSpeed / RailDriverRules.CRUISE_SPEED), 0.35, 1.0)
+		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
+		local netAccel = RailDriverRules.ACCEL * thr * taper + gradeAccel
+		nextSpeed = math.clamp(curSpeed + netAccel * clampedDt, 0, limit)
+	else
+		local drag = RailDriverRules.ROLLING_RESISTANCE + RailDriverRules.AERO_DRAG * curSpeed * curSpeed
+		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
+		if curSpeed <= 0.02 and gradeAccel <= drag then
+			nextSpeed = 0
+		else
+			nextSpeed = math.clamp(curSpeed + (gradeAccel - drag) * clampedDt, 0, limit)
+		end
+	end
+
+	return nextSpeed, ebLatched, atpActive, deadmanActive
 end
 
 function RailDriverRules.resolveEffectiveSpeed(
@@ -113,7 +232,7 @@ function RailDriverRules.canBoard(doorsOpen: boolean, speed: number, currentOccu
 end
 
 function RailDriverRules.canOpenDoors(speed: number, atBerth: boolean): boolean
-	return atBerth and isFinite(speed) and math.abs(speed) <= 0.1
+	return atBerth and isFinite(speed) and math.abs(speed) <= 0.05
 end
 
 return RailDriverRules

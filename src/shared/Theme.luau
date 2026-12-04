@@ -163,6 +163,10 @@ function Theme.setReducedMotion(enabled: boolean)
 	reducedMotion = enabled
 end
 
+function Theme.isReducedMotion(): boolean
+	return reducedMotion
+end
+
 function Theme.getTween(name: string): TweenInfo
 	local info = Theme.Tween[name] or Theme.Tween.normal
 	if reducedMotion then

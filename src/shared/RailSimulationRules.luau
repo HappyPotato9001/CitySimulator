@@ -9,6 +9,11 @@ local RailSimulationRules = {}
 RailSimulationRules.CRUISE_SPEED = 16 -- studs/s
 RailSimulationRules.ACCEL = 4 -- studs/s^2
 RailSimulationRules.BRAKE = 8 -- studs/s^2
+RailSimulationRules.EMERGENCY_BRAKE = RailSimulationRules.BRAKE * 1.6
+RailSimulationRules.WHEEL_RADIUS = 0.55
+RailSimulationRules.MAX_BANK_RAD = math.rad(5)
+RailSimulationRules.CURVE_SPEED_LIMIT = 11
+RailSimulationRules.YELLOW_SPEED_LIMIT = 9
 RailSimulationRules.STOP_MARGIN = 4 -- studs before berth marker
 RailSimulationRules.CAR_SPACING = 22 -- rigid stud offset between PowerCar and TrailerCar
 RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
@@ -77,6 +82,14 @@ function RailSimulationRules.coupledCarDistances(
 	local spacing = math.min(carSpacing or RailSimulationRules.CAR_SPACING, maxLen)
 	local lead = math.clamp(leadDist, spacing, maxLen)
 	return lead, math.max(0, lead - spacing)
+end
+
+function RailSimulationRules.wheelSpinAngle(distance: number, wheelRadius: number?): number
+	if typeof(distance) ~= "number" or distance ~= distance or math.abs(distance) == math.huge then
+		return 0
+	end
+	local r = math.max(0.1, wheelRadius or RailSimulationRules.WHEEL_RADIUS)
+	return distance / r
 end
 
 function RailSimulationRules.tryReserveBlocks(

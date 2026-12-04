@@ -25,8 +25,13 @@ export type DriverState = {
 	nextStation: string,
 	nextDistance: number,
 	atBerth: boolean,
+	stopStatus: string,
 	doorsOpen: boolean,
+	doorProgress: number,
 	lightsOn: boolean,
+	atpActive: boolean,
+	deadmanWarn: boolean,
+	emergencyLatched: boolean,
 	camMode: string,
 }
 
@@ -97,6 +102,7 @@ export type Callbacks = {
 	onToggleDoors: () -> (),
 	onHorn: () -> (),
 	onToggleLights: () -> (),
+	onCycleReverser: () -> (),
 	onToggleView: () -> (),
 	onExitTrain: () -> (),
 	onBoardTrain: () -> (),
@@ -267,29 +273,32 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	actionLayout.Parent = actionScroll
 	bindCenteredScroll(actionScroll, actionLayout)
 
-	local brakeBtn = Components.button(actionScroll, "Brake", "Brake -", UDim2.fromOffset(74, 44))
+	local revBtn = Components.button(actionScroll, "Reverser", "Rev: FWD", UDim2.fromOffset(78, 44))
+	revBtn.LayoutOrder = 0
+	local brakeBtn = Components.button(actionScroll, "Brake", "Brake -", UDim2.fromOffset(72, 44))
 	brakeBtn.LayoutOrder = 1
-	local throttleBtn = Components.button(actionScroll, "Throttle", "Throttle +", UDim2.fromOffset(88, 44), "primary")
+	local throttleBtn = Components.button(actionScroll, "Throttle", "Throttle +", UDim2.fromOffset(86, 44), "primary")
 	throttleBtn.LayoutOrder = 2
-	local eStopBtn = Components.button(actionScroll, "EStop", "E-STOP", UDim2.fromOffset(70, 44))
+	local eStopBtn = Components.button(actionScroll, "EStop", "E-STOP", UDim2.fromOffset(68, 44))
 	eStopBtn.LayoutOrder = 3
 	eStopBtn.TextColor3 = Theme.Colors.warning
 
 	local sep1 = Components.separator(actionScroll, 4)
 	sep1.Parent = actionScroll
 
-	local doorsBtn = Components.button(actionScroll, "Doors", "Doors: Open", UDim2.fromOffset(92, 44))
+	local doorsBtn = Components.button(actionScroll, "Doors", "Doors: Open", UDim2.fromOffset(96, 44))
 	doorsBtn.LayoutOrder = 5
-	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(72, 44))
+	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(70, 44))
 	hornBtn.LayoutOrder = 6
-	local lightsBtn = Components.button(actionScroll, "Lights", "Lights: On", UDim2.fromOffset(82, 44))
+	local lightsBtn = Components.button(actionScroll, "Lights", "Lights: On", UDim2.fromOffset(80, 44))
 	lightsBtn.LayoutOrder = 7
-	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(86, 44))
+	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(92, 44))
 	viewBtn.LayoutOrder = 8
-	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(72, 44))
+	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(70, 44))
 	exitBtn.LayoutOrder = 9
 	exitBtn.TextColor3 = Theme.Colors.danger
 
+	revBtn.Activated:Connect(cb.onCycleReverser)
 	brakeBtn.MouseButton1Down:Connect(cb.onBrakeHoldStart)
 	brakeBtn.MouseButton1Up:Connect(cb.onBrakeHoldEnd)
 	brakeBtn.MouseLeave:Connect(cb.onBrakeHoldEnd)
@@ -565,26 +574,34 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 				speedFill.Size = UDim2.fromScale(math.clamp(st.speedRatio, 0, 1), 1)
 				speedFill.BackgroundColor3 = if st.speedRatio > 0.9 then Theme.Colors.warning else Theme.Colors.accent
 			end
-			notchPill.Text = st.notchLabel
-			notchPill.BackgroundColor3 = if st.notchLabel == "EB"
+			notchPill.Text = if st.emergencyLatched and st.notchLabel ~= "EB" then "EB" else st.notchLabel
+			notchPill.BackgroundColor3 = if st.emergencyLatched or st.notchLabel == "EB"
 				then Theme.Colors.danger
 				elseif string.sub(st.notchLabel, 1, 1) == "B" then Theme.Colors.warning
 				elseif string.sub(st.notchLabel, 1, 1) == "P" then Theme.Colors.accentSoft
 				else Theme.Colors.bgAlt
 			revPill.Text = st.reverserLabel
-			if st.signalAspect == "STOP" then
-				signalPill.Text = "■ STOP"
+			revBtn.Text = "Rev: " .. st.reverserLabel
+			if st.deadmanWarn then
+				signalPill.Text = "! VIGILANCE"
+				signalPill.BackgroundColor3 = Theme.Colors.danger
+			elseif st.signalAspect == "RED" or st.signalAspect == "STOP" then
+				signalPill.Text = if st.atpActive then "■ RED·ATP" else "■ RED"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayAlert
-			elseif st.signalAspect == "CAUTION" then
-				signalPill.Text = "▲ CAUTION"
+			elseif st.signalAspect == "YELLOW" or st.signalAspect == "CAUTION" then
+				signalPill.Text = if st.atpActive then "▲ YEL·ATP" else "▲ YELLOW"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayMid
 			else
-				signalPill.Text = "● CLEAR"
+				signalPill.Text = "● GREEN"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayHigh
 			end
-			stationInfo.Text = string.format("Next: %s (%.0fm)", st.nextStation, st.nextDistance)
+			stationInfo.Text = if st.stopStatus ~= ""
+				then st.stopStatus
+				else string.format("Next: %s (%.0fm)", st.nextStation, st.nextDistance)
 			berthPill.Visible = st.atBerth
-			doorsBtn.Text = if st.doorsOpen then "Doors: Open" else "Doors: Shut"
+			doorsBtn.Text = if st.doorsOpen
+				then (if st.doorProgress < 0.95 then "Doors: Opening" else "Doors: Open")
+				else (if st.doorProgress > 0.05 then "Doors: Closing" else "Doors: Shut")
 			Components.setSelected(doorsBtn, st.doorsOpen)
 			lightsBtn.Text = if st.lightsOn then "Lights: On" else "Lights: Off"
 			Components.setSelected(lightsBtn, st.lightsOn)

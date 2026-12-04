@@ -1316,8 +1316,21 @@ bindRF(remotes.ExitVehicle, "ExitVehicle", function(player)
 end)
 
 remotes.TrainControl.OnServerEvent:Connect(
-	function(player: Player, seq: any, throttle: any, brake: any, doors: any, lights: any, horn: any)
-		if not rateOk(player, "TrainControl") or not safeRemoteArgs(seq, throttle, brake, doors, lights, horn) then
+	function(
+		player: Player,
+		seq: any,
+		throttle: any,
+		brake: any,
+		doors: any,
+		lights: any,
+		horn: any,
+		reverser: any,
+		emergency: any
+	)
+		if
+			not rateOk(player, "TrainControl")
+			or not safeRemoteArgs(seq, throttle, brake, doors, lights, horn, reverser, emergency)
+		then
 			return
 		end
 		if not ReleaseConfig.ENABLE_TRAINS or not RailSimulationService then
@@ -1326,7 +1339,7 @@ remotes.TrainControl.OnServerEvent:Connect(
 		if SaveDataService and SaveDataService.isSessionEnded and SaveDataService.isSessionEnded() then
 			return
 		end
-		RailSimulationService.handleControl(player, seq, throttle, brake, doors, lights, horn)
+		RailSimulationService.handleControl(player, seq, throttle, brake, doors, lights, horn, reverser, emergency)
 	end
 )
 

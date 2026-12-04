@@ -78,4 +78,23 @@ local bx, bz, bdx, bdz = Graph.sampleBogieChord(poly, 100, 6)
 local mag = math.sqrt(bdx * bdx + bdz * bdz)
 check("bogie chord stays finite and unit-length across curve", near(mag, 1, 1e-4) and bx > 0 and bz < -90)
 
+-- Curve banking, curvature speed limits, and elevation grade sampling
+local kapStr, bankStr, limStr = Graph.sampleCurvatureAndBank(poly, 40)
+local kapCrv, bankCrv, limCrv = Graph.sampleCurvatureAndBank(poly, 100)
+check(
+	"straight has zero bank and 16 speed limit; curve banks up to 5 deg with 11 limit",
+	near(kapStr, 0, 1e-4)
+		and near(bankStr, 0, 1e-4)
+		and limStr == 16
+		and math.abs(kapCrv) > 0.02
+		and math.abs(bankCrv) <= math.rad(5) + 1e-6
+		and limCrv == 11
+)
+local slopePoly = Graph.buildPolyline({
+	{ x = 0, z = 0, y = 0 },
+	{ x = 0, z = -32, y = 12 },
+})
+local yMid, gradeMid = Graph.sampleGrade(slopePoly, 16)
+check("sampleGrade interpolates elevation and positive uphill slope", near(yMid, 6, 0.5) and gradeMid > 0.2)
+
 print(string.format("RailGraphRules: %d checks passed", checks))

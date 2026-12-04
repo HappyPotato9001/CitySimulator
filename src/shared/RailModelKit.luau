@@ -5,6 +5,7 @@
 	materials only (zero invented Asset/SoundIds).
 ]]
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -174,7 +175,7 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 				Enum.Material.Neon
 			)
 			for _, axle in { -0.95, 0.95 } do
-				add(
+				local w = add(
 					"Wheelset",
 					Vector3.new(4.3, 1.1, 1.1),
 					CFrame.new(0, -4.8, endSign * 6.0 + axle),
@@ -182,15 +183,18 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 					Enum.Material.Metal,
 					"Cylinder"
 				)
+				w:SetAttribute("BaseY", -4.8)
+				w:SetAttribute("BaseZ", endSign * 6.0 + axle)
 			end
 			if t == "Medium" then
-				add(
+				local csw = add(
 					"CabSideWindow",
 					Vector3.new(8.68, 1.9, 1.6),
 					CFrame.new(0, 1.25, endSign * 8.1),
 					GLASS,
 					Enum.Material.Glass
 				)
+				CollectionService:AddTag(csw, "CityWindowGlow")
 			end
 		end
 	end
@@ -213,50 +217,62 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 			)
 		end
 		for _, doorZ in { -6.1, 6.1 } do
-			add(
+			local doorPart = add(
 				"Door",
 				Vector3.new(0.12, 7.0, 4.0),
 				CFrame.new(side * 4.32, -0.65, doorZ),
 				accentCol,
 				Enum.Material.SmoothPlastic
 			)
+			doorPart:SetAttribute("DoorSide", side)
+			doorPart:SetAttribute("BaseX", side * 4.32)
+			doorPart:SetAttribute("BaseY", -0.65)
+			doorPart:SetAttribute("BaseZ", doorZ)
 			if t == "Medium" or t == "High" then
-				add(
+				local dg = add(
 					"DoorGlass",
 					Vector3.new(0.15, 2.4, 2.4),
 					CFrame.new(side * 4.33, 0.9, doorZ),
 					GLASS,
 					Enum.Material.Glass
 				)
+				dg:SetAttribute("DoorSide", side)
+				dg:SetAttribute("BaseX", side * 4.33)
+				dg:SetAttribute("BaseY", 0.9)
+				dg:SetAttribute("BaseZ", doorZ)
+				CollectionService:AddTag(dg, "CityWindowGlow")
 			end
 		end
 		if t == "Low" then
-			add(
+			local ws = add(
 				"WindowStrip",
 				Vector3.new(0.12, 2.2, 7.6),
 				CFrame.new(side * 4.33, 1.25, 0),
 				GLASS,
 				Enum.Material.Glass
 			)
+			CollectionService:AddTag(ws, "CityWindowGlow")
 		elseif t == "Medium" then
 			for _, wz in { -1.9, 1.9 } do
-				add(
+				local win = add(
 					"Window",
 					Vector3.new(0.12, 2.2, 3.0),
 					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
+				CollectionService:AddTag(win, "CityWindowGlow")
 			end
 		else
 			for _, wz in { -2.85, -0.95, 0.95, 2.85 } do
-				add(
+				local win = add(
 					"Window",
 					Vector3.new(0.12, 2.2, 1.55),
 					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
+				CollectionService:AddTag(win, "CityWindowGlow")
 			end
 		end
 	end
@@ -302,7 +318,7 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		if t == "Medium" or t == "High" then
 			add("HvacPod", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, endSign * 5.2), roofCol, Enum.Material.Metal)
 			for _, axle in { -0.95, 0.95 } do
-				add(
+				local w = add(
 					"Wheelset",
 					Vector3.new(4.3, 1.1, 1.1),
 					CFrame.new(0, -4.8, endSign * 7.5 + axle),
@@ -310,6 +326,8 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 					Enum.Material.Metal,
 					"Cylinder"
 				)
+				w:SetAttribute("BaseY", -4.8)
+				w:SetAttribute("BaseZ", endSign * 7.5 + axle)
 			end
 		end
 	end
@@ -353,50 +371,62 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 			)
 		end
 		for _, doorZ in { -7.5, 7.5 } do
-			add(
+			local doorPart = add(
 				"Door",
 				Vector3.new(0.12, 7.0, 4.0),
 				CFrame.new(side * 4.32, -0.65, doorZ),
 				accentCol,
 				Enum.Material.SmoothPlastic
 			)
+			doorPart:SetAttribute("DoorSide", side)
+			doorPart:SetAttribute("BaseX", side * 4.32)
+			doorPart:SetAttribute("BaseY", -0.65)
+			doorPart:SetAttribute("BaseZ", doorZ)
 			if t == "Medium" or t == "High" then
-				add(
+				local dg = add(
 					"DoorGlass",
 					Vector3.new(0.15, 2.4, 2.4),
 					CFrame.new(side * 4.33, 0.9, doorZ),
 					GLASS,
 					Enum.Material.Glass
 				)
+				dg:SetAttribute("DoorSide", side)
+				dg:SetAttribute("BaseX", side * 4.33)
+				dg:SetAttribute("BaseY", 0.9)
+				dg:SetAttribute("BaseZ", doorZ)
+				CollectionService:AddTag(dg, "CityWindowGlow")
 			end
 		end
 		if t == "Low" then
-			add(
+			local ws = add(
 				"WindowStrip",
 				Vector3.new(0.12, 2.2, 10.4),
 				CFrame.new(side * 4.33, 1.25, 0),
 				GLASS,
 				Enum.Material.Glass
 			)
+			CollectionService:AddTag(ws, "CityWindowGlow")
 		elseif t == "Medium" then
 			for _, wz in { -2.6, 2.6 } do
-				add(
+				local win = add(
 					"Window",
 					Vector3.new(0.12, 2.2, 3.8),
 					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
+				CollectionService:AddTag(win, "CityWindowGlow")
 			end
 		else
 			for _, wz in { -4.05, -1.35, 1.35, 4.05 } do
-				add(
+				local win = add(
 					"Window",
 					Vector3.new(0.12, 2.2, 2.0),
 					CFrame.new(side * 4.33, 1.25, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
+				CollectionService:AddTag(win, "CityWindowGlow")
 			end
 		end
 	end

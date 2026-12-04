@@ -12,9 +12,10 @@ export type SegmentRef = {
 	z: number,
 	heading: number,
 	shape: string,
+	elevation: number?,
 }
 
-export type Point2D = { x: number, z: number }
+export type Point2D = { x: number, z: number, y: number? }
 
 export type Polyline = {
 	points: { Point2D },
@@ -142,10 +143,12 @@ function RailGraphRules.segmentArcPoints(
 	local fx, fz = headingVector(seg.heading)
 	local rx, rz = -fz, fx
 
+	local y = (seg.elevation or 0) * 12
 	local function toWorld(localRight: number, localFwd: number): Point2D
 		return {
 			x = cx + rx * localRight + fx * localFwd,
 			z = cz + rz * localRight + fz * localFwd,
+			y = y,
 		}
 	end
 
@@ -173,8 +176,15 @@ function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
 	local points: { Point2D } = {}
 	for _, p in rawPoints do
 		local prev = points[#points]
-		if not prev or math.abs(p.x - prev.x) > 1e-4 or math.abs(p.z - prev.z) > 1e-4 then
-			table.insert(points, { x = p.x, z = p.z })
+		local py = p.y or 0
+		local prevY = if prev then (prev.y or 0) else 0
+		if
+			not prev
+			or math.abs(p.x - prev.x) > 1e-4
+			or math.abs(p.z - prev.z) > 1e-4
+			or math.abs(py - prevY) > 1e-4
+		then
+			table.insert(points, { x = p.x, z = p.z, y = p.y })
 		end
 	end
 	local cumLen: { number } = {}
@@ -237,6 +247,66 @@ function RailGraphRules.sampleBogieChord(
 		return (fx + rx) * 0.5, (fz + rz) * 0.5, cdx / mag, cdz / mag
 	end
 	return fx, fz, fdx, fdz
+end
+
+function RailGraphRules.sampleCurvatureAndBank(
+	poly: Polyline,
+	distance: number,
+	maxBankRad: number?
+): (number, number, number)
+	if #poly.points < 2 or poly.length <= 1e-5 then
+		return 0, 0, 16
+	end
+	local d1 = math.max(0, distance - 4)
+	local d2 = math.min(poly.length, distance + 4)
+	local span = math.max(1, d2 - d1)
+	local _, _, dx1, dz1 = RailGraphRules.samplePolyline(poly, d1)
+	local _, _, dx2, dz2 = RailGraphRules.samplePolyline(poly, d2)
+	local cross = dx1 * dz2 - dz1 * dx2
+	local dot = dx1 * dx2 + dz1 * dz2
+	local dTheta = math.atan2(cross, dot)
+	local kappa = dTheta / span
+	local maxBank = maxBankRad or math.rad(5)
+	local bankRad = math.clamp(kappa / 0.08, -1, 1) * maxBank
+	local speedLimit = if math.abs(kappa) > 0.02 then 11 else 16
+	return kappa, bankRad, speedLimit
+end
+
+local function sampleYAt(poly: Polyline, distance: number): number
+	local pts = poly.points
+	if #pts == 0 then
+		return 0
+	end
+	if #pts == 1 or poly.length <= 1e-5 then
+		return pts[1].y or 0
+	end
+	local d = math.clamp(distance, 0, poly.length)
+	for i = 2, #pts do
+		local segEnd = poly.cumLen[i]
+		if d <= segEnd or i == #pts then
+			local segStart = poly.cumLen[i - 1]
+			local segLen = segEnd - segStart
+			local ya = pts[i - 1].y or 0
+			local yb = pts[i].y or 0
+			local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
+			return ya + (yb - ya) * alpha
+		end
+	end
+	return pts[#pts].y or 0
+end
+
+function RailGraphRules.sampleGrade(poly: Polyline, distance: number): (number, number)
+	if #poly.points < 2 or poly.length <= 1e-5 then
+		return sampleYAt(poly, distance), 0
+	end
+	local d1 = math.max(0, distance - 4)
+	local d2 = math.min(poly.length, distance + 4)
+	local span = math.max(1, d2 - d1)
+	local yCenter = sampleYAt(poly, distance)
+	local yBack = sampleYAt(poly, d1)
+	local yFwd = sampleYAt(poly, d2)
+	local grade = math.clamp((yFwd - yBack) / span, -0.6, 0.6)
+	return yCenter, grade
 end
 
 return RailGraphRules

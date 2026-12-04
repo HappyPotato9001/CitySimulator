@@ -44,4 +44,51 @@ local tNan, bNan, lNan = Rules.notchToControls(0 / 0)
 check("NaN notch safely clamps to N", tNan == 0 and bNan == 0 and lNan == "N")
 check("speedToKmh converts cruise speed (16 -> 64 km/h)", Rules.speedToKmh(16) == 64 and Rules.speedToKmh(0 / 0) == 0)
 
+-- Reverser zero-speed interlock & optional validateControl args
+check(
+	"validateControl accepts optional reverser and emergency flags",
+	Rules.validateControl(2, 1, 0.5, 0, false, true, false, -1, false)
+		and not Rules.validateControl(3, 1, 0.5, 0, false, true, false, 2, false)
+)
+local revMov, okMov = Rules.resolveReverser(1, -1, 4.0)
+check("reverser locked while train is moving", revMov == 1 and not okMov)
+local revStop, okStop = Rules.resolveReverser(1, -1, 0.02)
+check("reverser switches cleanly when stopped", revStop == -1 and okStop)
+
+-- Heavy-rail momentum, coasting resistance, EB override, ATP, and deadman
+local spdAcc = Rules.stepTrainPhysics(0, 1.0, 0, 0.25, {})
+local spdCoast = Rules.stepTrainPhysics(10, 0, 0, 0.25, {})
+check(
+	"power notch accelerates and coasting carries momentum with mild drag",
+	spdAcc > 0 and spdAcc < 1.1 and spdCoast > 9.7 and spdCoast < 10
+)
+local spdEB, ebLatched = Rules.stepTrainPhysics(10, 1.0, 0, 0.25, { emergencyRequested = true })
+check(
+	"emergency brake decelerates at 1.6x service brake and overrides throttle",
+	ebLatched and math.abs(spdEB - (10 - Rules.EMERGENCY_BRAKE * 0.25)) < 1e-4
+)
+local _, ebStill = Rules.stepTrainPhysics(0.1, 0, 1.0, 0.25, { emergencyLatched = true })
+local spdEBRel, ebRel = Rules.stepTrainPhysics(0.02, 0, 0, 0.25, { emergencyLatched = true })
+check("EB stays latched under brake and releases in Neutral once stopped", ebStill and spdEBRel == 0 and not ebRel)
+
+local spdRed, _, atpRed = Rules.stepTrainPhysics(12, 1.0, 0, 0.25, { signalAspect = "RED" })
+local spdYel, _, atpYel = Rules.stepTrainPhysics(14, 1.0, 0, 0.25, { signalAspect = "YELLOW" })
+check("ATP enforces RED stop braking and YELLOW speed restriction", atpRed and spdRed < 12 and atpYel and spdYel < 14)
+
+local spdDead, _, _, deadWarn = Rules.stepTrainPhysics(10, 1.0, 0, 0.25, { inputAge = 1.2 })
+check("deadman timeout triggers warning and service brake", deadWarn and spdDead < 10)
+
+local msgOk, isOk = Rules.stationStopFeedback(4, 2, 0)
+local msgShort, isShort = Rules.stationStopFeedback(14, -14, 0)
+local msgOver, isOver = Rules.stationStopFeedback(12, 12, 0)
+check(
+	"stationStopFeedback reports aligned, short, and overshot accurately",
+	isOk
+		and string.find(msgOk, "Aligned") ~= nil
+		and not isShort
+		and string.find(msgShort, "Short") ~= nil
+		and not isOver
+		and string.find(msgOver, "Overshot") ~= nil
+)
+
 print(string.format("RailDriverRules: %d checks passed", checks))
