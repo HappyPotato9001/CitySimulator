@@ -1503,7 +1503,7 @@ bindRF(remotes.PlaceOfficeTower, "PlaceOfficeTower", function(player, x, z, rota
 	return result
 end)
 
-bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, kindOrShape, elevation)
+bindRF(remotes.PlaceRail, "PlaceRail", function(player, action, x, z, heading, kindOrShape, elevation)
 	if not ReleaseConfig.ENABLE_TRAINS or not RailService then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
@@ -1551,7 +1551,11 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 	elseif action == "Demolish" then
 		result = RailService.demolishAt(x, z)
 	elseif action == "SpawnTrain" then
-		result = RailService.spawnTrainAt(x, z, kindOrShape == "Auto")
+		local autoMode = kindOrShape == "Auto" or kindOrShape == "Auto:Express"
+		local trainType = if kindOrShape == "Express" or kindOrShape == "Auto:Express" then "Express" else "Commuter"
+		result = RailService.spawnTrainAt(x, z, autoMode, trainType)
+	elseif action == "SwitchJunction" then
+		return RailSimulationService.toggleJunction(player)
 	elseif action == "DespawnTrain" then
 		result = RailService.despawnTrains()
 	elseif action == "GetOverview" then

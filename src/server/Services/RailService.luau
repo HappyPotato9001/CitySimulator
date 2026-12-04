@@ -727,22 +727,35 @@ function RailService.createLineFromAnchors(
 	return res
 end
 
-function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?): Types.ActionResult
+function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?, trainType: string?): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
+	local resolvedType = if trainType == "Express" then "Express" else "Commuter"
 	if autoMode then
 		if #stations > 0 then
-			return RailSimulationService.spawnPlayerTrain(stations[1].anchorX, stations[1].anchorZ, stations, segments)
+			return RailSimulationService.spawnPlayerTrain(
+				stations[1].anchorX,
+				stations[1].anchorZ,
+				stations,
+				segments,
+				resolvedType :: any
+			)
 		elseif #segments >= 2 then
-			return RailSimulationService.spawnPlayerTrain(segments[1].x, segments[1].z, stations, segments)
+			return RailSimulationService.spawnPlayerTrain(
+				segments[1].x,
+				segments[1].z,
+				stations,
+				segments,
+				resolvedType :: any
+			)
 		end
 		return { ok = false, message = "Place at least one station or 2 connected tracks first." }
 	end
 	if not isFiniteInt(x) or not isFiniteInt(z) then
 		return { ok = false, message = "Invalid cell coordinates" }
 	end
-	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments)
+	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments, resolvedType :: any)
 end
 
 function RailService.despawnTrains(): Types.ActionResult

@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local FeedbackSounds = require(ReplicatedStorage.Shared.FeedbackSounds)
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
+local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
@@ -41,6 +42,10 @@ local camMode: "Cab" | "Chase" | "Window" = "Cab"
 local camBound = false
 local boardingBusy = false
 local lastDwellStatus = ""
+local selectedTrainType: RailSimulationRules.TrainType = "Commuter"
+local visualLeadDist: number? = nil
+local appliedLeadOffset = 0
+local lastObservedLeadPos: Vector3? = nil
 
 local cabOverlayModel: Model? = nil
 local cabPillarLeft: BasePart? = nil
@@ -300,6 +305,7 @@ local function pushDrawerState()
 		loading = drawerLoading,
 		activeTrains = cachedOverview.activeTrains,
 		maxTrains = cachedOverview.maxTrains,
+		selectedTrainType = selectedTrainType,
 		stations = cachedOverview.stations,
 		lines = cachedOverview.lines,
 		message = cachedOverview.message,
@@ -436,6 +442,25 @@ local function refreshTrainHud()
 	local atpActive = if lead then lead:GetAttribute("TrainAtpActive") == true else false
 	local deadmanWarn = if lead then lead:GetAttribute("TrainDeadmanWarn") == true else false
 	local ebLatched = if lead then lead:GetAttribute("TrainEmergencyLatched") == true else emergencyRequested
+	local trainType = if lead and typeof(lead:GetAttribute("TrainType")) == "string"
+		then lead:GetAttribute("TrainType") :: string
+		else "Commuter"
+	local doorSide = if lead and typeof(lead:GetAttribute("TrainDoorSide")) == "string"
+		then lead:GetAttribute("TrainDoorSide") :: string
+		else "Left"
+	local routeProgress = if lead and typeof(lead:GetAttribute("TrainProgress")) == "number"
+		then lead:GetAttribute("TrainProgress") :: number
+		else 0
+	local startLabel = if lead and typeof(lead:GetAttribute("TrainStartLabel")) == "string"
+		then lead:GetAttribute("TrainStartLabel") :: string
+		else "West"
+	local endLabel = if lead and typeof(lead:GetAttribute("TrainEndLabel")) == "string"
+		then lead:GetAttribute("TrainEndLabel") :: string
+		else "East"
+	local junctionAhead = if lead then lead:GetAttribute("TrainJunctionAhead") == true else false
+	local junctionBranch = if lead and typeof(lead:GetAttribute("TrainJunctionBranch")) == "string"
+		then lead:GetAttribute("TrainJunctionBranch") :: string
+		else "Straight"
 
 	if riding and driving then
 		local _, _, notchLabel = RailDriverRules.notchToControls(notch)
@@ -463,12 +488,20 @@ local function refreshTrainHud()
 			deadmanWarn = deadmanWarn,
 			emergencyLatched = ebLatched,
 			camMode = camMode,
+			trainType = trainType,
+			doorSide = doorSide,
+			routeProgress = routeProgress,
+			startLabel = startLabel,
+			endLabel = endLabel,
+			junctionAhead = junctionAhead,
+			junctionBranch = junctionBranch,
 		})
 		hudHandle.updatePassenger({
 			visible = false,
 			trainName = trainName,
 			nextStation = nextStation,
 			doorsOpen = doorsOpen,
+			doorSide = doorSide,
 			camMode = camMode,
 		})
 		hudHandle.updateBoardPrompt({
@@ -501,12 +534,20 @@ local function refreshTrainHud()
 			deadmanWarn = false,
 			emergencyLatched = false,
 			camMode = camMode,
+			trainType = trainType,
+			doorSide = doorSide,
+			routeProgress = routeProgress,
+			startLabel = startLabel,
+			endLabel = endLabel,
+			junctionAhead = false,
+			junctionBranch = "Straight",
 		})
 		hudHandle.updatePassenger({
 			visible = true,
 			trainName = trainName,
 			nextStation = nextSummary,
 			doorsOpen = doorsOpen,
+			doorSide = doorSide,
 			camMode = camMode,
 		})
 		hudHandle.updateBoardPrompt({
@@ -540,12 +581,20 @@ local function refreshTrainHud()
 		deadmanWarn = false,
 		emergencyLatched = false,
 		camMode = camMode,
+		trainType = "Commuter",
+		doorSide = doorSide,
+		routeProgress = 0,
+		startLabel = "West",
+		endLabel = "East",
+		junctionAhead = false,
+		junctionBranch = "Straight",
 	})
 	hudHandle.updatePassenger({
 		visible = false,
 		trainName = trainName,
 		nextStation = "",
 		doorsOpen = doorsOpen,
+		doorSide = doorSide,
 		camMode = camMode,
 	})
 
@@ -634,6 +683,18 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		refreshTrainHud()
 	end
 
+	local function toggleJunction()
+		task.spawn(function()
+			local ok, res = pcall(function()
+				return remotes.PlaceRail:InvokeServer("SwitchJunction", 0, 0, 0, "None", 0)
+			end)
+			if ok and typeof(res) == "table" and res.message then
+				Notify.push(res.message, if res.ok then "info" else "warning")
+			end
+			refreshTrainHud()
+		end)
+	end
+
 	local function toggleView()
 		camMode = if camMode == "Cab" then "Chase" elseif camMode == "Chase" then "Window" else "Cab"
 		if camMode ~= "Cab" then
@@ -715,6 +776,11 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onCycleReverser = cycleReverser,
 		onToggleView = toggleView,
 		onExitTrain = exitTrain,
+		onToggleJunction = toggleJunction,
+		onSelectTrainType = function(choice: string)
+			selectedTrainType = if choice == "Express" then "Express" else "Commuter"
+			pushDrawerState()
+		end,
 		onBoardTrain = boardTrain,
 		onRotateRail = function()
 			PlacementController.rotateRail(90)
@@ -736,8 +802,9 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end,
 		onSpawnTrain = function()
 			task.spawn(function()
+				local arg = if selectedTrainType == "Express" then "Auto:Express" else "Auto"
 				local ok, res = pcall(function()
-					return remotes.PlaceRail:InvokeServer("SpawnTrain", 0, 0, 0, "Auto", 0)
+					return remotes.PlaceRail:InvokeServer("SpawnTrain", 0, 0, 0, arg, 0)
 				end)
 				local msg = (ok and typeof(res) == "table" and res.message) or "Could not spawn train"
 				local succeeded = ok and typeof(res) == "table" and res.ok == true
@@ -838,6 +905,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				cycleReverser()
 			elseif input.KeyCode == Enum.KeyCode.L then
 				toggleLights()
+			elseif input.KeyCode == Enum.KeyCode.Q then
+				toggleJunction()
 			elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
 			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
@@ -948,6 +1017,51 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end
 	end)
 	refreshVisibility()
+
+	RunService.RenderStepped:Connect(function(dt)
+		if not ReleaseConfig.ENABLE_TRAINS then
+			return
+		end
+		local lead, coach = findActiveTrains()
+		if not lead or not lead.PrimaryPart then
+			visualLeadDist = nil
+			appliedLeadOffset = 0
+			lastObservedLeadPos = nil
+			return
+		end
+		local srvDist = lead:GetAttribute("TrainLeadDist")
+		local spd = lead:GetAttribute("TrainSpeed")
+		local dir = lead:GetAttribute("TrainDirection")
+		if typeof(srvDist) ~= "number" or typeof(spd) ~= "number" or typeof(dir) ~= "number" then
+			return
+		end
+		if lastObservedLeadPos and (lead.PrimaryPart.Position - lastObservedLeadPos).Magnitude > 0.01 then
+			appliedLeadOffset = 0
+		end
+		local targetVis = if spd <= 0.05 or Theme.isReducedMotion()
+			then srvDist
+			else RailSimulationRules.smoothVisualDistance(visualLeadDist or srvDist, srvDist, spd, dir, dt)
+		visualLeadDist = targetVis
+		local targetOffset = targetVis - srvDist
+		local stepDelta = targetOffset - appliedLeadOffset
+		if math.abs(stepDelta) > 1e-4 then
+			local lPivot = lead:GetPivot()
+			lead:PivotTo(lPivot + lPivot.LookVector * stepDelta)
+			if coach then
+				local cPivot = coach:GetPivot()
+				coach:PivotTo(cPivot + cPivot.LookVector * stepDelta)
+			end
+			local city = Workspace:FindFirstChild("City")
+			local rail = if city then city:FindFirstChild("Rail") else nil
+			local trainsFolder = if rail then rail:FindFirstChild("Trains") else nil
+			local gangway = if trainsFolder then trainsFolder:FindFirstChild("Gangway") else nil
+			if gangway and gangway:IsA("BasePart") then
+				gangway.CFrame = gangway.CFrame + gangway.CFrame.LookVector * stepDelta
+			end
+			appliedLeadOffset = targetOffset
+		end
+		lastObservedLeadPos = lead.PrimaryPart.Position
+	end)
 
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt)

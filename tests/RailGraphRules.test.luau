@@ -139,4 +139,27 @@ for d = 34, 74, 2 do
 end
 check("straight 5-cell run has zero lateral offset, zero bank/roll, and constant car alignment", straightClean)
 
+-- Junction branch discovery & selection (Straight vs CurveRight/CurveLeft branch)
+local juncSegs = {
+	{ x = 5, z = 10, heading = 0, shape = "Straight" },
+	{ x = 5, z = 9, heading = 0, shape = "Straight" },
+	{ x = 6, z = 9, heading = 90, shape = "CurveRight" },
+}
+local junc = Graph.findJunctionBranches(juncSegs, juncSegs[1])
+check(
+	"findJunctionBranches locates both straight continuation and side branch",
+	junc.straight ~= nil
+		and junc.straight.x == 5
+		and junc.straight.z == 9
+		and junc.branch ~= nil
+		and junc.branch.x == 6
+		and junc.branch.z == 9
+)
+local pickedStr = Graph.chooseJunctionBranch(junc, false)
+local pickedBr = Graph.chooseJunctionBranch(junc, true)
+check(
+	"chooseJunctionBranch selects Straight or Branch based on driver switch preference",
+	pickedStr ~= nil and pickedStr.x == 5 and pickedBr ~= nil and pickedBr.x == 6
+)
+
 print(string.format("RailGraphRules: %d checks passed", checks))

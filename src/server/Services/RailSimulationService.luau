@@ -27,6 +27,7 @@ export type TrainState = "Dwelling" | "Running" | "Held" | "Stopped"
 export type TrainRuntime = {
 	id: string,
 	lineId: string,
+	trainType: RailSimulationRules.TrainType,
 	distance: number,
 	speed: number,
 	direction: number, -- 1 forward, -1 reverse
@@ -83,6 +84,9 @@ local safeEscapePos: Vector3? = nil
 local hooksConnected = false
 local simClock = 0
 local lowQualityMode = false
+local junctionAhead = false
+local junctionPreferBranch = false
+local junctionWorldPoints: { Vector3 } = {}
 
 local function setDestBoardText(part: BasePart, face: Enum.NormalId, text: string)
 	if part:GetAttribute("BoardText") == text then
@@ -185,6 +189,9 @@ local function stopShuttleLoop()
 	activePoly = nil
 	wheelDistance = 0
 	doorProgress = 1.0
+	junctionAhead = false
+	junctionPreferBranch = false
+	junctionWorldPoints = {}
 	if activeShuttleId then
 		RailSimulationService.despawnTrain(activeShuttleId)
 		activeShuttleId = nil
@@ -251,7 +258,12 @@ function RailSimulationService.getActiveCount(): number
 	return count
 end
 
-function RailSimulationService.spawnShuttle(lineId: string, routeLength: number, dwellSeconds: number?): string?
+function RailSimulationService.spawnShuttle(
+	lineId: string,
+	routeLength: number,
+	dwellSeconds: number?,
+	trainType: RailSimulationRules.TrainType?
+): string?
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return nil
 	end
@@ -268,15 +280,17 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 	if not RailSimulationRules.tryReserveBlocks(blockLocks, id, { startBlock }) then
 		return nil
 	end
+	local resolvedType: RailSimulationRules.TrainType = if trainType == "Express" then "Express" else "Commuter"
 	local dwell = math.clamp(dwellSeconds or RailSimulationRules.DEFAULT_DWELL, 3, 30)
-	local servicePattern: RailSimulationRules.ServicePattern = if string.find(string.lower(lineId), "express")
-			~= nil
+	local servicePattern: RailSimulationRules.ServicePattern = if resolvedType == "Express"
+			or string.find(string.lower(lineId), "express") ~= nil
 		then "EXPRESS"
 		else "LOCAL"
 	local boardDur = math.max(1.0, dwell - RailSimulationRules.DOOR_CLOSE_WARN_TIME)
 	trains[id] = {
 		id = id,
 		lineId = lineId,
+		trainType = resolvedType,
 		distance = minLead,
 		speed = 0,
 		direction = 1,
@@ -315,12 +329,13 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 	simClock += clampedDt
 	for _, train in trains do
 		local minLead, maxLead, fits = RailSimulationRules.travelBounds(train.routeLength)
-		local curveLim = RailSimulationRules.CRUISE_SPEED
+		local profile = RailSimulationRules.profileForType(train.trainType)
+		local curveLim = profile.cruiseSpeed
 		local rawGrade = 0
 		if activePoly then
 			local _, _, cLim = RailGraphRules.sampleCurvatureAndBank(activePoly, train.distance)
 			local _, g = RailGraphRules.sampleGrade(activePoly, train.distance)
-			curveLim = cLim
+			curveLim = if cLim < 16 then cLim else profile.cruiseSpeed
 			rawGrade = g
 		end
 		currentCurveLimit = curveLim
@@ -333,10 +348,11 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			local targetDist = if dirSign >= 0 then maxLead else minLead
 			local remDist = math.max(0, math.abs(targetDist - train.distance))
 			local sigAspect = RailSimulationRules.resolveSignalAspect(remDist, train.speed, train.state == "Held")
+			local activeLimit = math.min(curveLim, RailSimulationRules.signalSpeedLimit(sigAspect, curveLim))
 
 			local nextSpd, ebLatched, atpAct, deadmanAct =
 				RailDriverRules.stepTrainPhysics(train.speed, driverThrottle, driverBrake, clampedDt, {
-					speedLimit = curveLim,
+					speedLimit = activeLimit,
 					gradeSlope = rawGrade * dirSign,
 					signalAspect = sigAspect,
 					distToRed = remDist,
@@ -623,12 +639,26 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 	return { ok = true, message = "Boarded train as passenger" }
 end
 
+function RailSimulationService.toggleJunction(player: Player): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if player ~= activeDriver then
+		return { ok = false, message = "Only the active driver can throw a track switch" }
+	end
+	junctionPreferBranch = not junctionPreferBranch
+	local label = if junctionPreferBranch then "Branch" else "Straight"
+	return { ok = true, message = "Switch set to " .. label }
+end
+
 local function mountShuttle(
 	poly: RailGraphRules.Polyline,
 	escapePos: Vector3,
 	dwell: number?,
 	startLabel: string?,
-	endLabel: string?
+	endLabel: string?,
+	trainType: RailSimulationRules.TrainType?,
+	junctionPts: { Vector3 }?
 ): string?
 	local _, _, polyFits = RailSimulationRules.travelBounds(poly.length)
 	if not polyFits then
@@ -639,16 +669,20 @@ local function mountShuttle(
 	wheelDistance = 0
 	doorProgress = 1.0
 	activePlatformSide = -1
-	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, dwell or 8)
+	junctionAhead = false
+	junctionPreferBranch = false
+	junctionWorldPoints = junctionPts or {}
+	local resolvedType: RailSimulationRules.TrainType = if trainType == "Express" then "Express" else "Commuter"
+	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, dwell or 8, resolvedType)
 	if not id then
 		return nil
 	end
 	activeShuttleId = id
 
 	local folder = ensureTrainsFolder()
-	local leadCar = RailModelKit.buildPowerCar(1, "Medium")
+	local leadCar = RailModelKit.buildPowerCar(1, "Medium", resolvedType)
 	leadCar.Parent = folder
-	local coachCar = RailModelKit.buildTrailerCar(1, "Medium")
+	local coachCar = RailModelKit.buildTrailerCar(1, "Medium", resolvedType)
 	coachCar.Parent = folder
 	local gangway = Instance.new("Part")
 	gangway.Name = "Gangway"
@@ -821,6 +855,26 @@ local function mountShuttle(
 
 		leadCar:SetAttribute("TrainSpeed", runtime.speed)
 		leadCar:SetAttribute("TrainSpeedLimit", speedLim)
+		leadCar:SetAttribute("TrainType", runtime.trainType)
+		leadCar:SetAttribute("TrainLeadDist", leadDist)
+		leadCar:SetAttribute("TrainRouteLength", poly.length)
+		leadCar:SetAttribute(
+			"TrainProgress",
+			math.clamp((leadDist - minLeadPos) / math.max(1, maxLeadPos - minLeadPos), 0, 1)
+		)
+		leadCar:SetAttribute("TrainDoorSide", if activePlatformSide == -1 then "Left" else "Right")
+		leadCar:SetAttribute("TrainStartLabel", startLabel or "West Terminus")
+		leadCar:SetAttribute("TrainEndLabel", endLabel or "East Terminus")
+		local nearJunc = false
+		for _, jp in junctionWorldPoints do
+			if (leadCf.Position - jp).Magnitude <= 40 then
+				nearJunc = true
+				break
+			end
+		end
+		junctionAhead = nearJunc
+		leadCar:SetAttribute("TrainJunctionAhead", junctionAhead)
+		leadCar:SetAttribute("TrainJunctionBranch", if junctionPreferBranch then "Branch" else "Straight")
 		leadCar:SetAttribute("TrainDirection", travelDir)
 		leadCar:SetAttribute("TrainReverser", driverReverser)
 		leadCar:SetAttribute("TrainDoorsOpen", runtime.doorsOpen)
@@ -919,7 +973,8 @@ end
 
 function RailSimulationService.syncShuttleForStations(
 	stationList: { { anchorX: number, anchorZ: number, heading: number } },
-	segmentList: { RailGraphRules.SegmentRef }?
+	segmentList: { RailGraphRules.SegmentRef }?,
+	trainType: RailSimulationRules.TrainType?
 )
 	stopShuttleLoop()
 	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 or not segmentList or #segmentList == 0 then
@@ -956,13 +1011,21 @@ function RailSimulationService.syncShuttleForStations(
 		return
 	end
 
+	local juncPts: { Vector3 } = {}
+	for _, seg in path do
+		local br = RailGraphRules.findJunctionBranches(segmentList, seg)
+		if br.straight and br.branch then
+			table.insert(juncPts, GridUtil.gridToWorld(seg.x, seg.z, 5.65))
+		end
+	end
+
 	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
 	local rawPts = RailGraphRules.chainPoints(path, Config.GRID_SIZE, -halfMap, -halfMap)
 
 	local poly = RailGraphRules.buildPolyline(rawPts)
 	local s1Label = string.format("Station (%d,%d)", s1.anchorX, s1.anchorZ)
 	local s2Label = string.format("Station (%d,%d)", s2.anchorX, s2.anchorZ)
-	mountShuttle(poly, GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2), 8, s1Label, s2Label)
+	mountShuttle(poly, GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2), 8, s1Label, s2Label, trainType, juncPts)
 end
 
 function RailSimulationService.despawnAllTrains(): Types.ActionResult
@@ -984,7 +1047,8 @@ function RailSimulationService.spawnPlayerTrain(
 			kind: string?,
 		}
 	},
-	segmentList: { RailGraphRules.SegmentRef }
+	segmentList: { RailGraphRules.SegmentRef },
+	trainType: RailSimulationRules.TrainType?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
@@ -1022,7 +1086,7 @@ function RailSimulationService.spawnPlayerTrain(
 	end
 
 	if #stationList >= 2 then
-		RailSimulationService.syncShuttleForStations(stationList, segmentList)
+		RailSimulationService.syncShuttleForStations(stationList, segmentList, trainType)
 		if activeShuttleId then
 			return { ok = true, message = "Train spawned at station — switch to Citizen (M) and press F to drive" }
 		end
@@ -1030,6 +1094,7 @@ function RailSimulationService.spawnPlayerTrain(
 
 	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
 	local rawPts: { RailGraphRules.Point2D } = {}
+	local juncPts: { Vector3 } = {}
 	local escapePos = GridUtil.gridToWorld(x, z, 2)
 
 	if clickedSeg and #segmentList >= 2 then
@@ -1067,6 +1132,12 @@ function RailSimulationService.spawnPlayerTrain(
 			visited[prevSeg] = true
 			table.insert(chain, 1, prevSeg)
 			backCur = prevSeg
+		end
+		for _, seg in chain do
+			local br = RailGraphRules.findJunctionBranches(segmentList, seg)
+			if br.straight and br.branch then
+				table.insert(juncPts, GridUtil.gridToWorld(seg.x, seg.z, 5.65))
+			end
 		end
 		rawPts = RailGraphRules.chainPoints(chain, Config.GRID_SIZE, -halfMap, -halfMap)
 		escapePos = GridUtil.gridToWorld(clickedSeg.x, clickedSeg.z, 2)
@@ -1108,7 +1179,7 @@ function RailSimulationService.spawnPlayerTrain(
 			clickedStation.anchorZ
 		)
 		else "Shuttle Line"
-	local spawnedId = mountShuttle(poly, escapePos, 12, label, label)
+	local spawnedId = mountShuttle(poly, escapePos, 12, label, label, trainType, juncPts)
 	if not spawnedId then
 		return { ok = false, message = "Build a longer track before spawning a 2-car train" }
 	end

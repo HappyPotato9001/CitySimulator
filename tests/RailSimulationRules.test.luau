@@ -194,4 +194,18 @@ check(
 		and Rules.shouldStopAtStation("EXPRESS", "SmallHalt", true)
 )
 
+-- Commuter vs Express speed profiles & 60 FPS dead-reckoning smoothing
+local comProf = Rules.profileForType("Commuter")
+local expProf = Rules.profileForType("Express")
+check(
+	"Commuter (16 / 4.5 accel) and Express (24 / 4.0 accel) profiles stay distinct",
+	comProf.cruiseSpeed == 16 and comProf.accel == 4.5 and expProf.cruiseSpeed == 24 and expProf.accel == 4.0
+)
+local sm1 = Rules.smoothVisualDistance(100, 100, 24, 1, 1 / 60)
+local smSnap = Rules.smoothVisualDistance(50, 100, 24, 1, 1 / 60)
+check(
+	"smoothVisualDistance advances smoothly at 60 FPS and snaps large desync > 12 studs",
+	sm1 > 100.3 and sm1 < 100.6 and smSnap == 100
+)
+
 print(string.format("RailSimulationRules: %d checks passed", checks))

@@ -589,4 +589,9 @@ RailSimulationRules: 18 checks passed
 - Wired `RailSimulationService.setQuality` + `getMaxTrains()` from `SaveDataService.setSettings` (`ENABLE_TRAINS`-gated) to enforce `MAX_TRAINS_LOW = 1` vs `MAX_TRAINS_NORMAL = 2`, and separated driver cab count from passenger seat count (`MAX_PASSENGERS_PER_CAR = 4`) in `boardPlayer` and walk-in `Seat.Occupant` handling.
 - Completed end-to-end headless verification (`stylua --check`, `selene`, `luau-analyze` on pure shared modules, all 17 active Lune suites, and `rojo build`). Studio runtime/visual checks remain **Not run** (`TEST_PLAN.md`).
 
+## 60 FPS Smoothing, Commuter/Express Trains, Route Strip & Junctions (`ENABLE_TRAINS`)
+- Added `RailSimulationRules.TRAIN_PROFILES` (`Commuter`: `16` cruise / `4.5` accel; `Express`: `24` cruise / `4.0` accel), `smoothVisualDistance`, `RailModelRules.liveryForStyle`, and `RailGraphRules.findJunctionBranches` / `chooseJunctionBranch`.
+- Updated `RailModelKit.buildPowerCar` / `buildTrailerCar` with aerodynamic `Express` nose & livery (`Z = 4.6`, zero extra parts within `CEILINGS`), server `SpawnTrain` / `SwitchJunction` handling (`PlaceRail`), and live route/junction attributes on `leadCar`.
+- Added 60 FPS `RenderStepped` dead-reckoning smoothing in `TrainHudController.luau`, live horizontal Route Strip + `Switch (Q)` button & `Commuter`/`Express` style selector (`>= 44×44` px) in `RailHud.luau`. Studio checks remain **Not run** (`TEST_PLAN.md`).
+
 

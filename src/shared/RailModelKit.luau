@@ -103,9 +103,14 @@ local function addStopMarker(
 	end
 end
 
-function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+function RailModelKit.buildPowerCar(
+	seed: number,
+	tier: RailModelRules.QualityTier?,
+	trainStyle: RailModelRules.TrainStyle?
+): (Model, number)
 	local t = resolveTier(tier)
-	local liv = RailModelRules.liveryForSeed(seed)
+	local style: RailModelRules.TrainStyle = if trainStyle == "Express" then "Express" else "Commuter"
+	local liv = RailModelRules.liveryForStyle(style, seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
 	local bodyMat = if liv.name == "SilverCrimson"
@@ -157,22 +162,26 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 	add("RoofCap", Vector3.new(7.4, 0.55, 17.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
 	add("Underframe", Vector3.new(7.4, 1.0, 10.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
 
+	local noseLen = if style == "Express" then 4.6 else 4.0
+	local noseOffset = if style == "Express" then 11.3 else 11.0
+	local nosePitch = if style == "Express" then -math.rad(60) else -math.rad(56)
+
 	for _, endSign in { -1, 1 } do
 		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
 		local yaw = if endSign == -1 then 0 else math.pi
-		local noseCf = CFrame.new(0, -0.65, endSign * 11.0) * CFrame.Angles(0, yaw, 0)
-		add("CabNose", Vector3.new(8.4, 7.2, 4.0), noseCf, bodyCol, bodyMat, "Wedge")
+		local noseCf = CFrame.new(0, -0.65, endSign * noseOffset) * CFrame.Angles(0, yaw, 0)
+		add("CabNose", Vector3.new(8.4, 7.2, noseLen), noseCf, bodyCol, bodyMat, "Wedge")
 		add(
 			"FrontGlassMask",
-			Vector3.new(7.4, 0.14, 3.2),
-			noseCf * CFrame.new(0, 1.38, 0.72) * CFrame.Angles(-math.rad(56), 0, 0),
+			Vector3.new(if style == "Express" then 7.8 else 7.4, 0.14, 3.2),
+			noseCf * CFrame.new(0, 1.38, 0.72) * CFrame.Angles(nosePitch, 0, 0),
 			DARK_METAL,
 			Enum.Material.SmoothPlastic
 		)
 		add(
 			"Windscreen",
-			Vector3.new(6.4, 0.14, 2.8),
-			noseCf * CFrame.new(0, 1.5, 0.85) * CFrame.Angles(-math.rad(56), 0, 0),
+			Vector3.new(if style == "Express" then 6.8 else 6.4, 0.14, 2.8),
+			noseCf * CFrame.new(0, 1.5, 0.85) * CFrame.Angles(nosePitch, 0, 0),
 			GLASS,
 			Enum.Material.Glass
 		)
@@ -326,9 +335,14 @@ function RailModelKit.buildPowerCar(seed: number, tier: RailModelRules.QualityTi
 	return model, count
 end
 
-function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+function RailModelKit.buildTrailerCar(
+	seed: number,
+	tier: RailModelRules.QualityTier?,
+	trainStyle: RailModelRules.TrainStyle?
+): (Model, number)
 	local t = resolveTier(tier)
-	local liv = RailModelRules.liveryForSeed(seed)
+	local style: RailModelRules.TrainStyle = if trainStyle == "Express" then "Express" else "Commuter"
+	local liv = RailModelRules.liveryForStyle(style, seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
 	local bodyMat = if liv.name == "SilverCrimson"

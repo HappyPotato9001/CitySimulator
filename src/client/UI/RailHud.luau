@@ -37,6 +37,13 @@ export type DriverState = {
 	deadmanWarn: boolean,
 	emergencyLatched: boolean,
 	camMode: string,
+	trainType: string,
+	doorSide: string,
+	routeProgress: number,
+	startLabel: string,
+	endLabel: string,
+	junctionAhead: boolean,
+	junctionBranch: string,
 }
 
 export type PassengerState = {
@@ -44,6 +51,7 @@ export type PassengerState = {
 	trainName: string,
 	nextStation: string,
 	doorsOpen: boolean,
+	doorSide: string,
 	camMode: string,
 }
 
@@ -89,6 +97,7 @@ export type DrawerState = {
 	loading: boolean,
 	activeTrains: number,
 	maxTrains: number,
+	selectedTrainType: string,
 	stations: { StationSummary },
 	lines: { LineSummary },
 	message: string?,
@@ -111,6 +120,8 @@ export type Callbacks = {
 	onCycleReverser: () -> (),
 	onToggleView: () -> (),
 	onExitTrain: () -> (),
+	onToggleJunction: () -> (),
+	onSelectTrainType: (string) -> (),
 	onBoardTrain: () -> (),
 	onRotateRail: () -> (),
 	onElevStep: (number) -> (),
@@ -167,7 +178,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	local driverPanel = Components.panel(
 		cityHud,
 		"RailDriverHud",
-		UDim2.new(1, -Theme.Space.xl, 0, 142),
+		UDim2.new(1, -Theme.Space.xl, 0, 164),
 		UDim2.new(0.5, 0, 1, -72),
 		true,
 		true
@@ -178,7 +189,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	Theme.applyPadding(driverPanel, Theme.Space.sm)
 	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
 	if driverBounds then
-		driverBounds.MaxSize = Vector2.new(880, 142)
+		driverBounds.MaxSize = Vector2.new(880, 164)
 	end
 
 	local topRow = Instance.new("Frame")
@@ -269,11 +280,84 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	berthPill.Text = "✓ BERTH"
 	berthPill.Visible = false
 
+	-- Live Horizontal Route Strip (stations + moving train marker + door side)
+	local routeStripRow = Instance.new("Frame")
+	routeStripRow.Name = "RouteStripRow"
+	routeStripRow.Position = UDim2.fromOffset(0, 50)
+	routeStripRow.Size = UDim2.new(1, 0, 0, 22)
+	routeStripRow.BackgroundTransparency = 1
+	routeStripRow.Parent = driverPanel
+
+	local typePill = makePill(routeStripRow, "TypePill", 78, 20, Theme.Colors.bgAlt)
+	typePill.Font = Theme.Font.mono
+	typePill.TextSize = Theme.TextSize.caption
+	typePill.Text = "COMMUTER"
+
+	local startStationLbl =
+		Components.label(routeStripRow, "StartStop", "West", UDim2.fromOffset(88, 20), UDim2.fromOffset(84, 0))
+	startStationLbl.Font = Theme.Font.medium
+	startStationLbl.TextSize = Theme.TextSize.caption
+	startStationLbl.TextColor3 = Theme.Colors.textMuted
+	startStationLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local routeTrack = Instance.new("Frame")
+	routeTrack.Name = "RouteTrack"
+	routeTrack.Position = UDim2.fromOffset(176, 9)
+	routeTrack.Size = UDim2.new(1, -356, 0, 4)
+	routeTrack.BackgroundColor3 = Theme.Colors.accent
+	routeTrack.BorderSizePixel = 0
+	Theme.applyCorner(routeTrack, Theme.Radius.pill)
+	routeTrack.Parent = routeStripRow
+
+	local startDot = Instance.new("Frame")
+	startDot.Name = "StartDot"
+	startDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	startDot.Position = UDim2.fromScale(0, 0.5)
+	startDot.Size = UDim2.fromOffset(10, 10)
+	startDot.BackgroundColor3 = Theme.Colors.textMuted
+	startDot.BorderSizePixel = 0
+	Theme.applyCorner(startDot, Theme.Radius.pill)
+	startDot.Parent = routeTrack
+
+	local endDot = Instance.new("Frame")
+	endDot.Name = "EndDot"
+	endDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	endDot.Position = UDim2.fromScale(1, 0.5)
+	endDot.Size = UDim2.fromOffset(12, 12)
+	endDot.BackgroundColor3 = Theme.Colors.accent
+	endDot.BorderSizePixel = 0
+	Theme.applyCorner(endDot, Theme.Radius.pill)
+	endDot.Parent = routeTrack
+
+	local routeTrainDot = Instance.new("Frame")
+	routeTrainDot.Name = "TrainMarker"
+	routeTrainDot.AnchorPoint = Vector2.new(0.5, 0.5)
+	routeTrainDot.Position = UDim2.fromScale(0, 0.5)
+	routeTrainDot.Size = UDim2.fromOffset(14, 14)
+	routeTrainDot.BackgroundColor3 = Theme.Colors.overlayHigh
+	routeTrainDot.BorderSizePixel = 0
+	Theme.applyCorner(routeTrainDot, Theme.Radius.sm)
+	routeTrainDot.Parent = routeTrack
+
+	local endStationLbl =
+		Components.label(routeStripRow, "EndStop", "East", UDim2.fromOffset(88, 20), UDim2.new(1, -172, 0, 0))
+	endStationLbl.Font = Theme.Font.bold
+	endStationLbl.TextSize = Theme.TextSize.caption
+	endStationLbl.TextColor3 = Theme.Colors.accent
+	endStationLbl.TextXAlignment = Enum.TextXAlignment.Right
+	endStationLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local doorSidePill = makePill(routeStripRow, "DoorSidePill", 78, 20, Theme.Colors.bgAlt)
+	doorSidePill.Position = UDim2.new(1, -78, 0, 0)
+	doorSidePill.Font = Theme.Font.mono
+	doorSidePill.TextSize = Theme.TextSize.caption
+	doorSidePill.Text = "DOORS: L"
+
 	-- Precision Stop Position Gauge (Japanese approach marker)
 	local stopGaugeRow = Instance.new("Frame")
 	stopGaugeRow.Name = "StopGaugeRow"
-	stopGaugeRow.Position = UDim2.fromOffset(0, 50)
-	stopGaugeRow.Size = UDim2.new(1, 0, 0, 22)
+	stopGaugeRow.Position = UDim2.fromOffset(0, 74)
+	stopGaugeRow.Size = UDim2.new(1, 0, 0, 20)
 	stopGaugeRow.BackgroundTransparency = 1
 	stopGaugeRow.Visible = false
 	stopGaugeRow.Parent = driverPanel
@@ -335,7 +419,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 
 	-- Bottom Action Row (scrollable horizontally so narrow screens never clip)
 	local actionScroll = Components.scrollArea(driverPanel, "Actions", UDim2.new(1, 0, 0, 48))
-	actionScroll.Position = UDim2.fromOffset(0, 76)
+	actionScroll.Position = UDim2.fromOffset(0, 98)
 	actionScroll.ScrollingDirection = Enum.ScrollingDirection.X
 	actionScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	actionScroll.ScrollBarThickness = 2
@@ -372,10 +456,13 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	hornBtn.LayoutOrder = 9
 	local lightsBtn = Components.button(actionScroll, "Lights", "Lights (L)", UDim2.fromOffset(78, 44))
 	lightsBtn.LayoutOrder = 10
+	local switchBtn = Components.button(actionScroll, "Switch", "Switch: Str (Q)", UDim2.fromOffset(102, 44))
+	switchBtn.LayoutOrder = 11
+	switchBtn.Visible = false
 	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(88, 44))
-	viewBtn.LayoutOrder = 11
+	viewBtn.LayoutOrder = 12
 	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(68, 44))
-	exitBtn.LayoutOrder = 12
+	exitBtn.LayoutOrder = 13
 	exitBtn.TextColor3 = Theme.Colors.danger
 
 	revBtn.Activated:Connect(cb.onCycleReverser)
@@ -395,6 +482,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	doorsBtn.Activated:Connect(cb.onToggleDoors)
 	hornBtn.Activated:Connect(cb.onHorn)
 	lightsBtn.Activated:Connect(cb.onToggleLights)
+	switchBtn.Activated:Connect(cb.onToggleJunction)
 	viewBtn.Activated:Connect(cb.onToggleView)
 	exitBtn.Activated:Connect(cb.onExitTrain)
 
@@ -613,13 +701,35 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	despawnBtn.TextSize = Theme.TextSize.xs
 	despawnBtn.Activated:Connect(cb.onDespawnTrains)
 
-	local feedbackLbl = Components.label(drawer, "Feedback", "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 100))
+	local styleRow = Instance.new("Frame")
+	styleRow.Name = "TrainStyleRow"
+	styleRow.Position = UDim2.fromOffset(0, 100)
+	styleRow.Size = UDim2.new(1, 0, 0, 44)
+	styleRow.BackgroundTransparency = 1
+	styleRow.Parent = drawer
+
+	local commuterBtn =
+		Components.button(styleRow, "CommuterStyle", "Commuter (64 km/h)", UDim2.new(0.5, -2, 0, 44), "primary")
+	commuterBtn.Position = UDim2.new(0, 0, 0, 0)
+	commuterBtn.TextSize = Theme.TextSize.xs
+	commuterBtn.Activated:Connect(function()
+		cb.onSelectTrainType("Commuter")
+	end)
+
+	local expressBtn = Components.button(styleRow, "ExpressStyle", "Express (96 km/h)", UDim2.new(0.5, -2, 0, 44))
+	expressBtn.Position = UDim2.new(0.5, 2, 0, 0)
+	expressBtn.TextSize = Theme.TextSize.xs
+	expressBtn.Activated:Connect(function()
+		cb.onSelectTrainType("Express")
+	end)
+
+	local feedbackLbl = Components.label(drawer, "Feedback", "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 148))
 	feedbackLbl.TextSize = Theme.TextSize.xs
 	feedbackLbl.TextColor3 = Theme.Colors.textDim
 	feedbackLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local drawerScroll = Components.scrollArea(drawer, "BodyScroll", UDim2.new(1, 0, 1, -126))
-	drawerScroll.Position = UDim2.fromOffset(0, 124)
+	local drawerScroll = Components.scrollArea(drawer, "BodyScroll", UDim2.new(1, 0, 1, -174))
+	drawerScroll.Position = UDim2.fromOffset(0, 172)
 	local scrollLayout = Instance.new("UIListLayout")
 	scrollLayout.FillDirection = Enum.FillDirection.Vertical
 	scrollLayout.Padding = UDim.new(0, Theme.Space.xs)
@@ -718,6 +828,14 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			Components.setSelected(doorsBtn, st.doorsOpen)
 			lightsBtn.Text = if st.lightsOn then "Lights: On" else "Lights: Off"
 			Components.setSelected(lightsBtn, st.lightsOn)
+			switchBtn.Visible = st.junctionAhead
+			switchBtn.Text = "Switch: " .. st.junctionBranch .. " (Q)"
+			Components.setSelected(switchBtn, st.junctionBranch == "Branch")
+			typePill.Text = string.upper(st.trainType)
+			startStationLbl.Text = st.startLabel
+			endStationLbl.Text = st.endLabel
+			routeTrainDot.Position = UDim2.fromScale(math.clamp(st.routeProgress, 0, 1), 0.5)
+			doorSidePill.Text = "DOORS: " .. string.sub(st.doorSide, 1, 1)
 			viewBtn.Text = "View: " .. st.camMode
 		end,
 
@@ -726,7 +844,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			if not st.visible then
 				return
 			end
-			passInfo.Text = string.format("%s · Next: %s", st.trainName, st.nextStation)
+			passInfo.Text = string.format("%s · Next: %s · Doors: %s", st.trainName, st.nextStation, st.doorSide)
 			passDoorBadge.Text = if st.doorsOpen then "OPEN" else "SHUT"
 			passDoorBadge.BackgroundColor3 = if st.doorsOpen then Theme.Colors.overlayHigh else Theme.Colors.bgAlt
 			passViewBtn.Text = "View: " .. st.camMode
@@ -799,6 +917,8 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			end
 			updateDrawerBounds()
 			fleetLabel.Text = string.format("Trains: %d / %d", st.activeTrains, st.maxTrains)
+			Components.setSelected(commuterBtn, st.selectedTrainType ~= "Express")
+			Components.setSelected(expressBtn, st.selectedTrainType == "Express")
 			Components.setEnabled(spawnBtn, st.activeTrains < st.maxTrains and not st.loading)
 			Components.setEnabled(despawnBtn, st.activeTrains > 0 and not st.loading)
 			if st.message and st.message ~= "" then

@@ -40,6 +40,17 @@ export type CrossingState = "Clear" | "Draining" | "Closed"
 export type DwellPhase = "Settling" | "Boarding" | "DoorsClosing" | "Confirming" | "Turnaround" | "Ready"
 export type SignalAspect = "CLEAR" | "REDUCED" | "CAUTION" | "STOP"
 export type ServicePattern = "LOCAL" | "EXPRESS"
+export type TrainType = "Commuter" | "Express"
+export type TrainProfile = {
+	cruiseSpeed: number,
+	accel: number,
+	brake: number,
+}
+
+RailSimulationRules.TRAIN_PROFILES = {
+	Commuter = { cruiseSpeed = 16, accel = 4.5, brake = 8 },
+	Express = { cruiseSpeed = 24, accel = 4.0, brake = 8 },
+} :: { [TrainType]: TrainProfile }
 
 function RailSimulationRules.stoppingDistance(speed: number): number
 	if typeof(speed) ~= "number" or speed ~= speed or speed <= 0 then
@@ -326,6 +337,35 @@ function RailSimulationRules.shouldStopAtStation(
 		return true
 	end
 	return stationKind == "Terminal" or stationKind == "ThroughStation"
+end
+
+function RailSimulationRules.profileForType(trainType: string?): TrainProfile
+	if trainType == "Express" then
+		return RailSimulationRules.TRAIN_PROFILES.Express
+	end
+	return RailSimulationRules.TRAIN_PROFILES.Commuter
+end
+
+function RailSimulationRules.smoothVisualDistance(
+	visualDist: number,
+	serverDist: number,
+	speed: number,
+	direction: number,
+	dt: number
+): number
+	if typeof(serverDist) ~= "number" or serverDist ~= serverDist then
+		return visualDist
+	end
+	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 12 then
+		return serverDist
+	end
+	local clampedDt = math.clamp(dt, 0, 0.25)
+	if clampedDt <= 0 then
+		return visualDist
+	end
+	local predicted = visualDist + math.max(0, speed) * direction * clampedDt
+	local alpha = math.clamp(clampedDt * 10, 0, 1)
+	return predicted + (serverDist - predicted) * alpha
 end
 
 function RailSimulationRules.stepDoorProgress(progress: number, open: boolean, dt: number): number

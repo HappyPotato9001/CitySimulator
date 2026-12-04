@@ -19,6 +19,12 @@ local b1 = Rules.liveryForSeed(102)
 check("same seed yields identical livery", a1.name == a2.name and a1.stripe[1] == a2.stripe[1])
 check("different seeds vary livery", a1.name ~= b1.name)
 check("NaN/negative seeds stay valid", Rules.liveryForSeed(0 / 0).name ~= nil and Rules.liveryForSeed(-7).name ~= nil)
+local expLiv0 = Rules.liveryForStyle("Express", 0)
+local expLiv1 = Rules.liveryForStyle("Express", 1)
+check(
+	"Express liveries select IvoryCobalt or SilverCrimson deterministically",
+	expLiv0.name == "IvoryCobalt" and expLiv1.name == "SilverCrimson"
+)
 
 -- Ceiling and monotonic scaling tests across all 5 archetypes and 4 tiers
 local kinds = { "powerCar", "trailer", "smallHalt", "throughStation", "terminal", "trackSegment", "crossingKit" }

@@ -176,11 +176,11 @@ function RailDriverRules.stepTrainPhysics(
 	local deadmanActive = (o.inputAge or 0) >= RailDriverRules.DEADMAN_TIMEOUT
 
 	local aspect = o.signalAspect or "CLEAR"
-	local limit = math.min(RailDriverRules.CRUISE_SPEED, o.speedLimit or RailDriverRules.CRUISE_SPEED)
+	local limit = o.speedLimit or RailDriverRules.CRUISE_SPEED
 	if aspect == "YELLOW" or aspect == "CAUTION" then
-		limit = math.min(limit, RailDriverRules.CRUISE_SPEED * 0.5)
+		limit = math.min(limit, limit * 0.5)
 	elseif aspect == "REDUCED" then
-		limit = math.min(limit, RailDriverRules.CRUISE_SPEED * 0.75)
+		limit = math.min(limit, limit * 0.75)
 	end
 	local stopDist = (curSpeed * curSpeed) / (2 * RailDriverRules.BRAKE)
 	local atpStop = (aspect == "RED" or aspect == "STOP")
@@ -207,7 +207,7 @@ function RailDriverRules.stepTrainPhysics(
 	elseif atpOverLimit then
 		nextSpeed = math.max(limit, curSpeed - RailDriverRules.BRAKE * 0.65 * clampedDt)
 	elseif thr > 0 and (o.reverser or 1) ~= 0 then
-		local taper = math.clamp(1.0 - 0.55 * (curSpeed / RailDriverRules.CRUISE_SPEED), 0.35, 1.0)
+		local taper = math.clamp(1.0 - 0.55 * (curSpeed / math.max(1, limit)), 0.35, 1.0)
 		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
 		local netAccel = RailDriverRules.ACCEL * thr * taper + gradeAccel
 		nextSpeed = math.clamp(curSpeed + netAccel * clampedDt, 0, limit)

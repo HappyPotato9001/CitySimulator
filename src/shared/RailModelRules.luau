@@ -7,6 +7,7 @@
 local RailModelRules = {}
 
 export type QualityTier = "Low" | "Medium" | "High" | "Far"
+export type TrainStyle = "Commuter" | "Express"
 export type Rgb = { number }
 
 export type Livery = {
@@ -154,6 +155,18 @@ function RailModelRules.liveryForSeed(seed: number): Livery
 		else 0
 	local idx = (normalized % #LIVERIES) + 1
 	return LIVERIES[idx]
+end
+
+function RailModelRules.liveryForStyle(style: TrainStyle, seed: number): Livery
+	if style == "Express" then
+		local normalized = if typeof(seed) == "number"
+				and seed == seed
+				and math.abs(seed) < math.huge
+			then math.abs(math.floor(seed))
+			else 0
+		return if (normalized % 2) == 0 then LIVERIES[2] else LIVERIES[3]
+	end
+	return RailModelRules.liveryForSeed(seed)
 end
 
 function RailModelRules.partCounts(tier: QualityTier): { [string]: number }

@@ -23,6 +23,11 @@ export type Polyline = {
 	length: number,
 }
 
+export type JunctionBranches = {
+	straight: SegmentRef?,
+	branch: SegmentRef?,
+}
+
 local function headingVector(heading: number): (number, number)
 	if heading == 0 then
 		return 0, -1
@@ -67,6 +72,37 @@ local function nearestSegmentIndex(segments: { SegmentRef }, tx: number, tz: num
 		end
 	end
 	return bestIdx
+end
+
+function RailGraphRules.findJunctionBranches(segments: { SegmentRef }, seg: SegmentRef): JunctionBranches
+	local fx, fz = headingVector(seg.heading)
+	local nx = seg.x + fx
+	local nz = seg.z + fz
+	local rx, rz = -fz, fx
+	local branches: JunctionBranches = { straight = nil, branch = nil }
+	for _, cand in segments do
+		if cand ~= seg then
+			if cand.x == nx and cand.z == nz and (cand.shape == "Straight" or cand.shape == "LevelCrossing") then
+				branches.straight = cand
+			elseif
+				(cand.x == nx and cand.z == nz and (cand.shape == "CurveLeft" or cand.shape == "CurveRight"))
+				or (
+					(cand.shape == "CurveLeft" or cand.shape == "CurveRight")
+					and ((cand.x == nx + rx and cand.z == nz + rz) or (cand.x == nx - rx and cand.z == nz - rz))
+				)
+			then
+				branches.branch = cand
+			end
+		end
+	end
+	return branches
+end
+
+function RailGraphRules.chooseJunctionBranch(branches: JunctionBranches, preferBranch: boolean): SegmentRef?
+	if preferBranch and branches.branch then
+		return branches.branch
+	end
+	return branches.straight or branches.branch
 end
 
 --- Shortest ordered segment path between station coordinates via undirected BFS.
