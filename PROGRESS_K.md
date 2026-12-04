@@ -573,4 +573,10 @@ RailSimulationRules: 18 checks passed
 - Added `RailSimulationRules.DOOR_SLIDE_DURATION = 0.6` and `stepDoorProgress`, and wired `RailSimulationService.luau` for `0.6s` sliding doors into wall pockets (`3.4` studs) with dynamic `CanCollide` toggling, `PrimaryOffsetY` pivoting for `TrailerCar`, walk-in `Seat.Occupant` tracking, automatic seat assignment on passenger `boardPlayer`, smooth `SeatWeld` riding in `positionShuttle()`, and clean `SeatWeld` / `Hum.Sit` cleanup on `exitPlayer`.
 - Studio visual and multi-client checks remain **Not run** (`TEST_PLAN.md`).
 
+## Fix Stacked/Inch-Worming Train Cars, Blocked Cab POV, and Cab HUD Clipping (`ENABLE_TRAINS`)
+- Updated `RailSimulationRules.CAR_SPACING = 26`, added `LEAD_HALF_WHEELBASE = 6`, `TRAILER_HALF_WHEELBASE = 7.5`, and `travelBounds()` clamping `leadDist` strictly to `[spacing + trailerHWB, routeLength - leadHWB]` so `TrailerCar` never clamps independently onto `0`; updated `RailSimulationService` to refuse short tracks (*"Build a longer track before spawning a 2-car train"*) and compute `leadCf`, `coachCf`, and `gangway.CFrame` atomically from one `leadDist`.
+- Unblocked first-person Cab POV in `src/client/Controllers/TrainHudController.luau` by placing the camera cleanly ahead of the nose/bulkhead (`-13.2` on `PowerCar`, flipping to `-12.2` at the opposite end of `TrailerCar` when `Reverser == REV`), and hiding obstructing nose/shell/bulkhead parts locally via `LocalTransparencyModifier = 1` with full restoration on `Chase`/`Window`/exit.
+- Fixed Cab HUD left-button clipping (`N (Coast)`) in `src/client/UI/RailHud.luau` (`driverBounds.MaxSize` widened to `880×142`, default `Left` alignment with guarded centering) and hid the Citizen `"WASD walk · F interact · M Manager"` prompt while `RidingTrainId ~= nil` in `src/client/Controllers/GameplayModeController.luau`.
+- Studio visual checks remain **Not run** (`TEST_PLAN.md`).
+
 

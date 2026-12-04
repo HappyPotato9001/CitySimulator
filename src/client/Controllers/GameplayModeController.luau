@@ -158,7 +158,9 @@ local function updateHud()
 		vehicleHud.Visible = mode == "Drive" or mode == "Fly"
 	end
 	if promptLabel then
-		if mode == "Manager" then
+		local ridingTrain = player:GetAttribute("RidingTrainId") ~= nil
+		promptLabel.Visible = not ridingTrain
+		if ridingTrain or mode == "Manager" then
 			promptLabel.Text = ""
 		elseif mode == "Citizen" then
 			promptLabel.Text = "WASD walk · "
@@ -636,6 +638,7 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(keys)
 	end)
+	player:GetAttributeChangedSignal("RidingTrainId"):Connect(updateHud)
 	buildModeHud()
 
 	UserInputService.InputBegan:Connect(function(input, processed)

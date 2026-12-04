@@ -178,7 +178,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	Theme.applyPadding(driverPanel, Theme.Space.sm)
 	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
 	if driverBounds then
-		driverBounds.MaxSize = Vector2.new(760, 142)
+		driverBounds.MaxSize = Vector2.new(880, 142)
 	end
 
 	local topRow = Instance.new("Frame")
@@ -318,13 +318,18 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	stopDistText.TextSize = Theme.TextSize.xs
 	stopDistText.TextXAlignment = Enum.TextXAlignment.Right
 
-	local function bindCenteredScroll(scroll: ScrollingFrame, layout: UIListLayout)
+	local function bindCenteredScroll(scroll: ScrollingFrame, layout: UIListLayout, container: GuiObject?)
 		local function syncAlign()
-			local fit = layout.AbsoluteContentSize.X <= scroll.AbsoluteWindowSize.X
+			local winW = scroll.AbsoluteWindowSize.X
+			local contentW = layout.AbsoluteContentSize.X
+			local fit = winW > 0 and contentW > 0 and contentW <= winW
 			layout.HorizontalAlignment = if fit then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
 		end
 		scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(syncAlign)
 		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncAlign)
+		if container then
+			container:GetPropertyChangedSignal("Visible"):Connect(syncAlign)
+		end
 		syncAlign()
 	end
 
@@ -337,12 +342,12 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 
 	local actionLayout = Instance.new("UIListLayout")
 	actionLayout.FillDirection = Enum.FillDirection.Horizontal
-	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	actionLayout.Padding = UDim.new(0, Theme.Space.xs)
 	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	actionLayout.Parent = actionScroll
-	bindCenteredScroll(actionScroll, actionLayout)
+	bindCenteredScroll(actionScroll, actionLayout, driverPanel)
 
 	local brakeBtn = Components.button(actionScroll, "Brake", "Notch -", UDim2.fromOffset(70, 44))
 	brakeBtn.LayoutOrder = 1
@@ -476,12 +481,12 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	placeScroll.ScrollBarThickness = 2
 	local placeLayout = Instance.new("UIListLayout")
 	placeLayout.FillDirection = Enum.FillDirection.Horizontal
-	placeLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	placeLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	placeLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	placeLayout.Padding = UDim.new(0, Theme.Space.xs)
 	placeLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	placeLayout.Parent = placeScroll
-	bindCenteredScroll(placeScroll, placeLayout)
+	bindCenteredScroll(placeScroll, placeLayout, placeBar)
 
 	local pieceTitle = Components.label(placeScroll, "Piece", "Rail Track", UDim2.fromOffset(112, 36), UDim2.new())
 	pieceTitle.LayoutOrder = 1

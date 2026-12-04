@@ -51,6 +51,19 @@ local cabMasconHandle: BasePart? = nil
 local cabMonitor: BasePart? = nil
 local cabMonitorLabel: TextLabel? = nil
 local cabWiper: BasePart? = nil
+local hiddenCarModels: { Model } = {}
+
+local CAB_OBSTRUCT_NAMES: { [string]: boolean } = {
+	Shell = true,
+	CabNose = true,
+	NoseFront = true,
+	NoseBack = true,
+	FrontGlassMask = true,
+	Windscreen = true,
+	FrontBulkhead = true,
+	RearBulkhead = true,
+	Bellows = true,
+}
 
 local hudHandle: RailHud.RailHudHandle? = nil
 local remotesRef: Remotes.RemoteMap? = nil
@@ -233,8 +246,37 @@ local function findActiveTrains(): (Model?, Model?)
 	return if lead and lead:IsA("Model") then lead else nil, if coach and coach:IsA("Model") then coach else nil
 end
 
+local function restoreHiddenCabModels()
+	for _, m in hiddenCarModels do
+		for _, desc in m:GetDescendants() do
+			if desc:IsA("BasePart") or desc:IsA("Decal") then
+				desc.LocalTransparencyModifier = 0
+			end
+		end
+	end
+	table.clear(hiddenCarModels)
+end
+
+local function applyHiddenCabModel(car: Model?)
+	if not car then
+		return
+	end
+	for _, existing in hiddenCarModels do
+		if existing == car then
+			return
+		end
+	end
+	for _, desc in car:GetDescendants() do
+		if (desc:IsA("BasePart") or desc:IsA("Decal")) and CAB_OBSTRUCT_NAMES[desc.Name] then
+			desc.LocalTransparencyModifier = 1
+		end
+	end
+	table.insert(hiddenCarModels, car)
+end
+
 local function restoreCamera()
 	destroyCabOverlay()
+	restoreHiddenCabModels()
 	if camBound then
 		camBound = false
 		pcall(function()
@@ -566,6 +608,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		camMode = if camMode == "Cab" then "Chase" elseif camMode == "Chase" then "Window" else "Cab"
 		if camMode ~= "Cab" then
 			destroyCabOverlay()
+			restoreHiddenCabModels()
 		end
 		refreshTrainHud()
 	end
@@ -783,7 +826,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				restoreCamera()
 				return
 			end
-			local lead = findActiveTrains()
+			local lead, coach = findActiveTrains()
 			local cam = Workspace.CurrentCamera
 			if not lead or not lead.PrimaryPart or not cam then
 				restoreCamera()
@@ -797,11 +840,26 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				else "CLEAR"
 			local atp = lead:GetAttribute("TrainAtpActive") == true
 			local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
-			local cabFwd = if dir >= 0 then leadCf else leadCf * CFrame.Angles(0, math.pi, 0)
+			local cabTargetCar: Model = lead
+			local cabFwd = leadCf
+			local noseZ = -13.2
+			if dir < 0 then
+				if coach and coach.PrimaryPart then
+					local offYAttr = coach:GetAttribute("PrimaryOffsetY")
+					local offY = if typeof(offYAttr) == "number" then offYAttr else 0
+					local coachCenterCf = coach.PrimaryPart.CFrame * CFrame.new(0, -offY, 0)
+					cabFwd = coachCenterCf * CFrame.Angles(0, math.pi, 0)
+					cabTargetCar = coach
+					noseZ = -12.2
+				else
+					cabFwd = leadCf * CFrame.Angles(0, math.pi, 0)
+				end
+			end
 			cam.CameraType = Enum.CameraType.Scriptable
 
 			if camMode == "Cab" and driving then
 				setCharacterHidden(true)
+				applyHiddenCabModel(cabTargetCar)
 				local swayX = 0
 				local bounceY = 0
 				local rollSway = 0
@@ -812,20 +870,23 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 					bounceY = math.sin(t * 13.0) * 0.018 * ratio
 					rollSway = math.sin(t * 4.2) * math.rad(0.45) * ratio
 				end
-				-- Left-hand Japanese driver seat position looking down the tracks
+				-- Left-hand Japanese driver seat position cleanly ahead of nose/bulkhead
 				cam.CFrame = cabFwd
-					* CFrame.new(-1.65 + swayX, 1.42 + bounceY, -8.9)
+					* CFrame.new(-1.65 + swayX, 1.65 + bounceY, noseZ)
 					* CFrame.Angles(-math.rad(1.4), 0, rollSway)
 				updateCabOverlay(cam, spd, sig, atp)
 			elseif camMode == "Window" then
 				destroyCabOverlay()
+				restoreHiddenCabModels()
 				setCharacterHidden(true)
 				cam.CFrame = cabFwd * CFrame.new(5.1, 1.35, -2.0) * CFrame.Angles(-math.rad(2), math.rad(-10), 0)
 			else
 				destroyCabOverlay()
+				restoreHiddenCabModels()
 				setCharacterHidden(false)
-				local camPos = (cabFwd * CFrame.new(0, 14, 34)).Position
-				local lookAt = (cabFwd * CFrame.new(0, 3, -6)).Position
+				local chaseOrigin = if dir < 0 then leadCf * CFrame.Angles(0, math.pi, 0) else leadCf
+				local camPos = (chaseOrigin * CFrame.new(0, 14, 34)).Position
+				local lookAt = (chaseOrigin * CFrame.new(0, 3, -6)).Position
 				cam.CFrame = CFrame.lookAt(camPos, lookAt)
 			end
 		end)

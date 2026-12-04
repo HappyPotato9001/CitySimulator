@@ -209,7 +209,8 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 	if RailSimulationService.getActiveCount() >= RailSimulationRules.MAX_TRAINS_NORMAL then
 		return nil
 	end
-	if typeof(routeLength) ~= "number" or routeLength ~= routeLength or routeLength < 24 then
+	local minLead, _, fits = RailSimulationRules.travelBounds(routeLength)
+	if typeof(routeLength) ~= "number" or routeLength ~= routeLength or not fits then
 		return nil
 	end
 	nextTrainSeq += 1
@@ -219,11 +220,10 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 		return nil
 	end
 	local dwell = math.clamp(dwellSeconds or RailSimulationRules.DEFAULT_DWELL, 3, 30)
-	local minDist = math.min(RailSimulationRules.CAR_SPACING, routeLength)
 	trains[id] = {
 		id = id,
 		lineId = lineId,
-		distance = minDist,
+		distance = minLead,
 		speed = 0,
 		direction = 1,
 		routeLength = routeLength,
@@ -252,7 +252,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 		return
 	end
 	for _, train in trains do
-		local minDist = math.min(RailSimulationRules.CAR_SPACING, train.routeLength)
+		local minLead, maxLead, fits = RailSimulationRules.travelBounds(train.routeLength)
 		local curveLim = RailSimulationRules.CRUISE_SPEED
 		local rawGrade = 0
 		if activePoly then
@@ -268,7 +268,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 		if activeDriver and train.id == activeShuttleId then
 			local age = os.clock() - lastInputAt
 			local dirSign = if driverReverser == 0 then train.direction else driverReverser
-			local targetDist = if dirSign >= 0 then train.routeLength else minDist
+			local targetDist = if dirSign >= 0 then maxLead else minLead
 			local remDist = math.max(0, math.abs(targetDist - train.distance))
 			local sigAspect = if train.state == "Held" or remDist <= 4
 				then "STOP"
@@ -294,11 +294,11 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 
 			local nextDist = train.distance + nextSpd * clampedDt * dirSign
 			wheelDistance += nextSpd * clampedDt * dirSign
-			if nextDist >= train.routeLength then
-				train.distance = train.routeLength
+			if nextDist >= maxLead then
+				train.distance = maxLead
 				train.speed = 0
-			elseif nextDist <= minDist then
-				train.distance = minDist
+			elseif nextDist <= minLead then
+				train.distance = minLead
 				train.speed = 0
 			else
 				train.distance = nextDist
@@ -327,15 +327,13 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			if doorProgress > 0.02 then
 				train.speed = 0
 			else
-				local travelLen = math.max(0, train.routeLength - minDist)
-				local progress = if train.direction == 1
-					then (train.distance - minDist)
-					else (train.routeLength - train.distance)
+				local travelLen = if fits then math.max(0, maxLead - minLead) else 0
+				local progress = if train.direction == 1 then (train.distance - minLead) else (maxLead - train.distance)
 				local nextProg, nextSpd, arrived =
 					RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt, curveLim)
 				train.speed = nextSpd
 				wheelDistance += nextSpd * clampedDt * train.direction
-				train.distance = if train.direction == 1 then (minDist + nextProg) else (train.routeLength - nextProg)
+				train.distance = if train.direction == 1 then (minLead + nextProg) else (maxLead - nextProg)
 				if arrived then
 					train.direction = -train.direction
 					train.state = "Dwelling"
@@ -415,8 +413,8 @@ function RailSimulationService.handleControl(
 				end
 			end
 		end
-		local minDist = math.min(RailSimulationRules.CAR_SPACING, train.routeLength)
-		local atBerth = (train.distance - minDist) <= 6 or (train.routeLength - train.distance) <= 6
+		local minLead, maxLead = RailSimulationRules.travelBounds(train.routeLength)
+		local atBerth = (train.distance - minLead) <= 6 or (maxLead - train.distance) <= 6
 		if doors and RailDriverRules.canOpenDoors(train.speed, atBerth) then
 			train.doorsOpen = true
 		elseif not doors then
@@ -513,7 +511,8 @@ local function mountShuttle(
 	startLabel: string?,
 	endLabel: string?
 ): string?
-	if poly.length < 24 then
+	local _, _, polyFits = RailSimulationRules.travelBounds(poly.length)
+	if not polyFits then
 		return nil
 	end
 	safeEscapePos = escapePos
@@ -664,8 +663,8 @@ local function mountShuttle(
 			return
 		end
 		local leadDist, coachDist = RailSimulationRules.coupledCarDistances(runtime.distance, poly.length)
-		local leadCf = carCFrame(leadDist, 6)
-		local coachCf = carCFrame(coachDist, 7.5)
+		local leadCf = carCFrame(leadDist, RailSimulationRules.LEAD_HALF_WHEELBASE)
+		local coachCf = carCFrame(coachDist, RailSimulationRules.TRAILER_HALF_WHEELBASE)
 		local coachOffYAttr = coachCar:GetAttribute("PrimaryOffsetY")
 		local coachOffY = if typeof(coachOffYAttr) == "number" then coachOffYAttr else 0
 		leadCar:PivotTo(leadCf)
@@ -678,18 +677,16 @@ local function mountShuttle(
 			local mid = (leadCf.Position + coachCf.Position) * 0.5
 			gangway.CFrame = CFrame.lookAt(mid, leadCf.Position)
 		end
-		local minDist = math.min(RailSimulationRules.CAR_SPACING, poly.length)
+		local minLeadPos, maxLeadPos = RailSimulationRules.travelBounds(poly.length)
 		local travelDir = if activeDriver
 			then (if driverReverser == 0 then 1 else driverReverser)
 			else runtime.direction
-		local targetDist = if travelDir >= 0 then poly.length else minDist
-		local remDist = math.max(0, math.abs(targetDist - runtime.distance))
-		local distToStart = math.abs(runtime.distance - minDist)
-		local distToEnd = math.abs(poly.length - runtime.distance)
+		local targetDist = if travelDir >= 0 then maxLeadPos else minLeadPos
+		local remDist = math.max(0, math.abs(targetDist - leadDist))
+		local distToStart = math.abs(leadDist - minLeadPos)
+		local distToEnd = math.abs(maxLeadPos - leadDist)
 		local nearestBerthDist = math.min(distToStart, distToEnd)
-		local signedBerthOff = if distToEnd <= distToStart
-			then (runtime.distance - poly.length)
-			else (minDist - runtime.distance)
+		local signedBerthOff = if distToEnd <= distToStart then (leadDist - maxLeadPos) else (minLeadPos - leadDist)
 		local stopMsg, stopGrade = RailDriverRules.stopPositionGrade(signedBerthOff, runtime.speed)
 		local _, stopAligned = RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
 		local signalAspect = if runtime.state == "Held" or remDist <= 4
@@ -919,7 +916,8 @@ function RailSimulationService.spawnPlayerTrain(
 	end
 
 	local poly = RailGraphRules.buildPolyline(rawPts)
-	if poly.length < 24 then
+	local _, _, polyFits = RailSimulationRules.travelBounds(poly.length)
+	if not polyFits then
 		if clickedStation then
 			local fx, fz = RailPlacementRules.headingVector(clickedStation.heading)
 			local startW = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 0)
@@ -955,7 +953,7 @@ function RailSimulationService.spawnPlayerTrain(
 		else "Shuttle Line"
 	local spawnedId = mountShuttle(poly, escapePos, 12, label, label)
 	if not spawnedId then
-		return { ok = false, message = "Track stretch is too short to spawn a 2-car train (need at least 2 tracks)" }
+		return { ok = false, message = "Build a longer track before spawning a 2-car train" }
 	end
 	if trains[spawnedId] then
 		trains[spawnedId].doorsOpen = true

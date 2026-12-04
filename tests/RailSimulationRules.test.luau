@@ -50,14 +50,34 @@ for _ = 1, 80 do
 end
 check("braking approach is monotonic with no inch-worm oscillation", not increasingDuringBrake and bArrived)
 
--- Rigidly coupled car distances maintain fixed spacing across route bounds
+-- Rigidly coupled car distances & safe travel bounds prevent stacking and inch-worming
+local minLead, maxLead, fits100 = Rules.travelBounds(100)
+local _, _, fitsShort = Rules.travelBounds(30)
+check("travelBounds accepts 100-stud route and rejects 30-stud route", fits100 and not fitsShort)
+check(
+	"travelBounds reserves space for trailer and lead wheelbases",
+	minLead == Rules.CAR_SPACING + Rules.TRAILER_HALF_WHEELBASE and maxLead == 100 - Rules.LEAD_HALF_WHEELBASE
+)
 local l0, c0 = Rules.coupledCarDistances(0, 100)
 local lMid, cMid = Rules.coupledCarDistances(55, 100)
 local lEnd, cEnd = Rules.coupledCarDistances(120, 100)
 check(
-	"coupledCarDistances maintains fixed spacing at start, mid, and end",
-	(l0 - c0) == 22 and (lMid - cMid) == 22 and (lEnd - cEnd) == 22
+	"coupledCarDistances clamps lead inside [minLead, maxLead] and maintains exact CAR_SPACING",
+	l0 == minLead
+		and lEnd == maxLead
+		and (l0 - c0) == Rules.CAR_SPACING
+		and (lMid - cMid) == Rules.CAR_SPACING
+		and (lEnd - cEnd) == Rules.CAR_SPACING
 )
+local sweepOk = true
+for d = 0, 110, 2 do
+	local ld, td = Rules.coupledCarDistances(d, 100)
+	if math.abs((ld - td) - Rules.CAR_SPACING) > 1e-6 or td < Rules.TRAILER_HALF_WHEELBASE or ld > maxLead then
+		sweepOk = false
+		break
+	end
+end
+check("coupledCarDistances sweep across full route has zero stacking/inch-worming", sweepOk)
 
 -- Atomic block reservation & release
 local locks: { [string]: string } = {}

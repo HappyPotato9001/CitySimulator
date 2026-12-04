@@ -15,7 +15,9 @@ RailSimulationRules.MAX_BANK_RAD = math.rad(5)
 RailSimulationRules.CURVE_SPEED_LIMIT = 11
 RailSimulationRules.YELLOW_SPEED_LIMIT = 9
 RailSimulationRules.STOP_MARGIN = 4 -- studs before berth marker
-RailSimulationRules.CAR_SPACING = 22 -- rigid stud offset between PowerCar and TrailerCar
+RailSimulationRules.CAR_SPACING = 26 -- rigid stud offset between PowerCar and TrailerCar
+RailSimulationRules.LEAD_HALF_WHEELBASE = 6
+RailSimulationRules.TRAILER_HALF_WHEELBASE = 7.5
 RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
 RailSimulationRules.MAX_TRAINS_NORMAL = 2
 RailSimulationRules.MAX_TRAINS_LOW = 1
@@ -74,15 +76,34 @@ function RailSimulationRules.stepKinematics(
 	return nextPos, nextSpeed, false
 end
 
+function RailSimulationRules.travelBounds(
+	routeLength: number,
+	carSpacing: number?,
+	leadHalfWheelbase: number?,
+	trailerHalfWheelbase: number?
+): (number, number, boolean)
+	local maxLen = math.max(0, routeLength)
+	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
+	local leadHWB = math.max(0, leadHalfWheelbase or RailSimulationRules.LEAD_HALF_WHEELBASE)
+	local trailerHWB = math.max(0, trailerHalfWheelbase or RailSimulationRules.TRAILER_HALF_WHEELBASE)
+	local minLead = spacing + trailerHWB
+	local maxLead = math.max(minLead, maxLen - leadHWB)
+	local fits = (maxLen - leadHWB) >= minLead
+	return minLead, maxLead, fits
+end
+
 function RailSimulationRules.coupledCarDistances(
 	leadDist: number,
 	routeLength: number,
-	carSpacing: number?
+	carSpacing: number?,
+	leadHalfWheelbase: number?,
+	trailerHalfWheelbase: number?
 ): (number, number)
-	local maxLen = math.max(0, routeLength)
-	local spacing = math.min(carSpacing or RailSimulationRules.CAR_SPACING, maxLen)
-	local lead = math.clamp(leadDist, spacing, maxLen)
-	return lead, math.max(0, lead - spacing)
+	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
+	local minLead, maxLead =
+		RailSimulationRules.travelBounds(routeLength, spacing, leadHalfWheelbase, trailerHalfWheelbase)
+	local lead = math.clamp(leadDist, minLead, maxLead)
+	return lead, lead - spacing
 end
 
 function RailSimulationRules.wheelSpinAngle(distance: number, wheelRadius: number?): number
