@@ -24,6 +24,7 @@ export type TierBudget = {
 	High: number,
 }
 
+RailModelRules.TRAILER_SEAT_COUNT = 4
 RailModelRules.TIERS = { "Far", "Low", "Medium", "High" } :: { QualityTier }
 
 RailModelRules.CEILINGS = {
@@ -118,7 +119,7 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 	},
 	Low = {
 		powerCar = 21,
-		trailer = 15,
+		trailer = 21,
 		smallHalt = 16,
 		throughStation = 22,
 		terminal = 24,
@@ -127,7 +128,7 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 	},
 	Medium = {
 		powerCar = 37,
-		trailer = 28,
+		trailer = 36,
 		smallHalt = 26,
 		throughStation = 36,
 		terminal = 39,
@@ -136,7 +137,7 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 	},
 	High = {
 		powerCar = 51,
-		trailer = 38,
+		trailer = 52,
 		smallHalt = 38,
 		throughStation = 46,
 		terminal = 50,

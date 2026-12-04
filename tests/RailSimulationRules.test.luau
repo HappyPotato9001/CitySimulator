@@ -99,5 +99,15 @@ check(
 		and Rules.wheelSpinAngle(11) > Rules.wheelSpinAngle(5)
 )
 check("MAX_BANK_RAD matches 5 degrees", math.abs(Rules.MAX_BANK_RAD - math.rad(5)) < 1e-6)
+check("DOOR_SLIDE_DURATION is 0.6s", math.abs(Rules.DOOR_SLIDE_DURATION - 0.6) < 1e-6)
+local dProg = 0
+for _ = 1, 6 do
+	dProg = Rules.stepDoorProgress(dProg, true, 0.1)
+end
+check("stepDoorProgress reaches 1.0 in 0.6s when opening", math.abs(dProg - 1.0) < 1e-6)
+for _ = 1, 6 do
+	dProg = Rules.stepDoorProgress(dProg, false, 0.1)
+end
+check("stepDoorProgress returns to 0.0 in 0.6s when closing", math.abs(dProg) < 1e-6)
 
 print(string.format("RailSimulationRules: %d checks passed", checks))

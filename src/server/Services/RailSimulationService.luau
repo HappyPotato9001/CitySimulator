@@ -75,11 +75,8 @@ local currentCurveLimit = RailDriverRules.CRUISE_SPEED
 local safeEscapePos: Vector3? = nil
 local hooksConnected = false
 
-function RailSimulationService.exitPlayer(player: Player, _reason: string?)
+local function clearOccupantState(player: Player)
 	local rec = occupants[player]
-	if not rec and player:GetAttribute("RidingTrainId") == nil then
-		return
-	end
 	if rec and rec.diedConn then
 		rec.diedConn:Disconnect()
 	end
@@ -99,7 +96,24 @@ function RailSimulationService.exitPlayer(player: Player, _reason: string?)
 		driverAtpActive = false
 		driverDeadmanActive = false
 	end
+end
+
+function RailSimulationService.exitPlayer(player: Player, _reason: string?)
+	local rec = occupants[player]
+	if not rec and player:GetAttribute("RidingTrainId") == nil then
+		return
+	end
+	clearOccupantState(player)
 	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if hum and hum.SeatPart then
+		local seat = hum.SeatPart
+		hum.Sit = false
+		local weld = seat:FindFirstChild("SeatWeld")
+		if weld then
+			weld:Destroy()
+		end
+	end
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 	if hrp and hrp:IsA("BasePart") then
 		local ground = safeEscapePos or Vector3.new(0, 6, 0)
@@ -249,11 +263,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 		end
 		currentCurveLimit = curveLim
 
-		if train.doorsOpen then
-			doorProgress = math.min(1, doorProgress + clampedDt * 1.25)
-		else
-			doorProgress = math.max(0, doorProgress - clampedDt * 1.25)
-		end
+		doorProgress = RailSimulationRules.stepDoorProgress(doorProgress, train.doorsOpen, clampedDt)
 
 		if activeDriver and train.id == activeShuttleId then
 			local age = os.clock() - lastInputAt
@@ -485,6 +495,14 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 		return { ok = true, message = "Driving train — W/S notches, R reverser, V view, F exit" }
 	end
 	player:SetAttribute("IsTrainDriver", false)
+	if hum and coachCar then
+		for _, desc in coachCar:GetDescendants() do
+			if desc:IsA("Seat") and desc.Occupant == nil then
+				desc:Sit(hum)
+				break
+			end
+		end
+	end
 	return { ok = true, message = "Boarded train as passenger" }
 end
 
@@ -523,6 +541,41 @@ local function mountShuttle(
 	gangway.CanCollide = false
 	gangway.Parent = folder
 	shuttleModels = { leadCar, coachCar, gangway }
+
+	for _, desc in coachCar:GetDescendants() do
+		if desc:IsA("Seat") then
+			desc:GetPropertyChangedSignal("Occupant"):Connect(function()
+				local occHum = desc.Occupant
+				if not occHum then
+					return
+				end
+				local plr = Players:GetPlayerFromCharacter(occHum.Parent)
+				if not plr or occupants[plr] then
+					return
+				end
+				local runtime = trains[id]
+				if not runtime then
+					occHum.Sit = false
+					return
+				end
+				local occCount = 0
+				for _ in occupants do
+					occCount += 1
+				end
+				local ok = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
+				if not ok then
+					occHum.Sit = false
+					return
+				end
+				local diedConn = occHum.Died:Connect(function()
+					RailSimulationService.exitPlayer(plr, "died")
+				end)
+				occupants[plr] = { trainId = id, diedConn = diedConn }
+				plr:SetAttribute("RidingTrainId", id)
+				plr:SetAttribute("IsTrainDriver", false)
+			end)
+		end
+	end
 
 	local prompt: ProximityPrompt? = nil
 	if leadCar.PrimaryPart then
@@ -565,7 +618,7 @@ local function mountShuttle(
 					if typeof(by) == "number" and typeof(bz) == "number" then
 						desc.CFrame = carCf * CFrame.new(0, by, bz) * CFrame.Angles(spinAngle, 0, 0)
 					end
-				elseif desc.Name == "Door" or desc.Name == "DoorGlass" then
+				elseif string.sub(desc.Name, 1, 4) == "Door" then
 					local dSide = desc:GetAttribute("DoorSide")
 					local bx = desc:GetAttribute("BaseX")
 					local by = desc:GetAttribute("BaseY")
@@ -577,9 +630,12 @@ local function mountShuttle(
 						and typeof(bz) == "number"
 					then
 						local openAmt = if dSide == activePlatformSide then doorProgress else 0
-						local zSlide = (if bz < 0 then -1 else 1) * openAmt * 1.45
-						local xRecess = -dSide * openAmt * 0.08
+						local zSlide = (if bz < 0 then -1 else 1) * openAmt * 3.4
+						local xRecess = -dSide * openAmt * 0.14
 						desc.CFrame = carCf * CFrame.new(bx + xRecess, by, bz + zSlide)
+						if string.find(desc.Name, "Glass") == nil then
+							desc.CanCollide = (openAmt < 0.35)
+						end
 					end
 				end
 			end
@@ -610,8 +666,10 @@ local function mountShuttle(
 		local leadDist, coachDist = RailSimulationRules.coupledCarDistances(runtime.distance, poly.length)
 		local leadCf = carCFrame(leadDist, 6)
 		local coachCf = carCFrame(coachDist, 7.5)
+		local coachOffYAttr = coachCar:GetAttribute("PrimaryOffsetY")
+		local coachOffY = if typeof(coachOffYAttr) == "number" then coachOffYAttr else 0
 		leadCar:PivotTo(leadCf)
-		coachCar:PivotTo(coachCf)
+		coachCar:PivotTo(coachCf * CFrame.new(0, coachOffY, 0))
 		local spinAngle = RailSimulationRules.wheelSpinAngle(wheelDistance)
 		animateCarDetails(leadCar, leadCf, spinAngle)
 		animateCarDetails(coachCar, coachCf, spinAngle)
@@ -672,13 +730,36 @@ local function mountShuttle(
 			prompt.ActionText = if activeDriver ~= nil then "Board Train" else "Drive Train"
 			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
 		end
+		local toUnregister: { Player } = {}
 		for player in occupants do
 			local char = player.Character
+			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-			if hrp and hrp:IsA("BasePart") then
-				hrp.AssemblyLinearVelocity = Vector3.zero
-				hrp.CFrame = leadCf * CFrame.new(0, -1, 0)
+			if player == activeDriver then
+				if hrp and hrp:IsA("BasePart") then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.CFrame = leadCf * CFrame.new(0, -1, 0)
+				end
+			else
+				local seatedInCoach = hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsDescendantOf(coachCar)
+				if not seatedInCoach then
+					if runtime.doorsOpen and runtime.speed <= 0.1 then
+						if
+							hrp
+							and hrp:IsA("BasePart")
+							and (hrp.Position - (coachCf * CFrame.new(0, -2.0, 0)).Position).Magnitude > 16
+						then
+							table.insert(toUnregister, player)
+						end
+					elseif hrp and hrp:IsA("BasePart") then
+						hrp.AssemblyLinearVelocity = Vector3.zero
+						hrp.CFrame = coachCf * CFrame.new(0, -2.0, 0)
+					end
+				end
 			end
+		end
+		for _, player in toUnregister do
+			clearOccupantState(player)
 		end
 	end
 

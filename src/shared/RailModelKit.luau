@@ -336,6 +336,8 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 			or liv.name == "PearlTeal"
 		then Enum.Material.Metal
 		else Enum.Material.SmoothPlastic
+	local floorCol = Color3.fromRGB(58, 62, 68)
+	local seatCol = stripeCol:Lerp(Color3.fromRGB(48, 56, 68), 0.45)
 
 	local model = Instance.new("Model")
 	model.Name = "RailTrailerCar"
@@ -346,28 +348,60 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		cf: CFrame,
 		color: Color3,
 		mat: Enum.Material,
-		shape: ("Wedge" | "Cylinder")?
+		shape: ("Wedge" | "Cylinder")?,
+		collidable: boolean?
 	): BasePart
 		count += 1
-		return makePart(model, name, size, cf, color, mat, false, shape)
+		return makePart(model, name, size, cf, color, mat, collidable == true, shape)
 	end
 
-	local shell = add("Shell", Vector3.new(8.6, 8.5, 24), CFrame.new(), bodyCol, bodyMat)
-	model.PrimaryPart = shell
-	add("Underframe", Vector3.new(7.4, 1.0, 12.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
+	local function addSeat(name: string, cf: CFrame, seatIndex: number): Seat
+		count += 1
+		local seat = Instance.new("Seat")
+		seat.Name = name
+		seat.Size = Vector3.new(4.0, 0.5, 1.5)
+		seat.CFrame = cf
+		seat.Color = seatCol
+		seat.Material = Enum.Material.Fabric
+		seat.Anchored = true
+		seat.CanCollide = false
+		seat.CanTouch = true
+		seat.CanQuery = true
+		seat:SetAttribute("SeatIndex", seatIndex)
+		seat.Parent = model
+		return seat
+	end
 
 	if t == "Far" then
+		local shell = add("Shell", Vector3.new(8.6, 8.5, 24), CFrame.new(), bodyCol, bodyMat)
+		model.PrimaryPart = shell
+		add("Underframe", Vector3.new(7.4, 1.0, 12.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
 		add("Roof", Vector3.new(7.4, 0.55, 23.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
 		add("Stripe", Vector3.new(8.7, 0.55, 24), CFrame.new(0, -0.9, 0), stripeCol, Enum.Material.Metal)
 		return model, count
 	end
 
-	add("RoofCap", Vector3.new(7.4, 0.55, 23.6), CFrame.new(0, 4.52, 0), roofCol, Enum.Material.SmoothPlastic)
+	local floor =
+		add("Floor", Vector3.new(8.6, 0.4, 24), CFrame.new(0, -4.05, 0), floorCol, Enum.Material.Slate, nil, true)
+	model.PrimaryPart = floor
+	model:SetAttribute("PrimaryOffsetY", -4.05)
+
+	add(
+		"RoofCap",
+		Vector3.new(8.4, 0.55, 23.8),
+		CFrame.new(0, 4.52, 0),
+		roofCol,
+		Enum.Material.SmoothPlastic,
+		nil,
+		true
+	)
+	add("Underframe", Vector3.new(7.4, 1.0, 12.0), CFrame.new(0, -4.55, 0), DARK_METAL, Enum.Material.Metal)
+	add("FrontBulkhead", Vector3.new(8.4, 8.1, 0.3), CFrame.new(0, 0.2, 11.85), bodyCol, bodyMat, nil, true)
+	add("RearBulkhead", Vector3.new(8.4, 8.1, 0.3), CFrame.new(0, 0.2, -11.85), bodyCol, bodyMat, nil, true)
+
 	for _, endSign in { -1, 1 } do
 		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
-		add("Coupler", Vector3.new(1.2, 0.5, 1.4), CFrame.new(0, -4.5, endSign * 12.5), STEEL, Enum.Material.Metal)
 		if t == "Medium" or t == "High" then
-			add("HvacPod", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, endSign * 5.2), roofCol, Enum.Material.Metal)
 			for _, axle in { -0.95, 0.95 } do
 				local w = add(
 					"Wheelset",
@@ -381,11 +415,17 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 				w:SetAttribute("BaseZ", endSign * 7.5 + axle)
 			end
 		end
+		if t == "High" then
+			add("Coupler", Vector3.new(1.2, 0.5, 1.4), CFrame.new(0, -4.5, endSign * 12.5), STEEL, Enum.Material.Metal)
+		end
 	end
+
 	if t == "Medium" or t == "High" then
-		add("Bellows", Vector3.new(6.0, 7.0, 1.2), CFrame.new(0, -0.35, -12.4), DARK_METAL, Enum.Material.Fabric)
+		add("HvacPod", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, 4.5), roofCol, Enum.Material.Metal)
 	end
 	if t == "High" then
+		add("HvacPodRear", Vector3.new(3.4, 0.5, 2.8), CFrame.new(0, 5.0, -4.5), roofCol, Enum.Material.Metal)
+		add("Bellows", Vector3.new(6.0, 7.0, 1.2), CFrame.new(0, -0.35, 12.4), DARK_METAL, Enum.Material.Fabric)
 		add("PantographBase", Vector3.new(2.2, 0.25, 2.2), CFrame.new(0, 4.9, 0), DARK_METAL, Enum.Material.Metal)
 		add(
 			"PantographLowerArm",
@@ -404,15 +444,52 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 		add("PantographHead", Vector3.new(3.4, 0.14, 0.35), CFrame.new(0, 6.75, -0.45), DARK_METAL, Enum.Material.Metal)
 	end
 
+	local seatIdx = 0
 	for _, side in { -1, 1 } do
+		local sideLabel = if side == -1 then "L" else "R"
+		local doorPrefix = if side == -1 then "DoorLeft_" else "DoorRight_"
+		local seatYaw = if side == -1 then -math.rad(90) else math.rad(90)
+
 		add(
-			"WaistStripe",
-			Vector3.new(0.12, 0.55, 24),
-			CFrame.new(side * 4.32, -0.9, 0),
-			stripeCol,
-			Enum.Material.Metal
+			"LowerWallCenter",
+			Vector3.new(0.24, 4.1, 10.2),
+			CFrame.new(side * 4.18, -1.80, 0),
+			bodyCol,
+			bodyMat,
+			nil,
+			true
 		)
+		add("UpperHeader", Vector3.new(0.24, 1.8, 23.4), CFrame.new(side * 4.18, 3.35, 0), bodyCol, bodyMat, nil, true)
+
+		if t == "Medium" or t == "High" then
+			for _, endSign in { -1, 1 } do
+				add(
+					"CornerPillar",
+					Vector3.new(0.24, 6.3, 3.2),
+					CFrame.new(side * 4.18, -0.70, endSign * 10.1),
+					bodyCol,
+					bodyMat,
+					nil,
+					true
+				)
+			end
+			add(
+				"SeatBackrest",
+				Vector3.new(0.3, 1.9, 8.8),
+				CFrame.new(side * 3.92, -1.65, 0),
+				seatCol,
+				Enum.Material.Fabric
+			)
+		end
+
 		if t == "High" then
+			add(
+				"WaistStripe",
+				Vector3.new(0.12, 0.55, 10.2),
+				CFrame.new(side * 4.32, -0.9, 0),
+				stripeCol,
+				Enum.Material.Metal
+			)
 			add(
 				"RoofAccentStripe",
 				Vector3.new(0.12, 0.28, 24),
@@ -421,62 +498,68 @@ function RailModelKit.buildTrailerCar(seed: number, tier: RailModelRules.Quality
 				Enum.Material.Metal
 			)
 		end
-		for _, doorZ in { -7.5, 7.5 } do
+
+		for i, seatZ in { -2.4, 2.4 } do
+			seatIdx += 1
+			addSeat(
+				"Seat_" .. sideLabel .. tostring(i),
+				CFrame.new(side * 3.25, -2.85, seatZ) * CFrame.Angles(0, seatYaw, 0),
+				seatIdx
+			)
+		end
+
+		for doorIdx, doorZ in { -6.8, 6.8 } do
 			local doorPart = add(
-				"Door",
-				Vector3.new(0.12, 7.0, 4.0),
-				CFrame.new(side * 4.32, -0.65, doorZ),
+				doorPrefix .. tostring(doorIdx),
+				Vector3.new(0.18, 6.3, 3.6),
+				CFrame.new(side * 4.18, -0.70, doorZ),
 				accentCol,
-				Enum.Material.SmoothPlastic
+				Enum.Material.SmoothPlastic,
+				nil,
+				true
 			)
 			doorPart:SetAttribute("DoorSide", side)
-			doorPart:SetAttribute("BaseX", side * 4.32)
-			doorPart:SetAttribute("BaseY", -0.65)
+			doorPart:SetAttribute("BaseX", side * 4.18)
+			doorPart:SetAttribute("BaseY", -0.70)
 			doorPart:SetAttribute("BaseZ", doorZ)
+
 			if t == "Medium" or t == "High" then
 				local dg = add(
-					"DoorGlass",
-					Vector3.new(0.15, 2.4, 2.4),
-					CFrame.new(side * 4.33, 0.9, doorZ),
+					"DoorGlass_" .. sideLabel .. tostring(doorIdx),
+					Vector3.new(0.20, 2.2, 2.0),
+					CFrame.new(side * 4.19, 1.35, doorZ),
 					GLASS,
 					Enum.Material.Glass
 				)
+				dg.Transparency = 0.55
 				dg:SetAttribute("DoorSide", side)
-				dg:SetAttribute("BaseX", side * 4.33)
-				dg:SetAttribute("BaseY", 0.9)
+				dg:SetAttribute("BaseX", side * 4.19)
+				dg:SetAttribute("BaseY", 1.35)
 				dg:SetAttribute("BaseZ", doorZ)
 				CollectionService:AddTag(dg, "CityWindowGlow")
 			end
 		end
-		if t == "Low" then
+
+		if t == "Low" or t == "Medium" then
 			local ws = add(
 				"WindowStrip",
-				Vector3.new(0.12, 2.2, 10.4),
-				CFrame.new(side * 4.33, 1.25, 0),
+				Vector3.new(0.12, 2.2, 10.0),
+				CFrame.new(side * 4.18, 1.35, 0),
 				GLASS,
 				Enum.Material.Glass
 			)
+			ws.Transparency = 0.55
 			CollectionService:AddTag(ws, "CityWindowGlow")
-		elseif t == "Medium" then
-			for _, wz in { -2.6, 2.6 } do
-				local win = add(
-					"Window",
-					Vector3.new(0.12, 2.2, 3.8),
-					CFrame.new(side * 4.33, 1.25, wz),
-					GLASS,
-					Enum.Material.Glass
-				)
-				CollectionService:AddTag(win, "CityWindowGlow")
-			end
 		else
-			for _, wz in { -4.05, -1.35, 1.35, 4.05 } do
+			for _, wz in { -3.3, 0, 3.3 } do
 				local win = add(
 					"Window",
-					Vector3.new(0.12, 2.2, 2.0),
-					CFrame.new(side * 4.33, 1.25, wz),
+					Vector3.new(0.12, 2.2, 2.8),
+					CFrame.new(side * 4.18, 1.35, wz),
 					GLASS,
 					Enum.Material.Glass
 				)
+				win.Transparency = 0.55
 				CollectionService:AddTag(win, "CityWindowGlow")
 			end
 		end

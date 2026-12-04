@@ -568,4 +568,9 @@ RailSimulationRules: 18 checks passed
 - Upgraded left-hand Japanese driver Cab POV in `src/client/Controllers/TrainHudController.luau` (`Cab`, `Chase`, `Window`) with panoramic windscreen framing, angled driver desk, animated Mascon handle pitch, live `SurfaceGui` cab monitor, rain wiper sweep, and speed-scaled sway (disabled under `reducedMotion`), plus precision Stop Position Gauge & stepped Mascon HUD in `src/client/UI/RailHud.luau`.
 - Studio visual and driving checks remain **Not run** (`TEST_PLAN.md`).
 
+## Passenger Car Interior Seats & Driver-Controlled Opening Doors (`ENABLE_TRAINS`)
+- Replaced solid `TrailerCar` shell on `Low`/`Medium`/`High` tiers in `src/shared/RailModelKit.luau` with a walkable hollow Japanese commuter saloon (`Floor` primary part at `PrimaryOffsetY = -4.05`, bulkheads, side walls with doorway openings, `Transparency = 0.55` `Glass` windows tagged `CityWindowGlow`, 4 longitudinal `Seat`s facing center aisle matching `TRAILER_SEAT_COUNT = 4`, backrests, pillars, and `DoorLeft_1/2` & `DoorRight_1/2` + `DoorGlass` leaves). Updated `RailModelRules.COUNTS_BY_TIER.trailer` (`4 / 21 / 36 / 52`), strictly within `CEILINGS.trailer`.
+- Added `RailSimulationRules.DOOR_SLIDE_DURATION = 0.6` and `stepDoorProgress`, and wired `RailSimulationService.luau` for `0.6s` sliding doors into wall pockets (`3.4` studs) with dynamic `CanCollide` toggling, `PrimaryOffsetY` pivoting for `TrailerCar`, walk-in `Seat.Occupant` tracking, automatic seat assignment on passenger `boardPlayer`, smooth `SeatWeld` riding in `positionShuttle()`, and clean `SeatWeld` / `Hum.Sit` cleanup on `exitPlayer`.
+- Studio visual and multi-client checks remain **Not run** (`TEST_PLAN.md`).
+
 

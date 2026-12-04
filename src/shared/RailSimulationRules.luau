@@ -20,6 +20,7 @@ RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
 RailSimulationRules.MAX_TRAINS_NORMAL = 2
 RailSimulationRules.MAX_TRAINS_LOW = 1
 RailSimulationRules.MAX_CARS_PER_TRAIN = 2
+RailSimulationRules.DOOR_SLIDE_DURATION = 0.6
 
 export type WaitingTrain = {
 	trainId: string,
@@ -169,6 +170,18 @@ function RailSimulationRules.nextDepartureTime(
 	end
 	-- Late train gets the next feasible departure without trying to catch up retroactively.
 	return minReady
+end
+
+function RailSimulationRules.stepDoorProgress(progress: number, open: boolean, dt: number): number
+	local p = if typeof(progress) == "number" and progress == progress then math.clamp(progress, 0, 1) else 0
+	if typeof(dt) ~= "number" or dt ~= dt or dt <= 0 then
+		return p
+	end
+	local rate = math.clamp(dt, 0, 0.25) / RailSimulationRules.DOOR_SLIDE_DURATION
+	if open then
+		return math.min(1, p + rate)
+	end
+	return math.max(0, p - rate)
 end
 
 function RailSimulationRules.crossingState(trainApproaching: boolean, crossingOccupiedByRoad: boolean): CrossingState

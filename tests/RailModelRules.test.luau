@@ -39,6 +39,7 @@ for _, tier in Rules.TIERS do
 	local twoCar = counts.powerCar + counts.trailer
 	check("2-car train within ceiling at " .. tier, twoCar <= Rules.TWO_CAR_TRAIN_CEILINGS[tier])
 end
+check("trailer seat count matches 4 longitudinal benches", Rules.TRAILER_SEAT_COUNT == 4)
 
 -- Standardized 4-stud gauge, flush Y stacking, and catenary clearance
 local g = Rules.TRACK_GEOMETRY
