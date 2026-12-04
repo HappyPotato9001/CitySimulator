@@ -401,3 +401,11 @@ Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an alre
 | Translucent 3D rail previews & snapping | Hover **Rail Track**, **Rail Curve L/R**, **Level Crossing**, **Train Halt**, **Through Station**, and **Train Terminal**; confirm translucent 3D `RailModelKit` ghost geometry with directional chevron (`blue` valid / `orange` invalid) renders without per-frame flicker and snaps heading cleanly to adjacent track exits unless rotated manually with `[`/`]`. | Not run |
 | Drag-to-lay straight tracks & auto crossings | Click and drag **Rail Track** across grass and perpendicular across an existing road; confirm the translucent 3D chain previews auto-promoted `LevelCrossing` over the road, rejects parallel road overlap in orange, and places the full chain on release in a single action. | Not run |
 | Multi-client & Low tier | Test 2 clients boarding/contending for the cab, driver disconnect evacuation, and Low visual quality caps. | Not run |
+
+## Nighttime visibility & readability — Not run
+
+| Check | Procedure | Result |
+|---|---|---|
+| Clear Night visibility | Let the cycle reach night (`ClockTime` near 22:00–02:00) in Clear weather; verify terrain, roads, buildings, `PlacementPreview`, and `CityStreetLight`/`CityWindowGlow` remain clearly readable in both **Manager** (zoomed out) and **Citizen** modes across **Low** and **High** visual quality. | Not run |
+| Storm / Fog Night clamp | Trigger or wait for **Storm**, **Heavy Rain**, or **Fog** at night; verify `Brightness`, `Ambient`, `OutdoorAmbient`, and `FogEnd` stay readable rather than pitching black. | Not run |
+| Daytime lock (`dayNightEnabled = false`) | Toggle Day/Night off in Settings and verify `ClockTime` locks to `14.5` with clear daytime ambient lighting and night glow turned off. | Not run |

@@ -95,30 +95,67 @@ local function clockFromPhase(phase: number): number
 	return phase * 24
 end
 
+local function maxColor(a: Color3, b: Color3): Color3
+	return Color3.new(math.max(a.R, b.R), math.max(a.G, b.G), math.max(a.B, b.B))
+end
+
 local function applyLighting(snap: Types.EnvironmentSnapshot)
 	if not dayNightEnabled then
+		local clear = VisualConfig.WEATHER.Clear
 		Lighting.ClockTime = 14.5
+		Lighting.Brightness = clear.brightness
+		Lighting.Ambient = clear.ambient
+		Lighting.OutdoorAmbient = clear.outdoorAmbient
+		Lighting.ColorShift_Top = Color3.new(0, 0, 0)
+		if weatherEnabled then
+			local atm = ensureAtmosphere()
+			atm.Density = math.clamp(0.25 + (1 - snap.visibility) * 0.55, 0.2, 0.85)
+			atm.Haze = math.clamp(1 + (1 - snap.visibility) * 4, 1, 6)
+			Lighting.FogEnd = snap.fogEnd
+			Lighting.FogStart = snap.fogEnd * 0.15
+		else
+			Lighting.FogEnd = clear.fogEnd
+			Lighting.FogStart = clear.fogEnd * 0.15
+		end
 		return
 	end
 	Lighting.ClockTime = clockFromPhase(snap.dayPhase)
 	local weatherFactor = if weatherEnabled then 1 else 0.3
-	local baseBright = if dayNightEnabled and snap.isNight then 0.55 else snap.brightness
-	Lighting.Brightness = baseBright * (0.7 + 0.3 * weatherFactor)
+	local baseBright = if snap.isNight
+		then math.max(VisualConfig.NIGHT_MIN_BRIGHTNESS, snap.brightness * 0.65)
+		else snap.brightness
+	Lighting.Brightness = math.max(
+		if snap.isNight then VisualConfig.NIGHT_MIN_BRIGHTNESS else 0.9,
+		baseBright * (0.7 + 0.3 * weatherFactor)
+	)
+	Lighting.ColorShift_Top = if snap.isNight then VisualConfig.NIGHT_COLOR_SHIFT_TOP else Color3.new(0, 0, 0)
+
+	local clear = VisualConfig.WEATHER.Clear
+	local amb = if weatherEnabled then Color3.new(snap.ambient[1], snap.ambient[2], snap.ambient[3]) else clear.ambient
+	local outAmb = if weatherEnabled
+		then Color3.new(snap.outdoorAmbient[1], snap.outdoorAmbient[2], snap.outdoorAmbient[3])
+		else clear.outdoorAmbient
+	if snap.isNight then
+		Lighting.Ambient = maxColor(amb, VisualConfig.NIGHT_MIN_AMBIENT)
+		Lighting.OutdoorAmbient = maxColor(outAmb, VisualConfig.NIGHT_MIN_OUTDOOR_AMBIENT)
+	else
+		Lighting.Ambient = amb
+		Lighting.OutdoorAmbient = outAmb
+	end
+
+	local atm = ensureAtmosphere()
 	if weatherEnabled then
-		local ar, ag, ab = snap.ambient[1], snap.ambient[2], snap.ambient[3]
-		local orr, og, ob = snap.outdoorAmbient[1], snap.outdoorAmbient[2], snap.outdoorAmbient[3]
-		if snap.isNight then
-			Lighting.Ambient = Color3.new(ar * 0.35, ag * 0.38, ab * 0.5)
-			Lighting.OutdoorAmbient = Color3.new(orr * 0.25, og * 0.28, ob * 0.4)
-		else
-			Lighting.Ambient = Color3.new(ar, ag, ab)
-			Lighting.OutdoorAmbient = Color3.new(orr, og, ob)
-		end
-		local atm = ensureAtmosphere()
-		atm.Density = math.clamp(0.25 + (1 - snap.visibility) * 0.55, 0.2, 0.85)
-		atm.Haze = math.clamp(1 + (1 - snap.visibility) * 4, 1, 6)
-		Lighting.FogEnd = snap.fogEnd
-		Lighting.FogStart = snap.fogEnd * 0.15
+		local maxDensity = if snap.isNight then 0.55 else 0.85
+		atm.Density = math.clamp(0.25 + (1 - snap.visibility) * 0.55, 0.2, maxDensity)
+		atm.Haze = math.clamp(1 + (1 - snap.visibility) * 4, 1, if snap.isNight then 3.5 else 6)
+		local fogEnd = if snap.isNight then math.max(VisualConfig.NIGHT_MIN_FOG_END, snap.fogEnd) else snap.fogEnd
+		Lighting.FogEnd = fogEnd
+		Lighting.FogStart = fogEnd * 0.15
+	else
+		atm.Density = 0.25
+		atm.Haze = 1.5
+		Lighting.FogEnd = clear.fogEnd
+		Lighting.FogStart = clear.fogEnd * 0.15
 	end
 end
 
@@ -272,7 +309,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 				lastSnap = snap
 				applyLighting(snap)
 				applyRain(snap)
-				applyNightGlow(snap.streetlightsOn)
+				applyNightGlow(dayNightEnabled and snap.streetlightsOn)
 			end)
 		)
 	end
@@ -287,7 +324,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 			updateAccum = 0
 			if lastSnap then
 				applyRain(lastSnap)
-				applyNightGlow(lastSnap.streetlightsOn)
+				applyNightGlow(dayNightEnabled and lastSnap.streetlightsOn)
 			end
 		end)
 	)
@@ -304,7 +341,7 @@ function EnvironmentController.applySettings(settings: Types.PlayerSettings)
 	if lastSnap then
 		applyLighting(lastSnap)
 		applyRain(lastSnap)
-		applyNightGlow(lastSnap.streetlightsOn)
+		applyNightGlow(dayNightEnabled and lastSnap.streetlightsOn)
 	end
 end
 

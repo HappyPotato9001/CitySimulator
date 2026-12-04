@@ -40,6 +40,11 @@ VisualConfig.STREETLIGHT_ON_FROM = 0.72
 VisualConfig.STREETLIGHT_ON_TO = 0.28
 VisualConfig.WINDOW_GLOW_FROM = 0.7
 VisualConfig.WINDOW_GLOW_TO = 0.32
+VisualConfig.NIGHT_MIN_BRIGHTNESS = 1.15
+VisualConfig.NIGHT_MIN_AMBIENT = Color3.fromRGB(95, 105, 125)
+VisualConfig.NIGHT_MIN_OUTDOOR_AMBIENT = Color3.fromRGB(115, 128, 150)
+VisualConfig.NIGHT_COLOR_SHIFT_TOP = Color3.fromRGB(165, 185, 225)
+VisualConfig.NIGHT_MIN_FOG_END = 700
 
 ----------------------------------------------------------------------
 -- Weather
