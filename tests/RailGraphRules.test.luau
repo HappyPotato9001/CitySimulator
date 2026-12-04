@@ -27,6 +27,30 @@ local path = Graph.findSegmentPath(segments, 10, 10, 12, 8)
 check("finds shortest connected path across straight + curve", path ~= nil and #path == 4)
 check("returns nil on disconnected track", Graph.findSegmentPath(segments, 10, 10, 80, 80) == nil)
 check("returns nil on empty track list", Graph.findSegmentPath({}, 10, 10, 12, 8) == nil)
+check(
+	"rejects stations farther than maxAttachDist (3 cells) from tracks",
+	Graph.findSegmentPath(segments, 10, 15, 12, 8) == nil
+)
+
+-- Segment arc polyline generation (straight & curves)
+local straightArc = Graph.segmentArcPoints({ x = 10, z = 10, heading = 0, shape = "Straight" }, 16, 0, 0)
+check(
+	"straight segmentArcPoints returns 3 centerline points across cell",
+	#straightArc == 3
+		and near(straightArc[1].x, 168, 1e-4)
+		and near(straightArc[1].z, 176, 1e-4)
+		and near(straightArc[3].z, 160, 1e-4)
+)
+local curveRightArc = Graph.segmentArcPoints({ x = 10, z = 10, heading = 0, shape = "CurveRight" }, 16, 0, 0)
+check(
+	"CurveRight segmentArcPoints returns 5 points ending on +X,+Z exit edge",
+	#curveRightArc == 5 and near(curveRightArc[5].x, 176, 1e-4) and near(curveRightArc[5].z, 152, 1e-4)
+)
+local curveLeftArc = Graph.segmentArcPoints({ x = 10, z = 10, heading = 0, shape = "CurveLeft" }, 16, 0, 0)
+check(
+	"CurveLeft segmentArcPoints returns 5 points ending on -X,-Z exit edge",
+	#curveLeftArc == 5 and near(curveLeftArc[5].x, 160, 1e-4) and near(curveLeftArc[5].z, 152, 1e-4)
+)
 
 -- Polyline arc-length & sampling across a 90-degree bend
 local poly = Graph.buildPolyline({

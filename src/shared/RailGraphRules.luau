@@ -74,13 +74,15 @@ function RailGraphRules.findSegmentPath(
 	startX: number,
 	startZ: number,
 	endX: number,
-	endZ: number
+	endZ: number,
+	maxAttachDist: number?
 ): { SegmentRef }?
 	if #segments == 0 then
 		return nil
 	end
-	local startIdx = nearestSegmentIndex(segments, startX, startZ, 16)
-	local endIdx = nearestSegmentIndex(segments, endX, endZ, 16)
+	local limit = maxAttachDist or 3
+	local startIdx = nearestSegmentIndex(segments, startX, startZ, limit)
+	local endIdx = nearestSegmentIndex(segments, endX, endZ, limit)
 	if not startIdx or not endIdx then
 		return nil
 	end
@@ -126,6 +128,45 @@ function RailGraphRules.findSegmentPath(
 		table.insert(path, rev[i])
 	end
 	return path
+end
+
+function RailGraphRules.segmentArcPoints(
+	seg: SegmentRef,
+	gridSize: number,
+	originX: number?,
+	originZ: number?
+): { Point2D }
+	local half = gridSize * 0.5
+	local cx = (seg.x + 0.5) * gridSize + (originX or 0)
+	local cz = (seg.z + 0.5) * gridSize + (originZ or 0)
+	local fx, fz = headingVector(seg.heading)
+	local rx, rz = -fz, fx
+
+	local function toWorld(localRight: number, localFwd: number): Point2D
+		return {
+			x = cx + rx * localRight + fx * localFwd,
+			z = cz + rz * localRight + fz * localFwd,
+		}
+	end
+
+	if seg.shape == "CurveLeft" or seg.shape == "CurveRight" then
+		local sign = if seg.shape == "CurveRight" then 1 else -1
+		local pts: { Point2D } = {
+			toWorld(0, -half),
+			toWorld(0, half),
+		}
+		for stepIdx = 1, 3 do
+			local a = (stepIdx / 3) * (math.pi * 0.5)
+			table.insert(pts, toWorld(sign * half * (1 - math.cos(a)), half * (1 + math.sin(a))))
+		end
+		return pts
+	end
+
+	return {
+		toWorld(0, -half),
+		toWorld(0, 0),
+		toWorld(0, half),
+	}
 end
 
 function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline

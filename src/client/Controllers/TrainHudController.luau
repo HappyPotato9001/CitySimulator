@@ -39,7 +39,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	panel.Name = "TrainDrivingBar"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 1, -104)
-	panel.Size = UDim2.fromOffset(480, 82)
+	panel.Size = UDim2.fromOffset(552, 82)
 	panel.BackgroundColor3 = Theme.Colors.bgPanel
 	panel.BackgroundTransparency = Theme.Transparency.panel
 	panel.Visible = false
@@ -92,21 +92,28 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		return btn
 	end
 
-	local throttleBtn = makeBtn("Throttle", "Throttle", 86, Theme.Colors.accent)
-	local brakeBtn = makeBtn("Brake", "Brake", 76, Theme.Colors.bgAlt)
-	local stopBtn = makeBtn("Stop", "Stop", 64, Theme.Colors.warning)
+	local throttleBtn = makeBtn("Throttle", "Throttle", 80, Theme.Colors.accent)
+	local brakeBtn = makeBtn("Brake", "Brake", 68, Theme.Colors.bgAlt)
+	local stopBtn = makeBtn("Stop", "Stop", 56, Theme.Colors.warning)
 	local doorsBtn = makeBtn("Doors", "Doors: Open", 88, Theme.Colors.bgAlt)
-	local hornBtn = makeBtn("Horn", "Horn", 64, Theme.Colors.bgAlt)
-	local exitBtn = makeBtn("Exit", "Exit", 64, Theme.Colors.danger)
+	local lightsBtn = makeBtn("Lights", "Lights: On", 84, Theme.Colors.bgAlt)
+	local hornBtn = makeBtn("Horn", "Horn", 56, Theme.Colors.bgAlt)
+	local exitBtn = makeBtn("Exit", "Exit", 56, Theme.Colors.danger)
 
 	local function refreshTelemetry()
 		local driving = player:GetAttribute("DrivingTrain") == true
 		if driving then
 			local modeText = if touchBrake then "Braking" elseif touchThrottle then "Power" else "Standby"
 			local doorText = if doorsRequested then "Open" else "Shut"
-			telemetryLabel.Text = string.format("Driver · %s · Doors: %s · W/S Drive · B/X/Y", modeText, doorText)
+			local lightText = if lightsOn then "On" else "Off"
+			telemetryLabel.Text = string.format(
+				"Driver · %s · Doors: %s · Lights: %s · W/S/Space/E/H/F",
+				modeText,
+				doorText,
+				lightText
+			)
 		else
-			telemetryLabel.Text = "Passenger · Express Shuttle · Press Exit or B to leave"
+			telemetryLabel.Text = "Passenger · Express Shuttle · Press F, Exit or B to leave"
 		end
 	end
 
@@ -154,6 +161,12 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 
 	doorsBtn.MouseButton1Click:Connect(toggleDoors)
 
+	lightsBtn.MouseButton1Click:Connect(function()
+		lightsOn = not lightsOn
+		lightsBtn.Text = if lightsOn then "Lights: On" else "Lights: Off"
+		refreshTelemetry()
+	end)
+
 	hornBtn.MouseButton1Click:Connect(function()
 		hornQueued = true
 	end)
@@ -177,12 +190,12 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		if player:GetAttribute("RidingTrainId") == nil then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.ButtonB then
+		if input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.F then
 			exitTrain()
 		elseif player:GetAttribute("DrivingTrain") == true then
-			if input.KeyCode == Enum.KeyCode.ButtonX then
+			if input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
-			elseif input.KeyCode == Enum.KeyCode.ButtonY then
+			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
 				hornQueued = true
 			end
 		end
@@ -196,6 +209,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		brakeBtn.Visible = driving
 		stopBtn.Visible = driving
 		doorsBtn.Visible = driving
+		lightsBtn.Visible = driving
 		hornBtn.Visible = driving
 		refreshTelemetry()
 	end
@@ -213,8 +227,10 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			return
 		end
 		elapsed = 0
-		local wDown = UserInputService:IsKeyDown(Enum.KeyCode.W) and not UserInputService:GetFocusedTextBox()
-		local sDown = UserInputService:IsKeyDown(Enum.KeyCode.S) and not UserInputService:GetFocusedTextBox()
+		local focused = UserInputService:GetFocusedTextBox() ~= nil
+		local wDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.W)
+		local sDown = not focused
+			and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Space))
 		local throttle = if touchThrottle or wDown then 1 else 0
 		local brake = if touchBrake or sDown then 1 else 0
 		seq += 1

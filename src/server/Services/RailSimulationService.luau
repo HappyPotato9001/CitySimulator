@@ -74,6 +74,7 @@ function RailSimulationService.exitPlayer(player: Player, _reason: string?)
 	occupants[player] = nil
 	player:SetAttribute("RidingTrainId", nil)
 	player:SetAttribute("DrivingTrain", nil)
+	player:SetAttribute("IsTrainDriver", nil)
 	if activeDriver == player then
 		activeDriver = nil
 		lastDriverSeq = 0
@@ -341,41 +342,60 @@ function RailSimulationService.handleControl(
 	end
 end
 
-local function stationTrackWorldPos(stn: { anchorX: number, anchorZ: number, heading: number }): Vector3
-	local fx, fz = RailPlacementRules.headingVector(stn.heading)
-	local center = GridUtil.gridToWorld(stn.anchorX + fx * 6.5, stn.anchorZ + fz * 6.5, 0)
-	return (CFrame.new(center) * CFrame.Angles(0, -math.rad(stn.heading), 0)) * Vector3.new(5, 0, 0)
-end
-
 function RailSimulationService.syncShuttleForStations(
 	stationList: { { anchorX: number, anchorZ: number, heading: number } },
 	segmentList: { RailGraphRules.SegmentRef }?
 )
 	stopShuttleLoop()
-	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 then
+	if not ReleaseConfig.ENABLE_TRAINS or #stationList < 2 or not segmentList or #segmentList == 0 then
 		return
 	end
 	local s1, s2 = stationList[1], stationList[2]
-	local startPos = stationTrackWorldPos(s1)
-	local endPos = stationTrackWorldPos(s2)
-	safeEscapePos = GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2)
-	local rawPts: { RailGraphRules.Point2D } = { { x = startPos.X, z = startPos.Z } }
-	if segmentList and #segmentList > 0 then
-		local path = RailGraphRules.findSegmentPath(segmentList, s1.anchorX, s1.anchorZ, s2.anchorX, s2.anchorZ)
-		if path then
-			for _, seg in path do
-				local wp = GridUtil.gridToWorld(seg.x, seg.z, 0)
-				table.insert(rawPts, { x = wp.X, z = wp.Z })
+	-- Look for a connected path attaching near either end or center of each station
+	local function findPathBetweenStations(): { RailGraphRules.SegmentRef }?
+		local fx1, fz1 = RailPlacementRules.headingVector(s1.heading)
+		local fx2, fz2 = RailPlacementRules.headingVector(s2.heading)
+		local probes1 = {
+			{ x = s1.anchorX - fx1, z = s1.anchorZ - fz1 },
+			{ x = s1.anchorX + fx1 * 6, z = s1.anchorZ + fz1 * 6 },
+			{ x = s1.anchorX + fx1 * 14, z = s1.anchorZ + fz1 * 14 },
+		}
+		local probes2 = {
+			{ x = s2.anchorX - fx2, z = s2.anchorZ - fz2 },
+			{ x = s2.anchorX + fx2 * 6, z = s2.anchorZ + fz2 * 6 },
+			{ x = s2.anchorX + fx2 * 14, z = s2.anchorZ + fz2 * 14 },
+		}
+		for _, p1 in probes1 do
+			for _, p2 in probes2 do
+				local found = RailGraphRules.findSegmentPath(segmentList, p1.x, p1.z, p2.x, p2.z, 4)
+				if found and #found > 0 then
+					return found
+				end
 			end
 		end
+		return nil
 	end
-	table.insert(rawPts, { x = endPos.X, z = endPos.Z })
+
+	local path = findPathBetweenStations()
+	if not path then
+		-- Strict on-track invariant: never spawn a train across unconnected grass.
+		return
+	end
+
+	safeEscapePos = GridUtil.gridToWorld(s1.anchorX, s1.anchorZ, 2)
+	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
+	local rawPts: { RailGraphRules.Point2D } = {}
+	for _, seg in path do
+		for _, pt in RailGraphRules.segmentArcPoints(seg, Config.GRID_SIZE, -halfMap, -halfMap) do
+			table.insert(rawPts, pt)
+		end
+	end
 
 	local poly = RailGraphRules.buildPolyline(rawPts)
 	if poly.length < 24 then
 		return
 	end
-	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, 4)
+	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, 8)
 	if not id then
 		return
 	end
@@ -400,10 +420,11 @@ function RailSimulationService.syncShuttleForStations(
 	if leadCar.PrimaryPart then
 		local pp = Instance.new("ProximityPrompt")
 		pp.Name = "BoardTrainPrompt"
-		pp.ActionText = "Board / Drive Train"
+		pp.ActionText = "Board / Drive"
 		pp.ObjectText = "Express Shuttle"
 		pp.KeyboardKeyCode = Enum.KeyCode.F
-		pp.MaxActivationDistance = 18
+		pp.GamepadKeyCode = Enum.KeyCode.ButtonX
+		pp.MaxActivationDistance = 14
 		pp.RequiresLineOfSight = false
 		pp.Parent = leadCar.PrimaryPart
 		pp.Triggered:Connect(function(player)
@@ -443,14 +464,18 @@ function RailSimulationService.syncShuttleForStations(
 				driverThrottle = 0
 				driverBrake = 0
 				player:SetAttribute("DrivingTrain", true)
+				player:SetAttribute("IsTrainDriver", true)
+			else
+				player:SetAttribute("IsTrainDriver", false)
 			end
 		end)
 		prompt = pp
 	end
 
 	local function carCFrame(dist: number, halfWheelbase: number): CFrame
-		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, dist, halfWheelbase)
-		local p = Vector3.new(cx, 5.35, cz)
+		local clamped = math.clamp(dist, 0, poly.length)
+		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, clamped, halfWheelbase)
+		local p = Vector3.new(cx, 5.65, cz)
 		return CFrame.lookAt(p, p + Vector3.new(dx, 0, dz))
 	end
 
