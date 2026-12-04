@@ -186,10 +186,11 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 		return nil
 	end
 	local dwell = math.clamp(dwellSeconds or RailSimulationRules.DEFAULT_DWELL, 3, 30)
+	local minDist = math.min(RailSimulationRules.CAR_SPACING, routeLength)
 	trains[id] = {
 		id = id,
 		lineId = lineId,
-		distance = 0,
+		distance = minDist,
 		speed = 0,
 		direction = 1,
 		routeLength = routeLength,
@@ -218,6 +219,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 		return
 	end
 	for _, train in trains do
+		local minDist = math.min(RailSimulationRules.CAR_SPACING, train.routeLength)
 		if activeDriver and train.id == activeShuttleId then
 			local age = os.clock() - lastInputAt
 			local nextSpd = RailDriverRules.resolveEffectiveSpeed(
@@ -235,8 +237,8 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 				train.distance = train.routeLength
 				train.speed = 0
 				train.direction = -1
-			elseif nextDist <= 0 then
-				train.distance = 0
+			elseif nextDist <= minDist then
+				train.distance = minDist
 				train.speed = 0
 				train.direction = 1
 			else
@@ -263,11 +265,14 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 				table.insert(train.ownedBlocks, targetBlock)
 			end
 		elseif train.state == "Running" then
-			local progress = if train.direction == 1 then train.distance else (train.routeLength - train.distance)
+			local travelLen = math.max(0, train.routeLength - minDist)
+			local progress = if train.direction == 1
+				then (train.distance - minDist)
+				else (train.routeLength - train.distance)
 			local nextProg, nextSpd, arrived =
-				RailSimulationRules.stepKinematics(progress, train.speed, train.routeLength, clampedDt)
+				RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt)
 			train.speed = nextSpd
-			train.distance = if train.direction == 1 then nextProg else (train.routeLength - nextProg)
+			train.distance = if train.direction == 1 then (minDist + nextProg) else (train.routeLength - nextProg)
 			if arrived then
 				train.direction = -train.direction
 				train.state = "Dwelling"
@@ -323,7 +328,8 @@ function RailSimulationService.handleControl(
 	driverBrake = brake
 	local train = trains[activeShuttleId]
 	if train then
-		local atBerth = train.distance <= 6 or (train.routeLength - train.distance) <= 6
+		local minDist = math.min(RailSimulationRules.CAR_SPACING, train.routeLength)
+		local atBerth = (train.distance - minDist) <= 6 or (train.routeLength - train.distance) <= 6
 		if doors and RailDriverRules.canOpenDoors(train.speed, atBerth) then
 			train.doorsOpen = true
 		elseif not doors then
@@ -341,6 +347,62 @@ function RailSimulationService.handleControl(
 			end
 		end
 	end
+end
+
+function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	if occupants[player] then
+		return { ok = true, message = "Already aboard train" }
+	end
+	local id = activeShuttleId
+	local runtime = if id then trains[id] else nil
+	local leadCar = shuttleModels[1]
+	local coachCar = shuttleModels[2]
+	if not id or not runtime or not leadCar or not leadCar.PrimaryPart then
+		return { ok = false, message = "No active train nearby" }
+	end
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if not hrp or not hrp:IsA("BasePart") then
+		return { ok = false, message = "Your character is not ready" }
+	end
+	local leadDist = (hrp.Position - leadCar.PrimaryPart.Position).Magnitude
+	local coachDist = if coachCar and coachCar.PrimaryPart
+		then (hrp.Position - coachCar.PrimaryPart.Position).Magnitude
+		else math.huge
+	if math.min(leadDist, coachDist) > 28 then
+		return { ok = false, message = "Walk closer to a stopped train to board" }
+	end
+	local occCount = 0
+	for _ in occupants do
+		occCount += 1
+	end
+	local canBoard, reason = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
+	if not canBoard then
+		return { ok = false, message = reason }
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local diedConn = if hum
+		then hum.Died:Connect(function()
+			RailSimulationService.exitPlayer(player, "died")
+		end)
+		else nil
+	occupants[player] = { trainId = id, diedConn = diedConn }
+	player:SetAttribute("RidingTrainId", id)
+	if activeDriver == nil then
+		activeDriver = player
+		lastDriverSeq = 0
+		lastInputAt = os.clock()
+		driverThrottle = 0
+		driverBrake = 0
+		player:SetAttribute("DrivingTrain", true)
+		player:SetAttribute("IsTrainDriver", true)
+		return { ok = true, message = "Driving train — W/S to drive, V for view, F to exit" }
+	end
+	player:SetAttribute("IsTrainDriver", false)
+	return { ok = true, message = "Boarded train as passenger" }
 end
 
 local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, dwell: number?): string?
@@ -373,7 +435,7 @@ local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, d
 	if leadCar.PrimaryPart then
 		local pp = Instance.new("ProximityPrompt")
 		pp.Name = "BoardTrainPrompt"
-		pp.ActionText = "Board / Drive"
+		pp.ActionText = "Drive Train"
 		pp.ObjectText = "Express Shuttle"
 		pp.KeyboardKeyCode = Enum.KeyCode.F
 		pp.GamepadKeyCode = Enum.KeyCode.ButtonX
@@ -385,42 +447,7 @@ local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, d
 				RailSimulationService.exitPlayer(player, "prompt")
 				return
 			end
-			local runtime = trains[id]
-			local char = player.Character
-			local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
-			if not runtime or not hrp or not hrp:IsA("BasePart") or not leadCar.PrimaryPart then
-				return
-			end
-			if (hrp.Position - leadCar.PrimaryPart.Position).Magnitude > 24 then
-				return
-			end
-			local occCount = 0
-			for _ in occupants do
-				occCount += 1
-			end
-			local canBoard = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, occCount)
-			if not canBoard then
-				return
-			end
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local diedConn = if hum
-				then hum.Died:Connect(function()
-					RailSimulationService.exitPlayer(player, "died")
-				end)
-				else nil
-			occupants[player] = { trainId = id, diedConn = diedConn }
-			player:SetAttribute("RidingTrainId", id)
-			if activeDriver == nil then
-				activeDriver = player
-				lastDriverSeq = 0
-				lastInputAt = os.clock()
-				driverThrottle = 0
-				driverBrake = 0
-				player:SetAttribute("DrivingTrain", true)
-				player:SetAttribute("IsTrainDriver", true)
-			else
-				player:SetAttribute("IsTrainDriver", false)
-			end
+			RailSimulationService.boardPlayer(player)
 		end)
 		prompt = pp
 	end
@@ -453,8 +480,7 @@ local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, d
 		if not runtime then
 			return
 		end
-		local leadDist = runtime.distance
-		local coachDist = math.clamp(leadDist - 22 * runtime.direction, 0, poly.length)
+		local leadDist, coachDist = RailSimulationRules.coupledCarDistances(runtime.distance, poly.length)
 		local leadCf = carCFrame(leadDist, 6)
 		local coachCf = carCFrame(coachDist, 7.5)
 		leadCar:PivotTo(leadCf)
@@ -464,6 +490,10 @@ local function mountShuttle(poly: RailGraphRules.Polyline, escapePos: Vector3, d
 			local mid = (leadCf.Position + coachCf.Position) * 0.5
 			gangway.CFrame = CFrame.lookAt(mid, leadCf.Position)
 		end
+		leadCar:SetAttribute("TrainSpeed", runtime.speed)
+		leadCar:SetAttribute("TrainDirection", runtime.direction)
+		leadCar:SetAttribute("TrainDoorsOpen", runtime.doorsOpen)
+		leadCar:SetAttribute("TrainState", runtime.state)
 		updateHeadlamps(runtime.direction, leadCf)
 		if prompt then
 			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
@@ -658,11 +688,15 @@ function RailSimulationService.spawnPlayerTrain(
 	end
 
 	stopShuttleLoop()
-	local spawnedId = mountShuttle(poly, escapePos, 8)
+	local spawnedId = mountShuttle(poly, escapePos, 12)
 	if not spawnedId then
 		return { ok = false, message = "Track stretch is too short to spawn a 2-car train (need at least 2 tracks)" }
 	end
-	return { ok = true, message = "Train spawned on track — switch to Citizen (M) and press F to drive" }
+	if trains[spawnedId] then
+		trains[spawnedId].doorsOpen = true
+		trains[spawnedId].dwellTimer = 12
+	end
+	return { ok = true, message = "Train spawned — switch to Citizen (M) and click Drive Train or press F" }
 end
 
 return RailSimulationService

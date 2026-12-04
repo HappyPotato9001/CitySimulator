@@ -9,10 +9,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
+local Components = require(script.Parent.Parent.UI.Components)
 
 local TrainHudController = {}
 
@@ -23,6 +25,48 @@ local lightsOn = true
 local touchThrottle = false
 local touchBrake = false
 local hornQueued = false
+local camMode: "Cab" | "Chase" = "Cab"
+local camBound = false
+local boardingBusy = false
+
+local function setCharacterHidden(hidden: boolean)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local mod = if hidden then 1 else 0
+	for _, desc in char:GetDescendants() do
+		if desc:IsA("BasePart") or desc:IsA("Decal") then
+			desc.LocalTransparencyModifier = mod
+		end
+	end
+end
+
+local function findActiveTrains(): (Model?, Model?)
+	local city = Workspace:FindFirstChild("City")
+	local rail = if city then city:FindFirstChild("Rail") else nil
+	local trainsFolder = if rail then rail:FindFirstChild("Trains") else nil
+	if not trainsFolder then
+		return nil, nil
+	end
+	local lead = trainsFolder:FindFirstChild("RailPowerCar")
+	local coach = trainsFolder:FindFirstChild("RailTrailerCar")
+	return if lead and lead:IsA("Model") then lead else nil, if coach and coach:IsA("Model") then coach else nil
+end
+
+local function restoreCamera()
+	if camBound then
+		camBound = false
+		pcall(function()
+			RunService:UnbindFromRenderStep("TrainCabCamera")
+		end)
+	end
+	setCharacterHidden(false)
+	local cam = Workspace.CurrentCamera
+	if cam and cam.CameraType == Enum.CameraType.Scriptable then
+		cam.CameraType = Enum.CameraType.Custom
+	end
+end
 
 function TrainHudController.init(remotes: Remotes.RemoteMap)
 	if not ReleaseConfig.ENABLE_TRAINS then
@@ -39,7 +83,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	panel.Name = "TrainDrivingBar"
 	panel.AnchorPoint = Vector2.new(0.5, 1)
 	panel.Position = UDim2.new(0.5, 0, 1, -104)
-	panel.Size = UDim2.fromOffset(552, 82)
+	panel.Size = UDim2.fromOffset(640, 82)
 	panel.BackgroundColor3 = Theme.Colors.bgPanel
 	panel.BackgroundTransparency = Theme.Transparency.panel
 	panel.Visible = false
@@ -92,28 +136,57 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		return btn
 	end
 
-	local throttleBtn = makeBtn("Throttle", "Throttle", 80, Theme.Colors.accent)
-	local brakeBtn = makeBtn("Brake", "Brake", 68, Theme.Colors.bgAlt)
-	local stopBtn = makeBtn("Stop", "Stop", 56, Theme.Colors.warning)
+	local throttleBtn = makeBtn("Throttle", "Throttle", 78, Theme.Colors.accent)
+	local brakeBtn = makeBtn("Brake", "Brake", 66, Theme.Colors.bgAlt)
+	local stopBtn = makeBtn("Stop", "Stop", 54, Theme.Colors.warning)
 	local doorsBtn = makeBtn("Doors", "Doors: Open", 88, Theme.Colors.bgAlt)
-	local lightsBtn = makeBtn("Lights", "Lights: On", 84, Theme.Colors.bgAlt)
-	local hornBtn = makeBtn("Horn", "Horn", 56, Theme.Colors.bgAlt)
-	local exitBtn = makeBtn("Exit", "Exit", 56, Theme.Colors.danger)
+	local lightsBtn = makeBtn("Lights", "Lights: On", 80, Theme.Colors.bgAlt)
+	local hornBtn = makeBtn("Horn", "Horn", 54, Theme.Colors.bgAlt)
+	local viewBtn = makeBtn("View", "View: Cab", 84, Theme.Colors.bgAlt)
+	local exitBtn = makeBtn("Exit", "Exit", 54, Theme.Colors.danger)
+
+	local driveBtn =
+		Components.button(cityHud, "DriveTrainPromptBtn", "Drive Train", UDim2.fromOffset(168, 48), "primary")
+	driveBtn.AnchorPoint = Vector2.new(0.5, 1)
+	driveBtn.Position = UDim2.new(0.5, 0, 1, -104)
+	driveBtn.Visible = false
+	driveBtn.ZIndex = 32
+
+	driveBtn.Activated:Connect(function()
+		if boardingBusy then
+			return
+		end
+		boardingBusy = true
+		driveBtn.Active = false
+		driveBtn.Text = "Boarding…"
+		task.spawn(function()
+			pcall(function()
+				return remotes.EnterVehicle:InvokeServer("train")
+			end)
+			boardingBusy = false
+			driveBtn.Active = true
+			driveBtn.Text = "Drive Train"
+		end)
+	end)
 
 	local function refreshTelemetry()
-		local driving = player:GetAttribute("DrivingTrain") == true
+		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
+		local lead = findActiveTrains()
+		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
+		local openNow = if lead then lead:GetAttribute("TrainDoorsOpen") == true else doorsRequested
 		if driving then
 			local modeText = if touchBrake then "Braking" elseif touchThrottle then "Power" else "Standby"
-			local doorText = if doorsRequested then "Open" else "Shut"
-			local lightText = if lightsOn then "On" else "Off"
+			local doorText = if openNow then "Open" else "Shut"
 			telemetryLabel.Text = string.format(
-				"Driver · %s · Doors: %s · Lights: %s · W/S/Space/E/H/F",
+				"Driver · %.0f st/s · %s · Doors: %s · View: %s (V) · W/S/Space/E/H/F",
+				spd,
 				modeText,
 				doorText,
-				lightText
+				camMode
 			)
 		else
-			telemetryLabel.Text = "Passenger · Express Shuttle · Press F, Exit or B to leave"
+			telemetryLabel.Text =
+				string.format("Passenger · %.0f st/s · View: %s (V) · Press F, Exit or B to leave", spd, camMode)
 		end
 	end
 
@@ -181,6 +254,14 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end)
 	end
 
+	local function toggleView()
+		camMode = if camMode == "Cab" then "Chase" else "Cab"
+		viewBtn.Text = "View: " .. camMode
+		refreshTelemetry()
+	end
+
+	viewBtn.MouseButton1Click:Connect(toggleView)
+
 	exitBtn.MouseButton1Click:Connect(exitTrain)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
@@ -192,6 +273,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end
 		if input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.F then
 			exitTrain()
+		elseif input.KeyCode == Enum.KeyCode.V then
+			toggleView()
 		elseif player:GetAttribute("DrivingTrain") == true then
 			if input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
@@ -201,9 +284,42 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end
 	end)
 
+	local function bindCabCamera()
+		if camBound then
+			return
+		end
+		camBound = true
+		RunService:BindToRenderStep("TrainCabCamera", Enum.RenderPriority.Camera.Value + 1, function()
+			if player:GetAttribute("RidingTrainId") == nil then
+				restoreCamera()
+				return
+			end
+			local lead = findActiveTrains()
+			local cam = Workspace.CurrentCamera
+			if not lead or not lead.PrimaryPart or not cam then
+				restoreCamera()
+				return
+			end
+			local leadCf = lead.PrimaryPart.CFrame
+			local dir = (lead:GetAttribute("TrainDirection") :: number?) or 1
+			local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
+			cam.CameraType = Enum.CameraType.Scriptable
+			if camMode == "Cab" and driving then
+				setCharacterHidden(true)
+				local eye = (leadCf * CFrame.new(0, 1.35, -9.0 * dir)).Position
+				local look = (leadCf * CFrame.new(0, 0.85, -36 * dir)).Position
+				cam.CFrame = CFrame.lookAt(eye, look)
+			else
+				setCharacterHidden(false)
+				local camPos = (leadCf * CFrame.new(0, 14, 34 * dir)).Position
+				cam.CFrame = CFrame.lookAt(camPos, leadCf.Position + Vector3.new(0, 3, 0))
+			end
+		end)
+	end
+
 	local function refreshVisibility()
 		local riding = player:GetAttribute("RidingTrainId") ~= nil
-		local driving = player:GetAttribute("DrivingTrain") == true
+		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
 		panel.Visible = riding
 		throttleBtn.Visible = driving
 		brakeBtn.Visible = driving
@@ -211,22 +327,62 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		doorsBtn.Visible = driving
 		lightsBtn.Visible = driving
 		hornBtn.Visible = driving
+		viewBtn.Visible = riding
+		if riding then
+			driveBtn.Visible = false
+			camMode = if driving then "Cab" else "Chase"
+			viewBtn.Text = "View: " .. camMode
+			bindCabCamera()
+		else
+			restoreCamera()
+		end
 		refreshTelemetry()
 	end
 	player:GetAttributeChangedSignal("RidingTrainId"):Connect(refreshVisibility)
 	player:GetAttributeChangedSignal("DrivingTrain"):Connect(refreshVisibility)
+	player:GetAttributeChangedSignal("IsTrainDriver"):Connect(refreshVisibility)
+	player.CharacterAdded:Connect(function()
+		if player:GetAttribute("RidingTrainId") == nil then
+			restoreCamera()
+		end
+	end)
 	refreshVisibility()
 
 	local elapsed = 0
 	RunService.Heartbeat:Connect(function(dt)
-		if player:GetAttribute("DrivingTrain") ~= true then
-			return
-		end
 		elapsed += dt
 		if elapsed < 0.1 then
 			return
 		end
 		elapsed = 0
+
+		local riding = player:GetAttribute("RidingTrainId") ~= nil
+		if riding then
+			refreshTelemetry()
+		else
+			-- Show prominent Drive Train button when stopped nearby in Citizen mode
+			local lead, coach = findActiveTrains()
+			local showDrive = false
+			if lead and lead.PrimaryPart and player.Character then
+				local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+				if hrp and hrp:IsA("BasePart") then
+					local d1 = (hrp.Position - lead.PrimaryPart.Position).Magnitude
+					local d2 = if coach and coach.PrimaryPart
+						then (hrp.Position - coach.PrimaryPart.Position).Magnitude
+						else math.huge
+					local doorsOpen = lead:GetAttribute("TrainDoorsOpen") == true
+					local spd = (lead:GetAttribute("TrainSpeed") :: number?) or 0
+					if math.min(d1, d2) <= 28 and doorsOpen and spd <= 0.1 then
+						showDrive = true
+					end
+				end
+			end
+			driveBtn.Visible = showDrive
+		end
+
+		if player:GetAttribute("DrivingTrain") ~= true then
+			return
+		end
 		local focused = UserInputService:GetFocusedTextBox() ~= nil
 		local wDown = not focused and UserInputService:IsKeyDown(Enum.KeyCode.W)
 		local sDown = not focused

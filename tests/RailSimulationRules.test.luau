@@ -34,6 +34,31 @@ end
 check("reaches cruise speed", peakSpeed > 15.9 and peakSpeed <= Rules.CRUISE_SPEED)
 check("converges cleanly to station berth", arrived and pos == 100 and speed == 0)
 
+-- Monotonic deceleration curve (no accel/brake oscillation)
+local bPos, bSpeed, bArrived = 70, 16, false
+local increasingDuringBrake = false
+local prevSpd = bSpeed
+for _ = 1, 80 do
+	bPos, bSpeed, bArrived = Rules.stepKinematics(bPos, bSpeed, 100, 0.1)
+	if bPos >= 84 and bSpeed > prevSpd + 1e-4 then
+		increasingDuringBrake = true
+	end
+	prevSpd = bSpeed
+	if bArrived then
+		break
+	end
+end
+check("braking approach is monotonic with no inch-worm oscillation", not increasingDuringBrake and bArrived)
+
+-- Rigidly coupled car distances maintain fixed spacing across route bounds
+local l0, c0 = Rules.coupledCarDistances(0, 100)
+local lMid, cMid = Rules.coupledCarDistances(55, 100)
+local lEnd, cEnd = Rules.coupledCarDistances(120, 100)
+check(
+	"coupledCarDistances maintains fixed spacing at start, mid, and end",
+	(l0 - c0) == 22 and (lMid - cMid) == 22 and (lEnd - cEnd) == 22
+)
+
 -- Atomic block reservation & release
 local locks: { [string]: string } = {}
 check("train A reserves B2 and B1 atomically", Rules.tryReserveBlocks(locks, "A", { "B2", "B1" }))

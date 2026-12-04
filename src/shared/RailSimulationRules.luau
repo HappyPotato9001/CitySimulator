@@ -10,6 +10,7 @@ RailSimulationRules.CRUISE_SPEED = 16 -- studs/s
 RailSimulationRules.ACCEL = 4 -- studs/s^2
 RailSimulationRules.BRAKE = 8 -- studs/s^2
 RailSimulationRules.STOP_MARGIN = 4 -- studs before berth marker
+RailSimulationRules.CAR_SPACING = 22 -- rigid stud offset between PowerCar and TrailerCar
 RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
 RailSimulationRules.MAX_TRAINS_NORMAL = 2
 RailSimulationRules.MAX_TRAINS_LOW = 1
@@ -48,16 +49,16 @@ function RailSimulationRules.stepKinematics(
 
 	local cruise = math.max(0, maxSpeed or RailSimulationRules.CRUISE_SPEED)
 	local curSpeed = math.max(0, speed)
-	local stopDist = RailSimulationRules.stoppingDistance(curSpeed)
+	local brakeCeiling = math.sqrt(2 * RailSimulationRules.BRAKE * math.max(0, remaining))
 
 	local nextSpeed: number
-	if remaining <= stopDist + RailSimulationRules.STOP_MARGIN then
+	if curSpeed > brakeCeiling then
 		nextSpeed = math.max(0, curSpeed - RailSimulationRules.BRAKE * clampedDt)
-		if nextSpeed == 0 and remaining > 0.05 then
-			nextSpeed = math.min(2, remaining / clampedDt)
-		end
 	else
-		nextSpeed = math.min(cruise, curSpeed + RailSimulationRules.ACCEL * clampedDt)
+		nextSpeed = math.min(cruise, brakeCeiling, curSpeed + RailSimulationRules.ACCEL * clampedDt)
+	end
+	if nextSpeed < 1.5 and remaining > 0.05 and curSpeed <= 1.5 then
+		nextSpeed = math.min(1.5, remaining / clampedDt)
 	end
 
 	local nextPos = math.min(targetStop, pos + nextSpeed * clampedDt)
@@ -65,6 +66,17 @@ function RailSimulationRules.stepKinematics(
 		return targetStop, 0, true
 	end
 	return nextPos, nextSpeed, false
+end
+
+function RailSimulationRules.coupledCarDistances(
+	leadDist: number,
+	routeLength: number,
+	carSpacing: number?
+): (number, number)
+	local maxLen = math.max(0, routeLength)
+	local spacing = math.min(carSpacing or RailSimulationRules.CAR_SPACING, maxLen)
+	local lead = math.clamp(leadDist, spacing, maxLen)
+	return lead, math.max(0, lead - spacing)
 end
 
 function RailSimulationRules.tryReserveBlocks(

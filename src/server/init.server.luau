@@ -1297,6 +1297,13 @@ bindRF(remotes.EnterVehicle, "EnterVehicle", function(player, vehicleId)
 	if typeof(vehicleId) ~= "string" or #vehicleId == 0 or #vehicleId > 64 then
 		return { ok = false, message = "Invalid vehicle" }
 	end
+	if
+		(vehicleId == "train" or string.sub(vehicleId, 1, 6) == "train_")
+		and RailSimulationService
+		and RailSimulationService.boardPlayer
+	then
+		return RailSimulationService.boardPlayer(player)
+	end
 	return PlayableVehicleService.enterVehicle(player, vehicleId)
 end)
 
