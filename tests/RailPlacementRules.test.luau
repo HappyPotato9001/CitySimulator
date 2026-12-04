@@ -126,4 +126,34 @@ check("ThroughStation pivot offset compensates West platform", oxThru == -10)
 local oxTerm, _, ozTerm = Rules.stationPivotOffset("Terminal")
 check("Terminal pivot offset compensates concourse Z", oxTerm == 0 and ozTerm == -22)
 
+-- Elevation, slope, and elevated road-overpass rules
+check(
+	"isValidElevation accepts 0, 1, 2 and rejects -1/3/1.5",
+	Rules.isValidElevation(0)
+		and Rules.isValidElevation(2)
+		and not Rules.isValidElevation(-1)
+		and not Rules.isValidElevation(3)
+		and not Rules.isValidElevation(1.5)
+)
+check(
+	"elevationHeight returns 0, 12, 24",
+	Rules.elevationHeight(0) == 0 and Rules.elevationHeight(1) == 12 and Rules.elevationHeight(2) == 24
+)
+check(
+	"isSlopeValid allows delta 0/1 and rejects jump 0->2",
+	Rules.isSlopeValid(0, 1) and Rules.isSlopeValid(1, 2) and not Rules.isSlopeValid(0, 2)
+)
+check(
+	"allowsRoadOverpass true only for elevation >= 1",
+	not Rules.allowsRoadOverpass(0) and Rules.allowsRoadOverpass(1) and Rules.allowsRoadOverpass(2)
+)
+local shOver, okOver, errOver = Rules.resolveShapeForRoad("Straight", true, true, 1)
+check(
+	"elevated Straight passes over road without LevelCrossing conversion",
+	shOver == "Straight" and okOver and errOver == nil
+)
+local _, _, ey1 = Rules.placementAnchor(20, 30, 0, "Segment", 1)
+local _, _, ey2 = Rules.placementAnchor(20, 30, 0, "Segment", 2)
+check("elevated placementAnchor raises Y by 12 and 24 studs", ey1 == 12.15 and ey2 == 24.15)
+
 print(string.format("RailPlacementRules: %d checks passed", checks))

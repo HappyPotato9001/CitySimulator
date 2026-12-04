@@ -21,6 +21,9 @@ RailPlacementRules.SMALL_HALT_LENGTH = 14 -- 56 studs
 RailPlacementRules.REFUND_RATE = 0.25
 RailPlacementRules.UNDO_SUPPORTED = false
 RailPlacementRules.MAX_DRAG_SEGMENTS = 32
+RailPlacementRules.ELEVATION_MIN = 0
+RailPlacementRules.ELEVATION_MAX = 2
+RailPlacementRules.ELEVATION_STEP_STUDS = 12
 
 -- Pilot defaults to zero cost and zero upkeep until approved.
 RailPlacementRules.COSTS = {
@@ -214,12 +217,37 @@ function RailPlacementRules.snapHeading(x: number, z: number, existing: { Segmen
 	return fallbackHeading
 end
 
+function RailPlacementRules.isValidElevation(elevation: any): boolean
+	return typeof(elevation) == "number"
+		and elevation == elevation
+		and elevation % 1 == 0
+		and elevation >= RailPlacementRules.ELEVATION_MIN
+		and elevation <= RailPlacementRules.ELEVATION_MAX
+end
+
+function RailPlacementRules.elevationHeight(elevation: number?): number
+	return math.clamp(elevation or 0, RailPlacementRules.ELEVATION_MIN, RailPlacementRules.ELEVATION_MAX)
+		* RailPlacementRules.ELEVATION_STEP_STUDS
+end
+
+function RailPlacementRules.isSlopeValid(elevA: number?, elevB: number?): boolean
+	return math.abs((elevA or 0) - (elevB or 0)) <= 1
+end
+
+function RailPlacementRules.allowsRoadOverpass(elevation: number?): boolean
+	return (elevation or 0) >= 1
+end
+
 function RailPlacementRules.resolveShapeForRoad(
 	shape: string,
 	hasRoad: boolean,
-	roadIsParallel: boolean?
+	roadIsParallel: boolean?,
+	elevation: number?
 ): (string, boolean, string?)
 	if not hasRoad then
+		return shape, true, nil
+	end
+	if RailPlacementRules.allowsRoadOverpass(elevation) then
 		return shape, true, nil
 	end
 	if shape ~= "Straight" then
@@ -235,13 +263,14 @@ function RailPlacementRules.placementAnchor(
 	anchorX: number,
 	anchorZ: number,
 	heading: number,
-	action: string
+	action: string,
+	elevation: number?
 ): (number, number, number)
 	if action == "Station" then
 		local fx, fz = RailPlacementRules.headingVector(heading)
 		return anchorX + fx * 6.5, anchorZ + fz * 6.5, 0.15
 	end
-	return anchorX, anchorZ, 0.15
+	return anchorX, anchorZ, 0.15 + RailPlacementRules.elevationHeight(elevation)
 end
 
 function RailPlacementRules.stationPivotOffset(kind: string?): (number, number, number)

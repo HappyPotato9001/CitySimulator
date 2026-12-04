@@ -70,6 +70,7 @@ local selectedCell: Types.GridCoord? = nil
 local selectedRoadType: string = RoadCatalog.DEFAULT
 local officeTowerRotation = 0
 local railHeading = 0
+local railElevation = 0
 local manualRailRotate = false
 local lastEffectiveRailHeading = 0
 local railGhostKey: string? = nil
@@ -635,7 +636,7 @@ local function styleRailGhost(model: Model, valid: boolean)
 	end
 end
 
-local function buildRailGhost(action: string, kind: string): Model
+local function buildRailGhost(action: string, kind: string, elevation: number?): Model
 	local model: Model
 	if action == "Station" then
 		if kind == "ThroughStation" then
@@ -648,7 +649,7 @@ local function buildRailGhost(action: string, kind: string): Model
 	elseif kind == "LevelCrossing" then
 		model = RailModelKit.buildLevelCrossing("Low")
 	else
-		model = RailModelKit.buildTrackSegment(kind, "Low")
+		model = RailModelKit.buildTrackSegment(kind, "Low", elevation)
 	end
 
 	local primary = model.PrimaryPart
@@ -689,8 +690,16 @@ local function buildRailGhost(action: string, kind: string): Model
 	return model
 end
 
-local function pivotRailGhost(model: Model, action: string, kind: string, x: number, z: number, heading: number)
-	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, action)
+local function pivotRailGhost(
+	model: Model,
+	action: string,
+	kind: string,
+	x: number,
+	z: number,
+	heading: number,
+	elevation: number?
+)
+	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, action, elevation)
 	if action == "Station" then
 		local ox, oy, oz = RailPlacementRules.stationPivotOffset(kind)
 		local worldCenter = GridUtil.gridToWorld(ax, az, 0)
@@ -798,6 +807,8 @@ local function refreshPreview()
 				then railHeading
 				else RailPlacementRules.snapHeading(hoverX, hoverZ, existingSegments, railHeading)
 			lastEffectiveRailHeading = effectiveHeading
+			local elev = if railSpec.action == "Segment" then railElevation else 0
+			local elevName = if elev == 0 then "Ground" elseif elev == 1 then "Low Viaduct" else "High Viaduct"
 
 			if currentTool == "RailStraight" and dragging then
 				local chain, chainHeading = RailPlacementRules.straightChain(
@@ -809,7 +820,8 @@ local function refreshPreview()
 					effectiveHeading
 				)
 				lastEffectiveRailHeading = chainHeading
-				local key = string.format("chain|%d,%d|%d,%d|%d", dragStartX, dragStartZ, hoverX, hoverZ, chainHeading)
+				local key =
+					string.format("chain|%d,%d|%d,%d|%d|%d", dragStartX, dragStartZ, hoverX, hoverZ, chainHeading, elev)
 				if railGhostKey == key and #railGhostModels > 0 then
 					return
 				end
@@ -822,7 +834,7 @@ local function refreshPreview()
 					local hasRoadHere = clientHasRoadAt(seg.x, seg.z)
 					local parallel = hasRoadHere and clientRoadIsParallel(seg.x, seg.z, seg.heading)
 					local effShape, shapeOk, shapeErr =
-						RailPlacementRules.resolveShapeForRoad("Straight", hasRoadHere, parallel)
+						RailPlacementRules.resolveShapeForRoad("Straight", hasRoadHere, parallel, elev)
 					local segCells = RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, effShape)
 					local inMap = RailPlacementRules.inBounds(segCells, Config.MAP_CELLS)
 					local segValid = inMap and shapeOk
@@ -832,16 +844,21 @@ local function refreshPreview()
 							firstReason = shapeErr or "Outside map bounds"
 						end
 					end
-					local ghost = buildRailGhost("Segment", effShape)
-					ghost.Name = "Ghost_" .. effShape
-					pivotRailGhost(ghost, "Segment", effShape, seg.x, seg.z, seg.heading)
+					local ghost = buildRailGhost("Segment", effShape, elev)
+					ghost.Name = string.format("Ghost_%s_%d", effShape, elev)
+					pivotRailGhost(ghost, "Segment", effShape, seg.x, seg.z, seg.heading, elev)
 					styleRailGhost(ghost, segValid)
 					ghost.Parent = previewFolder
 					table.insert(railGhostModels, ghost)
 				end
 				local text = if firstReason
-					then string.format("%s · %d segments · %s", railSpec.label, #chain, firstReason)
-					else string.format("%s · %d segments · Release to build", railSpec.label, #chain)
+					then string.format("%s (%s) · %d · %s", railSpec.label, elevName, #chain, firstReason)
+					else string.format(
+						"%s (%s) · %d segments · Release to build",
+						railSpec.label,
+						elevName,
+						#chain
+					)
 				showCostBillboard(hoverX, hoverZ, text, allValid)
 				return
 			end
@@ -852,7 +869,8 @@ local function refreshPreview()
 			if railSpec.action == "Segment" then
 				local hasRoadHere = clientHasRoadAt(hoverX, hoverZ)
 				local parallel = hasRoadHere and clientRoadIsParallel(hoverX, hoverZ, effectiveHeading)
-				effKind, roadOk, roadErr = RailPlacementRules.resolveShapeForRoad(railSpec.kind, hasRoadHere, parallel)
+				effKind, roadOk, roadErr =
+					RailPlacementRules.resolveShapeForRoad(railSpec.kind, hasRoadHere, parallel, elev)
 			end
 			local cells = if railSpec.action == "Station"
 				then RailPlacementRules.stationFootprint(hoverX, hoverZ, effectiveHeading, effKind)
@@ -869,22 +887,24 @@ local function refreshPreview()
 			end
 			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS) and roadOk and not blocked
 			local key = string.format(
-				"single|%s|%s|%d|%d,%d|%s",
+				"single|%s|%s|%d|%d,%d|%d|%s",
 				currentTool,
 				effKind,
 				effectiveHeading,
 				hoverX,
 				hoverZ,
+				elev,
 				tostring(valid)
 			)
 			if railGhostKey == key and #railGhostModels > 0 then
 				return
 			end
 			ensurePreviewFolder()
-			local reused = #railGhostModels == 1 and railGhostModels[1].Name == ("Ghost_" .. effKind)
+			local ghostTag = string.format("Ghost_%s_%d", effKind, elev)
+			local reused = #railGhostModels == 1 and railGhostModels[1].Name == ghostTag
 			if reused then
 				local ghost = railGhostModels[1]
-				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading)
+				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading, elev)
 				styleRailGhost(ghost, valid)
 				railGhostKey = key
 				if costLabel then
@@ -895,9 +915,9 @@ local function refreshPreview()
 				clearPreview()
 				ensurePreviewFolder()
 				railGhostKey = key
-				local ghost = buildRailGhost(railSpec.action, effKind)
-				ghost.Name = "Ghost_" .. effKind
-				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading)
+				local ghost = buildRailGhost(railSpec.action, effKind, elev)
+				ghost.Name = ghostTag
+				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading, elev)
 				styleRailGhost(ghost, valid)
 				ghost.Parent = previewFolder
 				table.insert(railGhostModels, ghost)
@@ -906,6 +926,12 @@ local function refreshPreview()
 				then roadErr
 				elseif effKind == "LevelCrossing" then string.format(
 					"Level Crossing · %d° · Auto on road",
+					effectiveHeading
+				)
+				elseif railSpec.action == "Segment" then string.format(
+					"%s · %s · %d° · Q/E height · [ ] rotate",
+					railSpec.label,
+					elevName,
 					effectiveHeading
 				)
 				elseif valid then string.format("%s · %d° · [ ] rotate", railSpec.label, effectiveHeading)
@@ -1024,7 +1050,8 @@ local function finishDrag()
 						dragStartX,
 						dragStartZ,
 						lastEffectiveRailHeading,
-						"Straight"
+						"Straight",
+						railElevation
 					)
 				end
 				return remotes.PlaceRail:InvokeServer(
@@ -1032,7 +1059,8 @@ local function finishDrag()
 					dragStartX,
 					dragStartZ,
 					lastEffectiveRailHeading,
-					string.format("%d,%d", targetX, targetZ)
+					string.format("%d,%d", targetX, targetZ),
+					railElevation
 				)
 			end
 			if currentTool == "Road" then
@@ -1313,7 +1341,8 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						gx,
 						gz,
 						lastEffectiveRailHeading,
-						railSpec.kind
+						railSpec.kind,
+						if railSpec.action == "Segment" then railElevation else 0
 					)
 				end)
 				busy = false
@@ -1707,6 +1736,19 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			manualRailRotate = true
 			railHeading = (railHeading + if Keybinds.matches("rotateRight", input.KeyCode) then 90 else 270) % 360
 			refreshPreview()
+		elseif
+			RAIL_TOOLS[currentTool]
+			and RAIL_TOOLS[currentTool].action == "Segment"
+			and (
+				input.KeyCode == Enum.KeyCode.E
+				or input.KeyCode == Enum.KeyCode.PageUp
+				or input.KeyCode == Enum.KeyCode.Q
+				or input.KeyCode == Enum.KeyCode.PageDown
+			)
+		then
+			local delta = if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.PageUp then 1 else -1
+			railElevation = math.clamp(railElevation + delta, 0, 2)
+			refreshPreview()
 		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
 			local order = RoadCatalog.ORDER
 			local idx = 1
@@ -1761,6 +1803,7 @@ function PlacementController.setTool(tool: Types.ToolId)
 	end
 	currentTool = tool
 	manualRailRotate = false
+	railElevation = 0
 	dragging = false
 	if tool ~= "Road" then
 		multiSegmentMode = false

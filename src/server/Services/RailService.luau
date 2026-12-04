@@ -47,16 +47,18 @@ local function ensureRailFolder(): Folder
 	return created
 end
 
-local function spawnSegmentModel(tag: string, x: number, z: number, heading: number, shape: string)
+local function spawnSegmentModel(tag: string, x: number, z: number, heading: number, shape: string, elevation: number?)
 	if modelsByTag[tag] then
 		modelsByTag[tag]:Destroy()
 	end
+	local elev = math.clamp(elevation or 0, 0, 2)
 	local model = if shape == "LevelCrossing"
 		then RailModelKit.buildLevelCrossing("Medium")
-		else RailModelKit.buildTrackSegment(shape, "Medium")
+		else RailModelKit.buildTrackSegment(shape, "Medium", elev)
 	model.Name = tag
 	model:SetAttribute("RailShape", shape)
-	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, "Segment")
+	model:SetAttribute("RailElevation", elev)
+	local ax, az, ay = RailPlacementRules.placementAnchor(x, z, heading, "Segment", elev)
 	local world = GridUtil.gridToWorld(ax, az, ay)
 	model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
 	model.Parent = ensureRailFolder()
@@ -181,17 +183,20 @@ local function insertSegment(
 	heading: number,
 	shape: string,
 	externalOccupied: { [string]: any }?,
-	deferSync: boolean?
+	deferSync: boolean?,
+	elevation: number?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
+	local elev = elevation or 0
 	if
 		not isFiniteInt(x)
 		or not isFiniteInt(z)
 		or not RailPlacementRules.VALID_HEADINGS[heading]
 		or typeof(shape) ~= "string"
 		or not RailPlacementRules.VALID_SHAPES[shape]
+		or not RailPlacementRules.isValidElevation(elev)
 	then
 		return { ok = false, message = "Invalid rail track parameters" }
 	end
@@ -205,9 +210,19 @@ local function insertSegment(
 	local roadParallel = hasRoadHere
 		and (RoadService.hasRoad(x + fx, z + fz) or RoadService.hasRoad(x - fx, z - fz))
 		and not (RoadService.hasRoad(x + rx, z + rz) or RoadService.hasRoad(x - rx, z - rz))
-	local effectiveShape, shapeOk, shapeErr = RailPlacementRules.resolveShapeForRoad(shape, hasRoadHere, roadParallel)
+	local effectiveShape, shapeOk, shapeErr =
+		RailPlacementRules.resolveShapeForRoad(shape, hasRoadHere, roadParallel, elev)
 	if not shapeOk then
 		return { ok = false, message = shapeErr or "Cannot cross road here" }
+	end
+
+	local candRef: RailPlacementRules.SegmentRef = { x = x, z = z, heading = heading, shape = effectiveShape }
+	for _, existing in segments do
+		if RailPlacementRules.areConnected(candRef, existing :: any) then
+			if not RailPlacementRules.isSlopeValid(elev, existing.elevation) then
+				return { ok = false, message = "Elevation step too steep (max 1 level per track)" }
+			end
+		end
 	end
 
 	local cells = RailPlacementRules.segmentFootprint(x, z, heading, effectiveShape)
@@ -217,7 +232,8 @@ local function insertSegment(
 	if segmentCenters[cellKey(x, z)] then
 		return { ok = false, message = "A rail track already occupies this cell" }
 	end
-	if hasConflict(cells, externalOccupied, effectiveShape == "LevelCrossing", true) then
+	local allowRoad = effectiveShape == "LevelCrossing" or RailPlacementRules.allowsRoadOverpass(elev)
+	if hasConflict(cells, externalOccupied, allowRoad, true) then
 		return { ok = false, message = "Space is occupied by another road, building, or station" }
 	end
 
@@ -234,15 +250,19 @@ local function insertSegment(
 		z = z,
 		heading = heading,
 		shape = effectiveShape,
+		elevation = if elev > 0 then elev else nil,
 	})
-	spawnSegmentModel(tag, x, z, heading, effectiveShape)
+	spawnSegmentModel(tag, x, z, heading, effectiveShape, elev)
 	if not deferSync then
 		RailSimulationService.syncShuttleForStations(stations, segments)
 		graphRevision += 1
 	end
 	return {
 		ok = true,
-		message = if effectiveShape == "LevelCrossing" then "Level crossing placed" else "Rail track placed",
+		message = if effectiveShape == "LevelCrossing"
+			then "Level crossing placed"
+			elseif elev >= 1 then string.format("Elevated rail (L%d) placed", elev)
+			else "Rail track placed",
 	}
 end
 
@@ -251,9 +271,10 @@ function RailService.placeSegment(
 	z: number,
 	heading: number,
 	shape: string,
-	externalOccupied: { [string]: any }?
+	externalOccupied: { [string]: any }?,
+	elevation: number?
 ): Types.ActionResult
-	return insertSegment(x, z, heading, shape, externalOccupied, false)
+	return insertSegment(x, z, heading, shape, externalOccupied, false, elevation)
 end
 
 function RailService.placeSegmentChain(
@@ -262,17 +283,20 @@ function RailService.placeSegmentChain(
 	endX: number,
 	endZ: number,
 	fallbackHeading: number,
-	externalOccupied: { [string]: any }?
+	externalOccupied: { [string]: any }?,
+	elevation: number?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
+	local elev = elevation or 0
 	if
 		not isFiniteInt(startX)
 		or not isFiniteInt(startZ)
 		or not isFiniteInt(endX)
 		or not isFiniteInt(endZ)
 		or not RailPlacementRules.VALID_HEADINGS[fallbackHeading]
+		or not RailPlacementRules.isValidElevation(elev)
 	then
 		return { ok = false, message = "Invalid rail chain parameters" }
 	end
@@ -288,7 +312,7 @@ function RailService.placeSegmentChain(
 	local crossings = 0
 	local lastErr: string? = nil
 	for _, seg in chain do
-		local res = insertSegment(seg.x, seg.z, seg.heading, seg.shape, externalOccupied, true)
+		local res = insertSegment(seg.x, seg.z, seg.heading, seg.shape, externalOccupied, true, elev)
 		if res.ok then
 			placed += 1
 			if res.message == "Level crossing placed" then
@@ -449,7 +473,7 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 		reserveFootprint(cells, tag)
 		segmentCenters[cellKey(seg.x, seg.z)] = tag
 		table.insert(segments, table.clone(seg))
-		spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape)
+		spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape, seg.elevation)
 	end
 	for _, stn in rail.stations do
 		local cells = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, stn.kind)

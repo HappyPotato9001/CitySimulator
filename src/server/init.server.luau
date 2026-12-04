@@ -20,6 +20,7 @@ local ReleaseConfig = require(Shared:WaitForChild("ReleaseConfig"))
 local Log = require(Shared:WaitForChild("Log"))
 local Types = require(Shared:WaitForChild("Types"))
 local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
+local RailPlacementRules = require(Shared:WaitForChild("RailPlacementRules"))
 
 local Services = script:WaitForChild("Services")
 
@@ -1482,7 +1483,7 @@ bindRF(remotes.PlaceOfficeTower, "PlaceOfficeTower", function(player, x, z, rota
 	return result
 end)
 
-bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, kindOrShape)
+bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, kindOrShape, elevation)
 	if not ReleaseConfig.ENABLE_TRAINS or not RailService then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
@@ -1501,9 +1502,13 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 	then
 		return { ok = false, message = "Invalid rail placement arguments" }
 	end
+	local elev = if elevation == nil then 0 else elevation
+	if not RailPlacementRules.isValidElevation(elev) then
+		return { ok = false, message = "Invalid rail elevation" }
+	end
 	local result: Types.ActionResult
 	if action == "Segment" then
-		result = RailService.placeSegment(x, z, heading, kindOrShape)
+		result = RailService.placeSegment(x, z, heading, kindOrShape, nil, elev :: number)
 	elseif action == "Chain" then
 		local exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
 		local ex = if exStr then tonumber(exStr) else nil
@@ -1520,7 +1525,7 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(_player, action, x, z, heading, 
 		then
 			return { ok = false, message = "Invalid rail chain coordinates" }
 		end
-		result = RailService.placeSegmentChain(x, z, ex, ez, heading)
+		result = RailService.placeSegmentChain(x, z, ex, ez, heading, nil, elev :: number)
 	elseif action == "Station" then
 		result = RailService.placeStation(x, z, heading, kindOrShape)
 	elseif action == "Demolish" then

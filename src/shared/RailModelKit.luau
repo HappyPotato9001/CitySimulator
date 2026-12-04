@@ -848,8 +848,14 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 	return model, count
 end
 
-function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.QualityTier?): (Model, number)
+function RailModelKit.buildTrackSegment(
+	shape: string,
+	tier: RailModelRules.QualityTier?,
+	elevation: number?
+): (Model, number)
 	local t = resolveTier(tier)
+	local elev = math.clamp(elevation or 0, 0, 2)
+	local elevH = elev * 12
 	local model = Instance.new("Model")
 	model.Name = "RailTrack_" .. shape
 	local count = 0
@@ -860,10 +866,11 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 
 	local cellLen = Config.GRID_SIZE
 	local half = cellLen * 0.5
+	local deckMat = if elev >= 1 then Enum.Material.Concrete else Enum.Material.Slate
+	local deckColor = if elev >= 1 then CONCRETE else SLEEPER
 	if shape == "CurveLeft" or shape == "CurveRight" then
 		local sign = if shape == "CurveRight" then 1 else -1
-		local anchor =
-			add("Ballast", Vector3.new(6.8, 0.3, cellLen + 0.25), CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
+		local anchor = add("Ballast", Vector3.new(6.8, 0.3, cellLen + 0.25), CFrame.new(0, 0.15, 0), deckColor, deckMat)
 		model.PrimaryPart = anchor
 		if t == "Far" then
 			add(
@@ -880,6 +887,15 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 		for _, rx in { -2, 2 } do
 			add("Rail", Vector3.new(0.18, 0.26, cellLen + 0.25), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal)
 		end
+		if elev >= 1 then
+			add(
+				"Pier",
+				Vector3.new(2.8, elevH, 2.8),
+				CFrame.new(0, -elevH * 0.5 - 0.35, 0),
+				CONCRETE,
+				Enum.Material.Concrete
+			)
+		end
 		local arcCenter = Vector3.new(sign * half, 0, -half)
 		local arcSteps = 3
 		for stepIdx = 1, arcSteps do
@@ -891,7 +907,7 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 			local chordLen = (p1 - p0).Magnitude + 0.2
 			local mid = (p0 + p1) * 0.5
 			local cf = CFrame.lookAt(mid, p1)
-			add("Ballast", Vector3.new(6.8, 0.3, chordLen), cf * CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
+			add("Ballast", Vector3.new(6.8, 0.3, chordLen), cf * CFrame.new(0, 0.15, 0), deckColor, deckMat)
 			for _, rx in { -2, 2 } do
 				local rRad = half - sign * rx
 				local rp0 = arcCenter + Vector3.new(-sign * rRad * math.cos(a0), 0, -rRad * math.sin(a0))
@@ -920,7 +936,8 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 	end
 
 	local len = cellLen + 0.25
-	local ballast = add("Ballast", Vector3.new(6.8, 0.3, len), CFrame.new(0, 0.15, 0), SLEEPER, Enum.Material.Slate)
+	local deckSize = if elev >= 1 then Vector3.new(7.4, 0.5, len) else Vector3.new(6.8, 0.3, len)
+	local ballast = add("Ballast", deckSize, CFrame.new(0, 0.15, 0), deckColor, deckMat)
 	model.PrimaryPart = ballast
 
 	if t == "Far" then
@@ -932,7 +949,26 @@ function RailModelKit.buildTrackSegment(shape: string, tier: RailModelRules.Qual
 		add("Rail", Vector3.new(0.18, 0.26, len), CFrame.new(rx, 0.45, 0), STEEL, Enum.Material.Metal)
 	end
 
-	local sleepers = if t == "Low" then 1 elseif t == "Medium" then 4 else 6
+	if elev >= 1 then
+		add(
+			"Pier",
+			Vector3.new(2.8, elevH, 2.8),
+			CFrame.new(0, -elevH * 0.5 - 0.35, 0),
+			CONCRETE,
+			Enum.Material.Concrete
+		)
+		if t == "Medium" or t == "High" then
+			for _, px in { -3.5, 3.5 } do
+				add("Parapet", Vector3.new(0.4, 1.3, len), CFrame.new(px, 0.65, 0), CONCRETE, Enum.Material.Concrete)
+			end
+		end
+	end
+
+	local sleepers = if elev >= 1
+		then (if t == "Low" then 0 elseif t == "Medium" then 1 else 3)
+		elseif t == "Low" then 1
+		elseif t == "Medium" then 4
+		else 6
 	for s = 1, sleepers do
 		local zOff = -len * 0.4 + (s - 1) * (len * 0.8 / math.max(1, sleepers - 1))
 		if sleepers == 1 then
