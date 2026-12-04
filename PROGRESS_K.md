@@ -579,4 +579,9 @@ RailSimulationRules: 18 checks passed
 - Fixed Cab HUD left-button clipping (`N (Coast)`) in `src/client/UI/RailHud.luau` (`driverBounds.MaxSize` widened to `880×142`, default `Left` alignment with guarded centering) and hid the Citizen `"WASD walk · F interact · M Manager"` prompt while `RidingTrainId ~= nil` in `src/client/Controllers/GameplayModeController.luau`.
 - Studio visual checks remain **Not run** (`TEST_PLAN.md`).
 
+## Japanese Railway Operations & Train Behavior (`ENABLE_TRAINS`)
+- Added timetable & recovery helpers (`scheduleStatus`, `resolveDwellDuration`, `MIN_DWELL = 3`), multi-stage feathered station braking in `stepKinematics`, authentic 6-stage dwell & terminal cab-changeover sequence (`stepDwellPhase`: `Settling -> Boarding -> DoorsClosing -> Confirming -> Turnaround -> Ready`), 4-aspect Japanese signal speed steps (`CLEAR` / `REDUCED` 75% / `CAUTION` 50% / `STOP`), and `LOCAL`/`EXPRESS` stopping rules (`shouldStopAtStation`) in `src/shared/RailSimulationRules.luau` & `src/shared/RailDriverRules.luau`.
+- Wired `RailSimulationService.luau` to execute the full station dwell cycle, flip train headlamps/tail lamps during terminal `"Cab Changeover"` (`Turnaround`), enforce strict door traction interlocks, and populate train/station `DestBoard` `SurfaceGui`s plus HUD schedule/service attributes (`TrainScheduleStatus`, `TrainDwellStatus`, `TrainServicePattern`, `TrainDepartsIn`).
+- Added silent-safe `FeedbackSounds.railBell = ""` slot and transition-guarded hook + `"REDUCED"` aspect badge in `TrainHudController.luau` & `RailHud.luau`. Studio runtime checks remain **Not run** (`TEST_PLAN.md`).
+
 

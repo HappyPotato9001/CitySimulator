@@ -178,7 +178,9 @@ function RailDriverRules.stepTrainPhysics(
 	local aspect = o.signalAspect or "CLEAR"
 	local limit = math.min(RailDriverRules.CRUISE_SPEED, o.speedLimit or RailDriverRules.CRUISE_SPEED)
 	if aspect == "YELLOW" or aspect == "CAUTION" then
-		limit = math.min(limit, RailDriverRules.YELLOW_SPEED_LIMIT)
+		limit = math.min(limit, RailDriverRules.CRUISE_SPEED * 0.5)
+	elseif aspect == "REDUCED" then
+		limit = math.min(limit, RailDriverRules.CRUISE_SPEED * 0.75)
 	end
 	local stopDist = (curSpeed * curSpeed) / (2 * RailDriverRules.BRAKE)
 	local atpStop = (aspect == "RED" or aspect == "STOP")

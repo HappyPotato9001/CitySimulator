@@ -33,6 +33,13 @@ export type TrainRuntime = {
 	routeLength: number,
 	dwellSeconds: number,
 	dwellTimer: number,
+	boardDuration: number,
+	dwellPhase: RailSimulationRules.DwellPhase,
+	dwellStatus: string,
+	scheduleStatus: string,
+	scheduledDeparture: number?,
+	lastDeparture: number?,
+	servicePattern: RailSimulationRules.ServicePattern,
 	state: TrainState,
 	doorsOpen: boolean,
 	ownedBlocks: { string },
@@ -74,6 +81,38 @@ local activePlatformSide = -1
 local currentCurveLimit = RailDriverRules.CRUISE_SPEED
 local safeEscapePos: Vector3? = nil
 local hooksConnected = false
+local simClock = 0
+
+local function setDestBoardText(part: BasePart, face: Enum.NormalId, text: string)
+	if part:GetAttribute("BoardText") == text then
+		return
+	end
+	part:SetAttribute("BoardText", text)
+	local sg = part:FindFirstChild("BoardGui")
+	if not sg or not sg:IsA("SurfaceGui") then
+		local created = Instance.new("SurfaceGui")
+		created.Name = "BoardGui"
+		created.Face = face
+		created.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		created.PixelsPerStud = 36
+		created.Parent = part
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "Text"
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = Color3.fromRGB(22, 24, 28)
+		lbl.BackgroundTransparency = 0.1
+		lbl.BorderSizePixel = 0
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextScaled = true
+		lbl.TextColor3 = Color3.fromRGB(245, 178, 56)
+		lbl.Parent = created
+		sg = created
+	end
+	local lbl = (sg :: Instance):FindFirstChild("Text")
+	if lbl and lbl:IsA("TextLabel") then
+		lbl.Text = text
+	end
+end
 
 local function clearOccupantState(player: Player)
 	local rec = occupants[player]
@@ -192,6 +231,7 @@ function RailSimulationService.clearAll()
 	trains = {}
 	blockLocks = {}
 	nextTrainSeq = 0
+	simClock = 0
 end
 
 function RailSimulationService.getActiveCount(): number
@@ -220,6 +260,11 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 		return nil
 	end
 	local dwell = math.clamp(dwellSeconds or RailSimulationRules.DEFAULT_DWELL, 3, 30)
+	local servicePattern: RailSimulationRules.ServicePattern = if string.find(string.lower(lineId), "express")
+			~= nil
+		then "EXPRESS"
+		else "LOCAL"
+	local boardDur = math.max(1.0, dwell - RailSimulationRules.DOOR_CLOSE_WARN_TIME)
 	trains[id] = {
 		id = id,
 		lineId = lineId,
@@ -228,7 +273,14 @@ function RailSimulationService.spawnShuttle(lineId: string, routeLength: number,
 		direction = 1,
 		routeLength = routeLength,
 		dwellSeconds = dwell,
-		dwellTimer = dwell,
+		dwellTimer = boardDur,
+		boardDuration = dwell,
+		dwellPhase = "Boarding",
+		dwellStatus = "Boarding",
+		scheduleStatus = "On Time",
+		scheduledDeparture = simClock + dwell,
+		lastDeparture = nil,
+		servicePattern = servicePattern,
 		state = "Dwelling",
 		doorsOpen = true,
 		ownedBlocks = { startBlock },
@@ -251,6 +303,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 	if clampedDt <= 0 then
 		return
 	end
+	simClock += clampedDt
 	for _, train in trains do
 		local minLead, maxLead, fits = RailSimulationRules.travelBounds(train.routeLength)
 		local curveLim = RailSimulationRules.CRUISE_SPEED
@@ -270,10 +323,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			local dirSign = if driverReverser == 0 then train.direction else driverReverser
 			local targetDist = if dirSign >= 0 then maxLead else minLead
 			local remDist = math.max(0, math.abs(targetDist - train.distance))
-			local sigAspect = if train.state == "Held" or remDist <= 4
-				then "STOP"
-				elseif remDist <= RailSimulationRules.stoppingDistance(train.speed) + 22 then "CAUTION"
-				else "CLEAR"
+			local sigAspect = RailSimulationRules.resolveSignalAspect(remDist, train.speed, train.state == "Held")
 
 			local nextSpd, ebLatched, atpAct, deadmanAct =
 				RailDriverRules.stepTrainPhysics(train.speed, driverThrottle, driverBrake, clampedDt, {
@@ -303,43 +353,100 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			else
 				train.distance = nextDist
 			end
+			train.dwellStatus = if train.doorsOpen
+				then "Boarding"
+				elseif doorProgress > 0.02 then "Doors Closing"
+				elseif nextSpd > 0.05 then "Running"
+				else "Stopped"
 			train.state = if nextSpd > 0.05 then "Running" else "Dwelling"
 		elseif train.state == "Dwelling" then
-			train.dwellTimer -= clampedDt
-			if train.dwellTimer <= 0 then
+			train.speed = 0
+			local prevPhase = train.dwellPhase
+			local nextPhase, nextTimer, wantDoors, statusTxt = RailSimulationRules.stepDwellPhase(
+				train.dwellPhase,
+				train.dwellTimer,
+				clampedDt,
+				true,
+				doorProgress,
+				train.boardDuration
+			)
+			train.dwellPhase = nextPhase
+			train.dwellTimer = nextTimer
+			train.doorsOpen = wantDoors
+			train.dwellStatus = statusTxt
+			if prevPhase ~= "DoorsClosing" and nextPhase == "DoorsClosing" then
+				for _, m in shuttleModels do
+					if m.Name == "RailPowerCar" then
+						m:SetAttribute("TrainDoorBell", simClock)
+					end
+				end
+			end
+			if prevPhase ~= "Turnaround" and nextPhase == "Turnaround" then
+				-- Flip travel direction during cab changeover so headlamps & tail lamps swap before departure.
+				train.direction = -train.direction
+			end
+			if nextPhase == "Ready" then
 				local targetBlock = train.lineId .. ":shuttle"
 				if RailSimulationRules.tryReserveBlocks(blockLocks, train.id, { targetBlock }) then
 					train.doorsOpen = false
 					train.state = "Running"
+					train.dwellStatus = "Running"
+					train.lastDeparture = simClock
+					local schStatus = RailSimulationRules.scheduleStatus(simClock, train.scheduledDeparture)
+					train.scheduleStatus = schStatus
 					table.insert(train.ownedBlocks, targetBlock)
 				else
 					train.state = "Held"
+					train.dwellStatus = "Held at Signal"
 				end
 			end
 		elseif train.state == "Held" then
+			train.speed = 0
+			train.doorsOpen = false
+			train.dwellStatus = "Held at Signal"
 			local targetBlock = train.lineId .. ":shuttle"
 			if RailSimulationRules.tryReserveBlocks(blockLocks, train.id, { targetBlock }) then
 				train.doorsOpen = false
 				train.state = "Running"
+				train.dwellStatus = "Running"
+				train.lastDeparture = simClock
 				table.insert(train.ownedBlocks, targetBlock)
 			end
 		elseif train.state == "Running" then
-			if doorProgress > 0.02 then
+			if train.doorsOpen or doorProgress > 0.02 then
 				train.speed = 0
 			else
+				local targetDist = if train.direction == 1 then maxLead else minLead
+				local remDist = math.max(0, math.abs(targetDist - train.distance))
+				local sigAspect = RailSimulationRules.resolveSignalAspect(remDist, train.speed, false)
+				local speedLim = math.min(curveLim, RailSimulationRules.signalSpeedLimit(sigAspect, curveLim))
 				local travelLen = if fits then math.max(0, maxLead - minLead) else 0
 				local progress = if train.direction == 1 then (train.distance - minLead) else (maxLead - train.distance)
 				local nextProg, nextSpd, arrived =
-					RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt, curveLim)
+					RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt, speedLim)
 				train.speed = nextSpd
+				train.dwellStatus = "Running"
 				wheelDistance += nextSpd * clampedDt * train.direction
 				train.distance = if train.direction == 1 then (minLead + nextProg) else (maxLead - nextProg)
 				if arrived then
-					train.direction = -train.direction
+					local prevSched = train.scheduledDeparture
+					local schedText = RailSimulationRules.scheduleStatus(simClock, prevSched)
+					train.scheduleStatus = schedText
+					local nextSched = RailSimulationRules.nextDepartureTime(
+						simClock,
+						train.dwellSeconds,
+						train.dwellSeconds * 2,
+						train.lastDeparture
+					)
+					train.scheduledDeparture = nextSched
+					train.boardDuration =
+						RailSimulationRules.resolveDwellDuration(simClock, nextSched, train.dwellSeconds)
 					train.state = "Dwelling"
-					train.dwellTimer = train.dwellSeconds
-					train.doorsOpen = true
-					local keepBlock = if train.direction == 1 then train.lineId .. ":0" else train.lineId .. ":end"
+					train.dwellPhase = "Settling"
+					train.dwellTimer = RailSimulationRules.ARRIVE_SETTLE_TIME
+					train.doorsOpen = false
+					train.dwellStatus = "Arriving"
+					local keepBlock = if train.direction == 1 then train.lineId .. ":end" else train.lineId .. ":0"
 					RailSimulationRules.releaseBlocks(blockLocks, train.id, nil)
 					RailSimulationRules.tryReserveBlocks(blockLocks, train.id, { keepBlock })
 					train.ownedBlocks = { keepBlock }
@@ -689,21 +796,18 @@ local function mountShuttle(
 		local signedBerthOff = if distToEnd <= distToStart then (leadDist - maxLeadPos) else (minLeadPos - leadDist)
 		local stopMsg, stopGrade = RailDriverRules.stopPositionGrade(signedBerthOff, runtime.speed)
 		local _, stopAligned = RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
-		local signalAspect = if runtime.state == "Held" or remDist <= 4
-			then "STOP"
-			elseif remDist <= RailSimulationRules.stoppingDistance(runtime.speed) + 22 then "CAUTION"
-			else "CLEAR"
+		local signalAspect = RailSimulationRules.resolveSignalAspect(remDist, runtime.speed, runtime.state == "Held")
+		local speedLim =
+			math.min(currentCurveLimit, RailSimulationRules.signalSpeedLimit(signalAspect, currentCurveLimit))
 		local nextStationName = if travelDir >= 0
 			then (endLabel or "East Terminus")
 			else (startLabel or "West Terminus")
+		local departsIn = if runtime.scheduledDeparture
+			then math.max(0, math.ceil(runtime.scheduledDeparture - simClock))
+			else 0
 
 		leadCar:SetAttribute("TrainSpeed", runtime.speed)
-		leadCar:SetAttribute(
-			"TrainSpeedLimit",
-			if signalAspect == "CAUTION"
-				then math.min(currentCurveLimit, RailDriverRules.YELLOW_SPEED_LIMIT)
-				else currentCurveLimit
-		)
+		leadCar:SetAttribute("TrainSpeedLimit", speedLim)
 		leadCar:SetAttribute("TrainDirection", travelDir)
 		leadCar:SetAttribute("TrainReverser", driverReverser)
 		leadCar:SetAttribute("TrainDoorsOpen", runtime.doorsOpen)
@@ -714,6 +818,10 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainName", "Express Shuttle")
 		leadCar:SetAttribute("TrainNextStation", nextStationName)
 		leadCar:SetAttribute("TrainNextDistance", remDist)
+		leadCar:SetAttribute("TrainScheduleStatus", runtime.scheduleStatus)
+		leadCar:SetAttribute("TrainDwellStatus", runtime.dwellStatus)
+		leadCar:SetAttribute("TrainServicePattern", runtime.servicePattern)
+		leadCar:SetAttribute("TrainDepartsIn", departsIn)
 		leadCar:SetAttribute("TrainAtBerth", stopAligned)
 		leadCar:SetAttribute("TrainStopOffset", signedBerthOff)
 		leadCar:SetAttribute("TrainStopGrade", stopGrade)
@@ -722,6 +830,34 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainAtpActive", driverAtpActive)
 		leadCar:SetAttribute("TrainDeadmanWarn", driverDeadmanActive)
 		leadCar:SetAttribute("TrainEmergencyLatched", driverEmergencyLatched)
+		for _, desc in leadCar:GetDescendants() do
+			if desc:IsA("BasePart") and desc.Name == "DestBoard" then
+				setDestBoardText(
+					desc,
+					Enum.NormalId.Front,
+					string.format("%s · %s", runtime.servicePattern, nextStationName)
+				)
+			end
+		end
+		local cityFolder = Workspace:FindFirstChild(Config.FOLDER_CITY)
+		local railFolder = if cityFolder then cityFolder:FindFirstChild("Rail") else nil
+		if railFolder then
+			local boardText = if runtime.state == "Dwelling"
+				then string.format(
+					"%s -> %s\n%s · %s · %02ds",
+					runtime.servicePattern,
+					nextStationName,
+					runtime.scheduleStatus,
+					runtime.dwellStatus,
+					departsIn
+				)
+				else string.format("%s -> %s\n%s", runtime.servicePattern, nextStationName, runtime.scheduleStatus)
+			for _, desc in railFolder:GetDescendants() do
+				if desc:IsA("BasePart") and desc.Name == "DestBoard" and not desc:IsDescendantOf(leadCar) then
+					setDestBoardText(desc, Enum.NormalId.Front, boardText)
+				end
+			end
+		end
 		updateHeadlamps(travelDir, leadCf)
 		if prompt then
 			prompt.ActionText = if activeDriver ~= nil then "Board Train" else "Drive Train"

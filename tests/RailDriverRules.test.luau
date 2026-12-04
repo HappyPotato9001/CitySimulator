@@ -80,7 +80,11 @@ check("EB stays latched under brake and releases in Neutral once stopped", ebSti
 
 local spdRed, _, atpRed = Rules.stepTrainPhysics(12, 1.0, 0, 0.25, { signalAspect = "RED" })
 local spdYel, _, atpYel = Rules.stepTrainPhysics(14, 1.0, 0, 0.25, { signalAspect = "YELLOW" })
-check("ATP enforces RED stop braking and YELLOW speed restriction", atpRed and spdRed < 12 and atpYel and spdYel < 14)
+local spdReduced, _, atpReduced = Rules.stepTrainPhysics(15, 1.0, 0, 0.25, { signalAspect = "REDUCED" })
+check(
+	"ATP enforces RED stop, YELLOW (50%) and REDUCED (75%) speed steps",
+	atpRed and spdRed < 12 and atpYel and spdYel < 14 and atpReduced and spdReduced < 15
+)
 
 local spdDead, _, _, deadWarn = Rules.stepTrainPhysics(10, 1.0, 0, 0.25, { inputAge = 1.2 })
 check("deadman timeout triggers warning and service brake", deadWarn and spdDead < 10)

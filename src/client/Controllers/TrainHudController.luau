@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
+local FeedbackSounds = require(ReplicatedStorage.Shared.FeedbackSounds)
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -39,6 +40,7 @@ local hornQueued = false
 local camMode: "Cab" | "Chase" | "Window" = "Cab"
 local camBound = false
 local boardingBusy = false
+local lastDwellStatus = ""
 
 local cabOverlayModel: Model? = nil
 local cabPillarLeft: BasePart? = nil
@@ -389,6 +391,35 @@ local function refreshTrainHud()
 	local nextStation = if lead and typeof(lead:GetAttribute("TrainNextStation")) == "string"
 		then lead:GetAttribute("TrainNextStation") :: string
 		else "Terminus"
+	local scheduleStatus = if lead and typeof(lead:GetAttribute("TrainScheduleStatus")) == "string"
+		then lead:GetAttribute("TrainScheduleStatus") :: string
+		else "On Time"
+	local dwellStatus = if lead and typeof(lead:GetAttribute("TrainDwellStatus")) == "string"
+		then lead:GetAttribute("TrainDwellStatus") :: string
+		else ""
+	local servicePattern = if lead and typeof(lead:GetAttribute("TrainServicePattern")) == "string"
+		then lead:GetAttribute("TrainServicePattern") :: string
+		else "LOCAL"
+	local departsIn = if lead and typeof(lead:GetAttribute("TrainDepartsIn")) == "number"
+		then lead:GetAttribute("TrainDepartsIn") :: number
+		else 0
+	local nextSummary = if dwellStatus == "Boarding" or dwellStatus == "Doors Closing"
+		then string.format("%s · %s · %s · Departs %02ds", servicePattern, nextStation, scheduleStatus, departsIn)
+		else string.format("%s · %s · %s", servicePattern, nextStation, scheduleStatus)
+	if dwellStatus == "Doors Closing" and lastDwellStatus ~= "Doors Closing" and FeedbackSounds.railBell ~= "" then
+		local pg = player:FindFirstChildOfClass("PlayerGui")
+		if pg then
+			local bell = Instance.new("Sound")
+			bell.SoundId = FeedbackSounds.railBell
+			bell.Volume = 0.4
+			bell.Parent = pg
+			bell.Ended:Connect(function()
+				bell:Destroy()
+			end)
+			bell:Play()
+		end
+	end
+	lastDwellStatus = dwellStatus
 	local nextDistance = if lead then (lead:GetAttribute("TrainNextDistance") :: number?) or 0 else 0
 	local atBerth = if lead then lead:GetAttribute("TrainAtBerth") == true else false
 	local stopOffset = if lead and typeof(lead:GetAttribute("TrainStopOffset")) == "number"
@@ -420,7 +451,7 @@ local function refreshTrainHud()
 			masconInverted = masconInverted,
 			reverserLabel = revLabel,
 			signalAspect = signalAspect,
-			nextStation = nextStation,
+			nextStation = nextSummary,
 			nextDistance = nextDistance,
 			atBerth = atBerth,
 			stopOffset = stopOffset,
@@ -475,7 +506,7 @@ local function refreshTrainHud()
 		hudHandle.updatePassenger({
 			visible = true,
 			trainName = trainName,
-			nextStation = nextStation,
+			nextStation = nextSummary,
 			doorsOpen = doorsOpen,
 			camMode = camMode,
 		})

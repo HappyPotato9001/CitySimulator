@@ -19,6 +19,12 @@ RailSimulationRules.CAR_SPACING = 26 -- rigid stud offset between PowerCar and T
 RailSimulationRules.LEAD_HALF_WHEELBASE = 6
 RailSimulationRules.TRAILER_HALF_WHEELBASE = 7.5
 RailSimulationRules.DEFAULT_DWELL = 6 -- seconds
+RailSimulationRules.MIN_DWELL = 3 -- seconds minimum recovery dwell
+RailSimulationRules.ARRIVE_SETTLE_TIME = 0.5
+RailSimulationRules.DOOR_CLOSE_WARN_TIME = 2.0
+RailSimulationRules.DEPART_CONFIRM_TIME = 0.5
+RailSimulationRules.TURNAROUND_PAUSE = 2.0
+RailSimulationRules.EXPRESS_PASS_SPEED = 8
 RailSimulationRules.MAX_TRAINS_NORMAL = 2
 RailSimulationRules.MAX_TRAINS_LOW = 1
 RailSimulationRules.MAX_CARS_PER_TRAIN = 2
@@ -31,6 +37,9 @@ export type WaitingTrain = {
 }
 
 export type CrossingState = "Clear" | "Draining" | "Closed"
+export type DwellPhase = "Settling" | "Boarding" | "DoorsClosing" | "Confirming" | "Turnaround" | "Ready"
+export type SignalAspect = "CLEAR" | "REDUCED" | "CAUTION" | "STOP"
+export type ServicePattern = "LOCAL" | "EXPRESS"
 
 function RailSimulationRules.stoppingDistance(speed: number): number
 	if typeof(speed) ~= "number" or speed ~= speed or speed <= 0 then
@@ -57,16 +66,22 @@ function RailSimulationRules.stepKinematics(
 
 	local cruise = math.max(0, maxSpeed or RailSimulationRules.CRUISE_SPEED)
 	local curSpeed = math.max(0, speed)
-	local brakeCeiling = math.sqrt(2 * RailSimulationRules.BRAKE * math.max(0, remaining))
+	-- Multi-stage Japanese feathering: gently soften decel in the final 10 studs (B2 -> B1 feel).
+	local featherRate = if remaining <= 10
+		then RailSimulationRules.BRAKE * math.clamp(0.45 + 0.55 * (remaining / 10), 0.45, 1.0)
+		else RailSimulationRules.BRAKE
+	local brakeCeiling = math.sqrt(2 * featherRate * math.max(0, remaining))
 
 	local nextSpeed: number
 	if curSpeed > brakeCeiling then
-		nextSpeed = math.max(0, curSpeed - RailSimulationRules.BRAKE * clampedDt)
+		local decel = if remaining <= 10 then featherRate else RailSimulationRules.BRAKE
+		nextSpeed = math.max(0, curSpeed - decel * clampedDt)
 	else
 		nextSpeed = math.min(cruise, brakeCeiling, curSpeed + RailSimulationRules.ACCEL * clampedDt)
 	end
-	if nextSpeed < 1.5 and remaining > 0.05 and curSpeed <= 1.5 then
-		nextSpeed = math.min(1.5, remaining / clampedDt)
+	if nextSpeed < 0.8 and remaining > 0.05 then
+		local cap = if curSpeed > 0.05 then curSpeed else 0.8
+		nextSpeed = math.min(cap, math.max(0.4, brakeCeiling), remaining / clampedDt)
 	end
 
 	local nextPos = math.min(targetStop, pos + nextSpeed * clampedDt)
@@ -191,6 +206,126 @@ function RailSimulationRules.nextDepartureTime(
 	end
 	-- Late train gets the next feasible departure without trying to catch up retroactively.
 	return minReady
+end
+
+function RailSimulationRules.scheduleStatus(actualTime: number, scheduledTime: number?): (string, number)
+	if
+		scheduledTime == nil
+		or typeof(actualTime) ~= "number"
+		or typeof(scheduledTime) ~= "number"
+		or actualTime ~= actualTime
+		or scheduledTime ~= scheduledTime
+	then
+		return "On Time", 0
+	end
+	local delay = math.max(0, actualTime - scheduledTime)
+	if delay <= 1.0 then
+		return "On Time", 0
+	end
+	local sec = math.floor(delay + 0.5)
+	return string.format("+%ds Late", sec), sec
+end
+
+function RailSimulationRules.resolveDwellDuration(
+	simTime: number,
+	scheduledDeparture: number?,
+	defaultDwell: number,
+	minDwell: number?
+): number
+	local minD = math.max(0, minDwell or RailSimulationRules.MIN_DWELL)
+	local defD = math.max(minD, defaultDwell)
+	if scheduledDeparture == nil then
+		return defD
+	end
+	local rem = scheduledDeparture - simTime
+	return math.max(minD, rem)
+end
+
+function RailSimulationRules.stepDwellPhase(
+	phase: DwellPhase,
+	timer: number,
+	dt: number,
+	isTerminal: boolean,
+	doorProgress: number,
+	boardDuration: number?
+): (DwellPhase, number, boolean, string)
+	local clampedDt = math.clamp(dt, 0, 0.25)
+	local t = math.max(0, timer - clampedDt)
+	if phase == "Settling" then
+		if t <= 0 then
+			local bDur = math.max(
+				1.0,
+				(boardDuration or RailSimulationRules.DEFAULT_DWELL) - RailSimulationRules.DOOR_CLOSE_WARN_TIME
+			)
+			return "Boarding", bDur, true, "Boarding"
+		end
+		return "Settling", t, false, "Arriving"
+	elseif phase == "Boarding" then
+		if t <= 0 then
+			return "DoorsClosing", RailSimulationRules.DOOR_CLOSE_WARN_TIME, true, "Doors Closing"
+		end
+		return "Boarding", t, true, "Boarding"
+	elseif phase == "DoorsClosing" then
+		local wantOpen = t > (RailSimulationRules.DOOR_CLOSE_WARN_TIME - 1.2)
+		if t <= 0 and doorProgress <= 0.02 then
+			return "Confirming", RailSimulationRules.DEPART_CONFIRM_TIME, false, "Doors Closed"
+		end
+		return "DoorsClosing", t, wantOpen, "Doors Closing"
+	elseif phase == "Confirming" then
+		if t <= 0 then
+			if isTerminal then
+				return "Turnaround", RailSimulationRules.TURNAROUND_PAUSE, false, "Cab Changeover"
+			end
+			return "Ready", 0, false, "Departing"
+		end
+		return "Confirming", t, false, "Doors Closed"
+	elseif phase == "Turnaround" then
+		if t <= 0 then
+			return "Ready", 0, false, "Departing"
+		end
+		return "Turnaround", t, false, "Cab Changeover"
+	end
+	return "Ready", 0, false, "Running"
+end
+
+function RailSimulationRules.signalSpeedLimit(aspect: SignalAspect, cruiseSpeed: number?): number
+	local cruise = math.max(0, cruiseSpeed or RailSimulationRules.CRUISE_SPEED)
+	if aspect == "STOP" then
+		return 0
+	elseif aspect == "CAUTION" then
+		return cruise * 0.5
+	elseif aspect == "REDUCED" then
+		return cruise * 0.75
+	end
+	return cruise
+end
+
+function RailSimulationRules.resolveSignalAspect(
+	distToObstacle: number,
+	speed: number,
+	blockHeld: boolean
+): SignalAspect
+	if blockHeld or distToObstacle <= RailSimulationRules.STOP_MARGIN then
+		return "STOP"
+	end
+	local stopDist = RailSimulationRules.stoppingDistance(speed)
+	if distToObstacle <= stopDist + 18 then
+		return "CAUTION"
+	elseif distToObstacle <= stopDist + 42 then
+		return "REDUCED"
+	end
+	return "CLEAR"
+end
+
+function RailSimulationRules.shouldStopAtStation(
+	pattern: ServicePattern,
+	stationKind: string,
+	isEndpoint: boolean
+): boolean
+	if isEndpoint or pattern ~= "EXPRESS" then
+		return true
+	end
+	return stationKind == "Terminal" or stationKind == "ThroughStation"
 end
 
 function RailSimulationRules.stepDoorProgress(progress: number, open: boolean, dt: number): number

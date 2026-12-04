@@ -683,6 +683,9 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			elseif st.signalAspect == "YELLOW" or st.signalAspect == "CAUTION" then
 				signalPill.Text = if st.atpActive then "▲ CAUT·ATS" else "▲ CAUTION"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayMid
+			elseif st.signalAspect == "REDUCED" then
+				signalPill.Text = if st.atpActive then "◆ RED·ATS" else "◆ REDUCED"
+				signalPill.BackgroundColor3 = Theme.Colors.accent
 			else
 				signalPill.Text = "● CLEAR"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayHigh

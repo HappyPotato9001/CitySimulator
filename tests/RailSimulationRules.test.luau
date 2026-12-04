@@ -130,4 +130,67 @@ for _ = 1, 6 do
 end
 check("stepDoorProgress returns to 0.0 in 0.6s when closing", math.abs(dProg) < 1e-6)
 
+-- Schedule adherence (early hold, late MIN_DWELL recovery, and status formatting)
+local earlyStatus, earlyDelay = Rules.scheduleStatus(20, 20)
+local lateStatus, lateDelay = Rules.scheduleStatus(26.2, 20)
+check(
+	"scheduleStatus distinguishes On Time vs +Xs Late",
+	earlyStatus == "On Time" and earlyDelay == 0 and lateStatus == "+6s Late" and lateDelay == 6
+)
+local holdEarly = Rules.resolveDwellDuration(18, 30, 6)
+local trimLate = Rules.resolveDwellDuration(35, 30, 6)
+check(
+	"resolveDwellDuration holds early arrivals until schedule and trims late dwell to MIN_DWELL",
+	holdEarly == 12 and trimLate == Rules.MIN_DWELL
+)
+
+-- Authentic door & terminal turnaround state machine
+local pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("Settling", 0.5, 0.25, true, 0, 6)
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase(pPhase, pTimer, 0.25, true, 0, 6)
+check("Settling -> Boarding opens doors", pPhase == "Boarding" and pDoors and pStatus == "Boarding")
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("Boarding", 0.1, 0.2, true, 1.0, 6)
+check(
+	"Boarding -> DoorsClosing gives 2s warning",
+	pPhase == "DoorsClosing" and pTimer == 2.0 and pStatus == "Doors Closing"
+)
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("DoorsClosing", 0.1, 0.2, true, 0.5, 6)
+check("DoorsClosing holds interlock while doorProgress > 0.02", pPhase == "DoorsClosing" and not pDoors)
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("DoorsClosing", 0.1, 0.2, true, 0.0, 6)
+check(
+	"DoorsClosing -> Confirming once doors physically closed",
+	pPhase == "Confirming" and pTimer == 0.5 and not pDoors
+)
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("Confirming", 0.1, 0.2, true, 0.0, 6)
+check(
+	"Confirming -> Turnaround at terminal pauses 2.0s for cab changeover",
+	pPhase == "Turnaround" and pTimer == 2.0 and pStatus == "Cab Changeover"
+)
+pPhase, pTimer, pDoors, pStatus = Rules.stepDwellPhase("Turnaround", 0.1, 0.2, true, 0.0, 6)
+check("Turnaround -> Ready departs cleanly", pPhase == "Ready" and pTimer == 0 and not pDoors)
+
+-- 4-aspect Japanese signal speed steps & Local/Express patterns
+check(
+	"resolveSignalAspect maps CLEAR -> REDUCED -> CAUTION -> STOP monotonically",
+	Rules.resolveSignalAspect(100, 16, false) == "CLEAR"
+		and Rules.resolveSignalAspect(50, 16, false) == "REDUCED"
+		and Rules.resolveSignalAspect(24, 16, false) == "CAUTION"
+		and Rules.resolveSignalAspect(4, 16, false) == "STOP"
+		and Rules.resolveSignalAspect(100, 16, true) == "STOP"
+)
+check(
+	"signalSpeedLimit scales CLEAR(1.0) > REDUCED(0.75) > CAUTION(0.5) > STOP(0)",
+	Rules.signalSpeedLimit("CLEAR", 16) == 16
+		and Rules.signalSpeedLimit("REDUCED", 16) == 12
+		and Rules.signalSpeedLimit("CAUTION", 16) == 8
+		and Rules.signalSpeedLimit("STOP", 16) == 0
+)
+check(
+	"shouldStopAtStation stops LOCAL everywhere and EXPRESS only at hubs/endpoints",
+	Rules.shouldStopAtStation("LOCAL", "SmallHalt", false)
+		and not Rules.shouldStopAtStation("EXPRESS", "SmallHalt", false)
+		and Rules.shouldStopAtStation("EXPRESS", "ThroughStation", false)
+		and Rules.shouldStopAtStation("EXPRESS", "Terminal", false)
+		and Rules.shouldStopAtStation("EXPRESS", "SmallHalt", true)
+)
+
 print(string.format("RailSimulationRules: %d checks passed", checks))
