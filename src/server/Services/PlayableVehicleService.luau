@@ -31,6 +31,8 @@ local occupants: { [number]: Occupancy } = {} -- userId →
 local vehicleDriver: { [string]: number } = {} -- vehicleId → userId
 local personalCars: { [number]: { string } } = {} -- userId → vehicleIds purchased
 local spawnCFrames: { [string]: CFrame } = {} -- recovery positions
+local carSpeed: { [string]: number } = {}
+local heliYaw: { [string]: number } = {}
 local nextId = 1
 local aircraftConn: RBXScriptConnection? = nil
 local aircraftInput: { [number]: { throttle: number, pitch: number, yaw: number, roll: number, ascend: number } } = {}
@@ -200,6 +202,7 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 			wheel.Size = Vector3.new(0.7, size.X * 0.18, size.X * 0.18)
 			wheel.Color = Color3.fromRGB(28, 28, 32)
 			wheel.Material = Enum.Material.SmoothPlastic
+			wheel.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
 			wheel.Anchored = false
 			wheel.CanCollide = true
 			wheel.CFrame = body.CFrame
@@ -245,6 +248,29 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 	seat.CFrame = body.CFrame * CFrame.new(0, 0.45, 0.35)
 	seat.Parent = model
 	weld(body, seat)
+
+	local driveAttachment = Instance.new("Attachment")
+	driveAttachment.Name = "DriveAttachment"
+	driveAttachment.Parent = body
+
+	local driveVelocity = Instance.new("LinearVelocity")
+	driveVelocity.Name = "DriveVelocity"
+	driveVelocity.Attachment0 = driveAttachment
+	driveVelocity.VelocityConstraintMode = Enum.VelocityConstraintMode.Plane
+	driveVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
+	driveVelocity.PrimaryTangentAxis = Vector3.new(1, 0, 0)
+	driveVelocity.SecondaryTangentAxis = Vector3.new(0, 0, 1)
+	driveVelocity.MaxForce = 250000
+	driveVelocity.PlaneVelocity = Vector2.zero
+	driveVelocity.Parent = body
+
+	local steerVelocity = Instance.new("AngularVelocity")
+	steerVelocity.Name = "SteerVelocity"
+	steerVelocity.Attachment0 = driveAttachment
+	steerVelocity.RelativeTo = Enum.ActuatorRelativeTo.Attachment0
+	steerVelocity.MaxTorque = 250000
+	steerVelocity.AngularVelocity = Vector3.zero
+	steerVelocity.Parent = body
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "EnterPrompt"
@@ -368,6 +394,8 @@ function PlayableVehicleService.spawnFleet()
 	occupants = {}
 	personalCars = {}
 	spawnCFrames = {}
+	carSpeed = {}
+	heliYaw = {}
 
 	local colors = GameplayModeConfig.CAR.colors
 	for i, cell in GameplayModeConfig.CAR_SPAWN_CELLS do
@@ -560,7 +588,7 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 			end
 		end
 		pcall(function()
-			model.PrimaryPart:SetNetworkOwner(player)
+			model.PrimaryPart:SetNetworkOwner(nil)
 		end)
 	end
 
@@ -692,12 +720,74 @@ function PlayableVehicleService.init()
 		aircraftConn:Disconnect()
 	end
 	aircraftConn = RunService.Heartbeat:Connect(function(dt)
+		-- Physics propulsion and steering for playable cars
+		for id, model in vehicles do
+			if model:GetAttribute("VehicleKind") ~= "Car" then
+				continue
+			end
+			local body = model.PrimaryPart
+			if not body or not model.Parent then
+				continue
+			end
+			local seat = model:FindFirstChild("DriveSeat")
+			local driveVel = body:FindFirstChild("DriveVelocity")
+			local steerVel = body:FindFirstChild("SteerVelocity")
+			if
+				not (seat and seat:IsA("VehicleSeat"))
+				or not (driveVel and driveVel:IsA("LinearVelocity"))
+				or not (steerVel and steerVel:IsA("AngularVelocity"))
+			then
+				continue
+			end
+
+			if seat.Occupant then
+				local target = seat.ThrottleFloat * GameplayModeConfig.CAR.maxSpeed
+				local cur = carSpeed[id] or 0
+				local rate = if math.abs(target) > math.abs(cur) then 80 else 110
+				if cur < target then
+					cur = math.min(target, cur + rate * dt)
+				elseif cur > target then
+					cur = math.max(target, cur - rate * dt)
+				end
+				carSpeed[id] = cur
+
+				local look = body.CFrame.LookVector
+				local flat = Vector3.new(look.X, 0, look.Z)
+				local flatForward = if flat.Magnitude >= 1e-4 then flat.Unit else Vector3.new(0, 0, -1)
+				driveVel.PlaneVelocity = Vector2.new(flatForward.X * cur, flatForward.Z * cur)
+
+				local steerSign = if cur >= -0.5 then 1 else -1
+				local turnScale = math.clamp(math.abs(cur) / 10, 0.35, 1)
+				steerVel.AngularVelocity =
+					Vector3.new(0, -seat.SteerFloat * GameplayModeConfig.CAR.turnSpeed * steerSign * turnScale, 0)
+			else
+				local driverId = vehicleDriver[id]
+				if driverId then
+					occupants[driverId] = nil
+					vehicleDriver[id] = nil
+				end
+				carSpeed[id] = 0
+				driveVel.PlaneVelocity = Vector2.zero
+				steerVel.AngularVelocity = Vector3.zero
+			end
+		end
+
 		for userId, occ in occupants do
 			if occ.kind ~= "Heli" and occ.kind ~= "Plane" then
 				continue
 			end
 			local model = vehicles[occ.vehicleId]
 			if not model or not model.PrimaryPart then
+				continue
+			end
+			local player = Players:GetPlayerByUserId(userId)
+			local character = if player then player.Character else nil
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			local seat = getSeat(model)
+			if not humanoid or humanoid.Health <= 0 or not seat or seat.Occupant ~= humanoid then
+				vehicleDriver[occ.vehicleId] = nil
+				occupants[userId] = nil
+				aircraftInput[userId] = nil
 				continue
 			end
 			local inp = aircraftInput[userId]
@@ -708,36 +798,20 @@ function PlayableVehicleService.init()
 			local cf = body.CFrame
 			if occ.kind == "Heli" then
 				local cfg = GameplayModeConfig.HELI
-				local forward = cf.LookVector
-				local right = cf.RightVector
-				local move = forward * inp.throttle * cfg.maxSpeed * dt
+				local newYaw = (heliYaw[occ.vehicleId] or 0) - inp.yaw * cfg.yawSpeed * dt
+				heliYaw[occ.vehicleId] = newYaw
+				local yawCf = CFrame.Angles(0, newYaw, 0)
+				local moveVec = yawCf.LookVector * inp.throttle * cfg.maxSpeed * dt
 					+ Vector3.new(0, inp.ascend * cfg.ascendSpeed * dt, 0)
-					+ right * inp.yaw * cfg.maxSpeed * 0.35 * dt
-				local newPos = body.Position + move
+				local newPos = body.Position + moveVec
 				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
-				local yaw = CFrame.Angles(0, -inp.yaw * cfg.yawSpeed * dt, 0)
-				local bank = CFrame.Angles(0, 0, -inp.throttle * 0.15)
-				local newCf = CFrame.new(newPos) * (cf - cf.Position) * yaw * bank
-				body.CFrame = newCf
+				local newCf = CFrame.new(newPos) * yawCf * CFrame.Angles(-inp.throttle * 0.16, 0, -inp.yaw * 0.14)
+				model:PivotTo(newCf)
 				local rotor = model:FindFirstChild("Rotor")
 				if rotor and rotor:IsA("BasePart") then
 					rotor.CFrame = body.CFrame * CFrame.new(0, 2.2, 0) * CFrame.Angles(0, os.clock() * 20, 0)
 				end
-				local seat = model:FindFirstChild("PilotSeat")
-				if seat and seat:IsA("BasePart") then
-					seat.CFrame = body.CFrame * CFrame.new(0, 0.4, 1)
-				end
 			else
-				local player = Players:GetPlayerByUserId(userId)
-				local character = if player then player.Character else nil
-				local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
-				local seat = getSeat(model)
-				if not humanoid or humanoid.Health <= 0 or not seat or seat.Occupant ~= humanoid then
-					vehicleDriver[occ.vehicleId] = nil
-					occupants[userId] = nil
-					aircraftInput[userId] = nil
-					continue
-				end
 				local cfg = GameplayModeConfig.PLANE
 				local speed = math.max(0, inp.throttle) * cfg.maxSpeed
 				local pitchA = -inp.pitch * cfg.pitchSpeed * dt
@@ -747,16 +821,6 @@ function PlayableVehicleService.init()
 				local newPos = body.Position + orient.LookVector * speed * dt
 				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
 				model:PivotTo(CFrame.new(newPos) * orient)
-				continue
-			end
-			-- Keep character with aircraft
-			local plr = Players:GetPlayerByUserId(userId)
-			if plr and plr.Character then
-				local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-				if hrp and hrp:IsA("BasePart") then
-					hrp.CFrame = body.CFrame * CFrame.new(0, 2, 0)
-					hrp.AssemblyLinearVelocity = Vector3.zero
-				end
 			end
 		end
 	end)

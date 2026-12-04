@@ -38,10 +38,10 @@ GameplayModeConfig.GARAGE_CELL = { x = 62, z = 60 }
 
 -- Car (VehicleSeat)
 GameplayModeConfig.CAR = {
-	maxSpeed = 55,
+	maxSpeed = 65,
 	torque = 12000,
-	turnSpeed = 2.2,
-	size = Vector3.new(4.2, 1.4, 8.5),
+	turnSpeed = 2.4,
+	size = Vector3.new(5.8, 1.8, 11.5),
 	colors = {
 		Color3.fromRGB(210, 70, 70),
 		Color3.fromRGB(55, 100, 180),
