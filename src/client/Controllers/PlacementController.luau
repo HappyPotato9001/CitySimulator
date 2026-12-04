@@ -593,10 +593,27 @@ local function clientCollectRailSegments(): { RailPlacementRules.SegmentRef }
 	return list
 end
 
+local function clientHasRailAt(x: number, z: number): boolean
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local railFolder = if city then city:FindFirstChild("Rail") else nil
+	if not railFolder then
+		return false
+	end
+	local prefix = string.format("seg:%d,%d,", x, z)
+	for _, child in railFolder:GetChildren() do
+		if string.sub(child.Name, 1, #prefix) == prefix then
+			return true
+		end
+	end
+	return false
+end
+
 local function styleRailGhost(model: Model, valid: boolean)
 	local tint = if valid then Theme.Colors.previewValid else Theme.Colors.previewInvalid
 	for _, desc in model:GetDescendants() do
-		if desc:IsA("BasePart") then
+		if desc:IsA("ProximityPrompt") or desc:IsA("SurfaceGui") or desc:IsA("BillboardGui") then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
 			desc.Anchored = true
 			desc.CanCollide = false
 			desc.CanTouch = false
@@ -607,8 +624,11 @@ local function styleRailGhost(model: Model, valid: boolean)
 			if typeof(base) ~= "Color3" then
 				desc:SetAttribute("BaseColor", orig)
 			end
-			local isRail = string.find(desc.Name, "Rail") ~= nil or desc.Name == "DirChevron"
-			desc.Transparency = if isRail then 0.35 else 0.52
+			local isRail = string.find(desc.Name, "Rail") ~= nil
+				or desc.Name == "DirChevron"
+				or desc.Name == "EntryMarker"
+				or desc.Name == "ExitMarker"
+			desc.Transparency = if isRail then 0.35 else 0.5
 			desc.Color = orig:Lerp(tint, if isRail then 0.45 else 0.72)
 		end
 	end
@@ -638,7 +658,24 @@ local function buildRailGhost(action: string, kind: string): Model
 		chevron.Material = Enum.Material.Neon
 		chevron.Color = Theme.Colors.previewValid
 		if action == "Station" then
-			chevron.CFrame = primary.CFrame * CFrame.new(0, 2.5, -34)
+			local trackX = if kind == "SmallHalt" then 9.5 elseif kind == "ThroughStation" then 10 else 0
+			local markerY = if kind == "Terminal" then -2.5 else 0.5
+			local exitZ = if kind == "Terminal" then -8 else -30
+			chevron.CFrame = primary.CFrame * CFrame.new(trackX, markerY + 0.6, exitZ - 4)
+
+			local function addAlignMarker(name: string, zPos: number)
+				local marker = Instance.new("Part")
+				marker.Name = name
+				marker.Size = Vector3.new(5.6, 0.35, 3.2)
+				marker.Material = Enum.Material.Neon
+				marker.Color = Theme.Colors.previewValid
+				marker.CFrame = primary.CFrame * CFrame.new(trackX, markerY, zPos)
+				marker.Parent = model
+			end
+			addAlignMarker("EntryMarker", if kind == "Terminal" then 52 else 30)
+			if kind ~= "Terminal" then
+				addAlignMarker("ExitMarker", -30)
+			end
 		elseif kind == "CurveLeft" then
 			chevron.CFrame = primary.CFrame * CFrame.new(-16, 1.1, -16) * CFrame.Angles(0, math.rad(90), 0)
 		elseif kind == "CurveRight" then
@@ -812,7 +849,17 @@ local function refreshPreview()
 			local cells = if railSpec.action == "Station"
 				then RailPlacementRules.stationFootprint(hoverX, hoverZ, effectiveHeading, effKind)
 				else RailPlacementRules.segmentFootprint(hoverX, hoverZ, effectiveHeading, effKind)
-			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS) and roadOk
+			local blocked = false
+			if railSpec.action == "Station" then
+				for _, c in cells do
+					if clientHasRoadAt(c.x, c.z) or clientHasRailAt(c.x, c.z) then
+						blocked = true
+						roadErr = "Blocked by road or rail"
+						break
+					end
+				end
+			end
+			local valid = RailPlacementRules.inBounds(cells, Config.MAP_CELLS) and roadOk and not blocked
 			local key = string.format(
 				"single|%s|%s|%d|%d,%d|%s",
 				currentTool,
