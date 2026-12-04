@@ -196,19 +196,20 @@ function RailService.placeSegment(
 		return { ok = false, message = "Rail segment limit reached" }
 	end
 
-	local cells = RailPlacementRules.segmentFootprint(x, z, heading, shape)
+	local effectiveShape = if shape == "Straight" and RoadService.hasRoad(x, z) then "LevelCrossing" else shape
+	local cells = RailPlacementRules.segmentFootprint(x, z, heading, effectiveShape)
 	if not RailPlacementRules.inBounds(cells, Config.MAP_CELLS) then
 		return { ok = false, message = "Track footprint goes outside the map" }
 	end
 	if segmentCenters[cellKey(x, z)] then
 		return { ok = false, message = "A rail track already occupies this cell" }
 	end
-	if hasConflict(cells, externalOccupied, shape == "LevelCrossing", true) then
+	if hasConflict(cells, externalOccupied, effectiveShape == "LevelCrossing", true) then
 		return { ok = false, message = "Space is occupied by another road, building, or station" }
 	end
 
-	local cost = RailPlacementRules.COSTS[shape] or 0
-	if cost > 0 and not EconomyService.trySpend(cost, "rail_segment_" .. shape) then
+	local cost = RailPlacementRules.COSTS[effectiveShape] or 0
+	if cost > 0 and not EconomyService.trySpend(cost, "rail_segment_" .. effectiveShape) then
 		return { ok = false, message = string.format("Need $%d to build track", cost) }
 	end
 
@@ -219,12 +220,15 @@ function RailService.placeSegment(
 		x = x,
 		z = z,
 		heading = heading,
-		shape = shape,
+		shape = effectiveShape,
 	})
-	spawnSegmentModel(tag, x, z, heading, shape)
+	spawnSegmentModel(tag, x, z, heading, effectiveShape)
 	RailSimulationService.syncShuttleForStations(stations, segments)
 	graphRevision += 1
-	return { ok = true, message = "Rail track placed" }
+	return {
+		ok = true,
+		message = if effectiveShape == "LevelCrossing" then "Level crossing placed" else "Rail track placed",
+	}
 end
 
 function RailService.placeStation(
