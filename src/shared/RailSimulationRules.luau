@@ -27,8 +27,9 @@ RailSimulationRules.TURNAROUND_PAUSE = 2.0
 RailSimulationRules.EXPRESS_PASS_SPEED = 8
 RailSimulationRules.MAX_TRAINS_NORMAL = 2
 RailSimulationRules.MAX_TRAINS_LOW = 1
-RailSimulationRules.MAX_CARS_PER_TRAIN = 2
+RailSimulationRules.MAX_CARS_PER_TRAIN = 4
 RailSimulationRules.DOOR_SLIDE_DURATION = 0.6
+RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN = 0.25
 
 export type WaitingTrain = {
 	trainId: string,
@@ -40,7 +41,7 @@ export type CrossingState = "Clear" | "Draining" | "Closed"
 export type DwellPhase = "Settling" | "Boarding" | "DoorsClosing" | "Confirming" | "Turnaround" | "Ready"
 export type SignalAspect = "CLEAR" | "REDUCED" | "CAUTION" | "STOP"
 export type ServicePattern = "LOCAL" | "EXPRESS"
-export type TrainType = "Commuter" | "Express"
+export type TrainType = "Commuter" | "Express" | "Freight"
 export type TrainProfile = {
 	cruiseSpeed: number,
 	accel: number,
@@ -50,6 +51,7 @@ export type TrainProfile = {
 RailSimulationRules.TRAIN_PROFILES = {
 	Commuter = { cruiseSpeed = 16, accel = 4.5, brake = 8 },
 	Express = { cruiseSpeed = 24, accel = 4.0, brake = 8 },
+	Freight = { cruiseSpeed = 12, accel = 2.5, brake = 5.5 },
 } :: { [TrainType]: TrainProfile }
 
 function RailSimulationRules.stoppingDistance(speed: number): number
@@ -102,20 +104,51 @@ function RailSimulationRules.stepKinematics(
 	return nextPos, nextSpeed, false
 end
 
+function RailSimulationRules.consistBounds(
+	routeLength: number,
+	carCount: number?,
+	carSpacing: number?,
+	leadHalfWheelbase: number?,
+	trailerHalfWheelbase: number?
+): (number, number, boolean)
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local maxLen = math.max(0, routeLength)
+	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
+	local leadHWB = math.max(0, leadHalfWheelbase or RailSimulationRules.LEAD_HALF_WHEELBASE)
+	local rearHWB = math.max(0, trailerHalfWheelbase or RailSimulationRules.TRAILER_HALF_WHEELBASE)
+	local minLead = (cars - 1) * spacing + rearHWB
+	local maxLead = math.max(minLead, maxLen - leadHWB)
+	local fits = (maxLen - leadHWB) >= minLead
+	return minLead, maxLead, fits
+end
+
+function RailSimulationRules.consistCarDistances(
+	leadDist: number,
+	routeLength: number,
+	carCount: number?,
+	carSpacing: number?,
+	leadHalfWheelbase: number?,
+	trailerHalfWheelbase: number?
+): { number }
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
+	local minLead, maxLead =
+		RailSimulationRules.consistBounds(routeLength, cars, spacing, leadHalfWheelbase, trailerHalfWheelbase)
+	local lead = math.clamp(leadDist, minLead, maxLead)
+	local dists: { number } = {}
+	for i = 1, cars do
+		table.insert(dists, lead - (i - 1) * spacing)
+	end
+	return dists
+end
+
 function RailSimulationRules.travelBounds(
 	routeLength: number,
 	carSpacing: number?,
 	leadHalfWheelbase: number?,
 	trailerHalfWheelbase: number?
 ): (number, number, boolean)
-	local maxLen = math.max(0, routeLength)
-	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
-	local leadHWB = math.max(0, leadHalfWheelbase or RailSimulationRules.LEAD_HALF_WHEELBASE)
-	local trailerHWB = math.max(0, trailerHalfWheelbase or RailSimulationRules.TRAILER_HALF_WHEELBASE)
-	local minLead = spacing + trailerHWB
-	local maxLead = math.max(minLead, maxLen - leadHWB)
-	local fits = (maxLen - leadHWB) >= minLead
-	return minLead, maxLead, fits
+	return RailSimulationRules.consistBounds(routeLength, 2, carSpacing, leadHalfWheelbase, trailerHalfWheelbase)
 end
 
 function RailSimulationRules.coupledCarDistances(
@@ -342,8 +375,21 @@ end
 function RailSimulationRules.profileForType(trainType: string?): TrainProfile
 	if trainType == "Express" then
 		return RailSimulationRules.TRAIN_PROFILES.Express
+	elseif trainType == "Freight" then
+		return RailSimulationRules.TRAIN_PROFILES.Freight
 	end
 	return RailSimulationRules.TRAIN_PROFILES.Commuter
+end
+
+function RailSimulationRules.freightTradeBonus(activeFreightTrains: number): number
+	if
+		typeof(activeFreightTrains) ~= "number"
+		or activeFreightTrains ~= activeFreightTrains
+		or activeFreightTrains <= 0
+	then
+		return 0
+	end
+	return math.min(1.0, activeFreightTrains * RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN)
 end
 
 function RailSimulationRules.smoothVisualDistance(

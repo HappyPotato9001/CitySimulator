@@ -143,6 +143,7 @@ export type ToolId =
 	| "RailStation"
 	| "RailThroughStation"
 	| "RailTerminal"
+	| "RailDepot"
 	| "RailCrossing"
 	| "RailSpawnTrain"
 	| "FireStation"

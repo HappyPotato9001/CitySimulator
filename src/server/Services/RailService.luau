@@ -102,6 +102,7 @@ local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, 
 	local model = if kind == "ThroughStation"
 		then RailModelKit.buildThroughStation(seed, "Medium")
 		elseif kind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
+		elseif kind == "Depot" then RailModelKit.buildDepot(seed, "Medium")
 		else RailModelKit.buildSmallHalt(seed, "Medium")
 	model.Name = tag
 	model:SetAttribute("RailHeading", heading)
@@ -727,11 +728,21 @@ function RailService.createLineFromAnchors(
 	return res
 end
 
-function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?, trainType: string?): Types.ActionResult
+function RailService.spawnTrainAt(
+	x: number,
+	z: number,
+	autoMode: boolean?,
+	trainType: string?,
+	carCount: number?
+): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
-	local resolvedType = if trainType == "Express" then "Express" else "Commuter"
+	local resolvedType = if trainType == "Express"
+		then "Express"
+		elseif trainType == "Freight" then "Freight"
+		else "Commuter"
+	local resolvedCars = math.clamp(math.floor(carCount or 2), 2, 4)
 	if autoMode then
 		if #stations > 0 then
 			return RailSimulationService.spawnPlayerTrain(
@@ -739,7 +750,8 @@ function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?, trai
 				stations[1].anchorZ,
 				stations,
 				segments,
-				resolvedType :: any
+				resolvedType :: any,
+				resolvedCars
 			)
 		elseif #segments >= 2 then
 			return RailSimulationService.spawnPlayerTrain(
@@ -747,7 +759,8 @@ function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?, trai
 				segments[1].z,
 				stations,
 				segments,
-				resolvedType :: any
+				resolvedType :: any,
+				resolvedCars
 			)
 		end
 		return { ok = false, message = "Place at least one station or 2 connected tracks first." }
@@ -755,7 +768,7 @@ function RailService.spawnTrainAt(x: number, z: number, autoMode: boolean?, trai
 	if not isFiniteInt(x) or not isFiniteInt(z) then
 		return { ok = false, message = "Invalid cell coordinates" }
 	end
-	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments, resolvedType :: any)
+	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments, resolvedType :: any, resolvedCars)
 end
 
 function RailService.despawnTrains(): Types.ActionResult

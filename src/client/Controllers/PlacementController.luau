@@ -102,6 +102,7 @@ local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } 
 	RailStation = { action = "Station", kind = "SmallHalt", label = "Train Halt" },
 	RailThroughStation = { action = "Station", kind = "ThroughStation", label = "Through Station" },
 	RailTerminal = { action = "Station", kind = "Terminal", label = "Train Terminal" },
+	RailDepot = { action = "Station", kind = "Depot", label = "Train Depot" },
 	RailSpawnTrain = { action = "SpawnTrain", kind = "Express", label = "Spawn Train" },
 }
 local roadWaypoints: { { x: number, z: number } } = {}
@@ -722,6 +723,8 @@ local function buildRailGhost(
 			model = RailModelKit.buildThroughStation(1, "Low")
 		elseif kind == "Terminal" then
 			model = RailModelKit.buildTerminal(1, "Low")
+		elseif kind == "Depot" then
+			model = RailModelKit.buildDepot(1, "Low")
 		else
 			model = RailModelKit.buildSmallHalt(1, "Low")
 		end

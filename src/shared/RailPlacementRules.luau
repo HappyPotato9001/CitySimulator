@@ -42,6 +42,7 @@ RailPlacementRules.COSTS = {
 	SmallHalt = 0,
 	ThroughStation = 0,
 	Terminal = 0,
+	Depot = 0,
 } :: { [string]: number }
 
 RailPlacementRules.VALID_SHAPES = {
@@ -55,6 +56,7 @@ RailPlacementRules.VALID_STATION_KINDS = {
 	SmallHalt = true,
 	ThroughStation = true,
 	Terminal = true,
+	Depot = true,
 }
 
 RailPlacementRules.VALID_HEADINGS = {
@@ -112,7 +114,9 @@ function RailPlacementRules.stationFootprint(anchorX: number, anchorZ: number, h
 	local seen: { [string]: boolean } = {}
 	local fx, fz = RailPlacementRules.headingVector(heading)
 	local rx, rz = RailPlacementRules.rightVector(heading)
-	local halfWidth = if kind == "ThroughStation" or kind == "Terminal"
+	local halfWidth = if kind == "ThroughStation"
+			or kind == "Terminal"
+			or kind == "Depot"
 		then 3
 		else math.floor(RailPlacementRules.SMALL_HALT_WIDTH / 2)
 	for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do

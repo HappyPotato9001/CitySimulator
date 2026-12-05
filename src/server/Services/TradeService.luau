@@ -38,6 +38,7 @@ local lastImportUnits = 0
 local lastExportUnits = 0
 local importCostMult = 1
 local capacityMult = 1
+local freightRailBonus = 0
 
 local function folder(): Folder
 	local city = MapService.getCityFolder()
@@ -106,7 +107,7 @@ local function totalCapacity(): number
 			sum += c.capacity
 		end
 	end
-	return math.floor(sum * capacityMult)
+	return math.floor(sum * (capacityMult + freightRailBonus))
 end
 
 function TradeService.init()
@@ -120,7 +121,12 @@ function TradeService.init()
 	lastExportUnits = 0
 	importCostMult = 1
 	capacityMult = 1
+	freightRailBonus = 0
 	print("[TradeService] Ready")
+end
+
+function TradeService.setFreightRailBonus(bonus: number)
+	freightRailBonus = if typeof(bonus) == "number" and bonus == bonus then math.clamp(bonus, 0, 1.0) else 0
 end
 
 function TradeService.setModifiers(capMult: number?, importMult: number?)

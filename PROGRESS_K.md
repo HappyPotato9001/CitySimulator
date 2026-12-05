@@ -594,4 +594,8 @@ RailSimulationRules: 18 checks passed
 - Updated `RailModelKit.buildPowerCar` / `buildTrailerCar` with aerodynamic `Express` nose & livery (`Z = 4.6`, zero extra parts within `CEILINGS`), server `SpawnTrain` / `SwitchJunction` handling (`PlaceRail`), and live route/junction attributes on `leadCar`.
 - Added 60 FPS `RenderStepped` dead-reckoning smoothing in `TrainHudController.luau`, live horizontal Route Strip + `Switch (Q)` button & `Commuter`/`Express` style selector (`>= 44×44` px) in `RailHud.luau`. Studio checks remain **Not run** (`TEST_PLAN.md`).
 
+## Freight Rail, Multi-Car Consists (2–4 Cars), Bridges & Train Depot (`ENABLE_TRAINS`)
+- Extended `RailModelRules`, `RailSimulationRules`, `RailPlacementRules`, and `RailSaveRules` with `Depot` (`0` cost, `7×14` footprint), `Freight` profile (`12` cruise / `2.5` accel / `5.5` brake, `0.25` trade bonus per active freight train via `freightTradeBonus`), `freightLoco`/`flatcar`/`depot` part ceilings, `MistAmber` livery, and multi-car `consistBounds`/`consistCarDistances` (`2..4` cars).
+- Added `RailModelKit.buildFreightLocomotive`, `buildContainerFlatcar` (`EconomyConfig.RESOURCES` cargo colors), `buildDepot`, and road-clearing `BridgePier`/`BridgeGirder` spans on elevated track (`elev >= 1`); wired server multi-car assembly + `TradeService.setFreightRailBonus`, `"RailDepot"` placement tool, and `Commuter`/`Express`/`Freight` + `2/3/4 Cars` UI controls in `RailHud` & `TrainHudController`. Studio checks remain **Not run** (`TEST_PLAN.md`).
+
 

@@ -1551,9 +1551,21 @@ bindRF(remotes.PlaceRail, "PlaceRail", function(player, action, x, z, heading, k
 	elseif action == "Demolish" then
 		result = RailService.demolishAt(x, z)
 	elseif action == "SpawnTrain" then
-		local autoMode = kindOrShape == "Auto" or kindOrShape == "Auto:Express"
-		local trainType = if kindOrShape == "Express" or kindOrShape == "Auto:Express" then "Express" else "Commuter"
-		result = RailService.spawnTrainAt(x, z, autoMode, trainType)
+		local parts = string.split(kindOrShape, ":")
+		local autoMode = parts[1] == "Auto"
+		local trainType = "Commuter"
+		local carCount = 2
+		for _, part in parts do
+			if part == "Express" or part == "Freight" or part == "Commuter" then
+				trainType = part
+			else
+				local n = tonumber(part)
+				if n and n >= 2 and n <= 4 then
+					carCount = math.floor(n)
+				end
+			end
+		end
+		result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount)
 	elseif action == "SwitchJunction" then
 		return RailSimulationService.toggleJunction(player)
 	elseif action == "DespawnTrain" then

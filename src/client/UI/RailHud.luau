@@ -98,6 +98,7 @@ export type DrawerState = {
 	activeTrains: number,
 	maxTrains: number,
 	selectedTrainType: string,
+	selectedCarCount: number,
 	stations: { StationSummary },
 	lines: { LineSummary },
 	message: string?,
@@ -122,6 +123,7 @@ export type Callbacks = {
 	onExitTrain: () -> (),
 	onToggleJunction: () -> (),
 	onSelectTrainType: (string) -> (),
+	onSelectCarCount: (number) -> (),
 	onBoardTrain: () -> (),
 	onRotateRail: () -> (),
 	onElevStep: (number) -> (),
@@ -709,27 +711,62 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	styleRow.Parent = drawer
 
 	local commuterBtn =
-		Components.button(styleRow, "CommuterStyle", "Commuter (64 km/h)", UDim2.new(0.5, -2, 0, 44), "primary")
+		Components.button(styleRow, "CommuterStyle", "Commuter · 64", UDim2.new(0.333, -3, 0, 44), "primary")
 	commuterBtn.Position = UDim2.new(0, 0, 0, 0)
 	commuterBtn.TextSize = Theme.TextSize.xs
 	commuterBtn.Activated:Connect(function()
 		cb.onSelectTrainType("Commuter")
 	end)
 
-	local expressBtn = Components.button(styleRow, "ExpressStyle", "Express (96 km/h)", UDim2.new(0.5, -2, 0, 44))
-	expressBtn.Position = UDim2.new(0.5, 2, 0, 0)
+	local expressBtn = Components.button(styleRow, "ExpressStyle", "Express · 96", UDim2.new(0.333, -3, 0, 44))
+	expressBtn.Position = UDim2.new(0.333, 2, 0, 0)
 	expressBtn.TextSize = Theme.TextSize.xs
 	expressBtn.Activated:Connect(function()
 		cb.onSelectTrainType("Express")
 	end)
 
-	local feedbackLbl = Components.label(drawer, "Feedback", "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 148))
+	local freightBtn = Components.button(styleRow, "FreightStyle", "Freight · Trade", UDim2.new(0.333, -3, 0, 44))
+	freightBtn.Position = UDim2.new(0.667, 3, 0, 0)
+	freightBtn.TextSize = Theme.TextSize.xs
+	freightBtn.Activated:Connect(function()
+		cb.onSelectTrainType("Freight")
+	end)
+
+	local consistRow = Instance.new("Frame")
+	consistRow.Name = "ConsistLengthRow"
+	consistRow.Position = UDim2.fromOffset(0, 148)
+	consistRow.Size = UDim2.new(1, 0, 0, 44)
+	consistRow.BackgroundTransparency = 1
+	consistRow.Parent = drawer
+
+	local car2Btn = Components.button(consistRow, "Cars2", "2 Cars", UDim2.new(0.333, -3, 0, 44), "primary")
+	car2Btn.Position = UDim2.new(0, 0, 0, 0)
+	car2Btn.TextSize = Theme.TextSize.xs
+	car2Btn.Activated:Connect(function()
+		cb.onSelectCarCount(2)
+	end)
+
+	local car3Btn = Components.button(consistRow, "Cars3", "3 Cars", UDim2.new(0.333, -3, 0, 44))
+	car3Btn.Position = UDim2.new(0.333, 2, 0, 0)
+	car3Btn.TextSize = Theme.TextSize.xs
+	car3Btn.Activated:Connect(function()
+		cb.onSelectCarCount(3)
+	end)
+
+	local car4Btn = Components.button(consistRow, "Cars4", "4 Cars", UDim2.new(0.333, -3, 0, 44))
+	car4Btn.Position = UDim2.new(0.667, 3, 0, 0)
+	car4Btn.TextSize = Theme.TextSize.xs
+	car4Btn.Activated:Connect(function()
+		cb.onSelectCarCount(4)
+	end)
+
+	local feedbackLbl = Components.label(drawer, "Feedback", "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 196))
 	feedbackLbl.TextSize = Theme.TextSize.xs
 	feedbackLbl.TextColor3 = Theme.Colors.textDim
 	feedbackLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local drawerScroll = Components.scrollArea(drawer, "BodyScroll", UDim2.new(1, 0, 1, -174))
-	drawerScroll.Position = UDim2.fromOffset(0, 172)
+	local drawerScroll = Components.scrollArea(drawer, "BodyScroll", UDim2.new(1, 0, 1, -222))
+	drawerScroll.Position = UDim2.fromOffset(0, 220)
 	local scrollLayout = Instance.new("UIListLayout")
 	scrollLayout.FillDirection = Enum.FillDirection.Vertical
 	scrollLayout.Padding = UDim.new(0, Theme.Space.xs)
@@ -917,8 +954,13 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			end
 			updateDrawerBounds()
 			fleetLabel.Text = string.format("Trains: %d / %d", st.activeTrains, st.maxTrains)
-			Components.setSelected(commuterBtn, st.selectedTrainType ~= "Express")
+			Components.setSelected(commuterBtn, st.selectedTrainType ~= "Express" and st.selectedTrainType ~= "Freight")
 			Components.setSelected(expressBtn, st.selectedTrainType == "Express")
+			Components.setSelected(freightBtn, st.selectedTrainType == "Freight")
+			local cars = st.selectedCarCount or 2
+			Components.setSelected(car2Btn, cars == 2)
+			Components.setSelected(car3Btn, cars == 3)
+			Components.setSelected(car4Btn, cars >= 4)
 			Components.setEnabled(spawnBtn, st.activeTrains < st.maxTrains and not st.loading)
 			Components.setEnabled(despawnBtn, st.activeTrains > 0 and not st.loading)
 			if st.message and st.message ~= "" then

@@ -208,4 +208,27 @@ check(
 	sm1 > 100.3 and sm1 < 100.6 and smSnap == 100
 )
 
+-- Multi-car consist geometry, Freight profile, and Freight trade bonus
+local b3Min, b3Max, b3Fits = Rules.consistBounds(120, 3)
+local _, _, b4TooShort = Rules.consistBounds(90, 4)
+local b4Min, b4Max, b4Fits = Rules.consistBounds(140, 4)
+check(
+	"consistBounds accounts for 3-car and 4-car consist lengths safely",
+	b3Fits and b3Min == 63.5 and b3Max == 114 and not b4TooShort and b4Fits and b4Min == 91.5 and b4Max == 134
+)
+local dists4 = Rules.consistCarDistances(120, 140, 4)
+check(
+	"consistCarDistances spaces all 4 cars cleanly by CAR_SPACING (28)",
+	#dists4 == 4 and dists4[1] == 120 and dists4[2] == 92 and dists4[3] == 64 and dists4[4] == 36
+)
+local frtProf = Rules.profileForType("Freight")
+check(
+	"Freight profile (12 cruise / 2.5 accel / 5.5 brake) and trade bonus",
+	frtProf.cruiseSpeed == 12
+		and frtProf.accel == 2.5
+		and frtProf.brake == 5.5
+		and Rules.freightTradeBonus(0) == 0
+		and math.abs(Rules.freightTradeBonus(1) - 0.25) < 1e-6
+)
+
 print(string.format("RailSimulationRules: %d checks passed", checks))

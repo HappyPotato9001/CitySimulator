@@ -43,6 +43,7 @@ local camBound = false
 local boardingBusy = false
 local lastDwellStatus = ""
 local selectedTrainType: RailSimulationRules.TrainType = "Commuter"
+local selectedCarCount = 2
 local visualLeadDist: number? = nil
 local appliedLeadOffset = 0
 local lastObservedLeadPos: Vector3? = nil
@@ -236,9 +237,27 @@ local function findActiveTrains(): (Model?, Model?)
 	if not trainsFolder then
 		return nil, nil
 	end
-	local lead = trainsFolder:FindFirstChild("RailPowerCar")
-	local coach = trainsFolder:FindFirstChild("RailTrailerCar")
-	return if lead and lead:IsA("Model") then lead else nil, if coach and coach:IsA("Model") then coach else nil
+	local lead = trainsFolder:FindFirstChild("RailPowerCar") or trainsFolder:FindFirstChild("RailFreightLocomotive")
+	if not lead or not lead:IsA("Model") then
+		for _, child in trainsFolder:GetChildren() do
+			if child:IsA("Model") and child:GetAttribute("TrainLeadDist") ~= nil then
+				lead = child
+				break
+			end
+		end
+	end
+	local coach: Model? = nil
+	for _, child in trainsFolder:GetChildren() do
+		if child:IsA("Model") and child ~= lead then
+			if child:GetAttribute("ReverseOriented") == true then
+				coach = child
+				break
+			elseif child.Name == "RailTrailerCar" or not coach then
+				coach = child
+			end
+		end
+	end
+	return if lead and lead:IsA("Model") then lead else nil, coach
 end
 
 local function restoreHiddenCabModels()
@@ -306,6 +325,7 @@ local function pushDrawerState()
 		activeTrains = cachedOverview.activeTrains,
 		maxTrains = cachedOverview.maxTrains,
 		selectedTrainType = selectedTrainType,
+		selectedCarCount = selectedCarCount,
 		stations = cachedOverview.stations,
 		lines = cachedOverview.lines,
 		message = cachedOverview.message,
@@ -778,7 +798,17 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onExitTrain = exitTrain,
 		onToggleJunction = toggleJunction,
 		onSelectTrainType = function(choice: string)
-			selectedTrainType = if choice == "Express" then "Express" else "Commuter"
+			if choice == "Express" then
+				selectedTrainType = "Express"
+			elseif choice == "Freight" then
+				selectedTrainType = "Freight"
+			else
+				selectedTrainType = "Commuter"
+			end
+			pushDrawerState()
+		end,
+		onSelectCarCount = function(count: number)
+			selectedCarCount = math.clamp(math.round(count), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
 			pushDrawerState()
 		end,
 		onBoardTrain = boardTrain,
@@ -802,7 +832,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end,
 		onSpawnTrain = function()
 			task.spawn(function()
-				local arg = if selectedTrainType == "Express" then "Auto:Express" else "Auto"
+				local arg = string.format("Auto:%s:%d", selectedTrainType, selectedCarCount)
 				local ok, res = pcall(function()
 					return remotes.PlaceRail:InvokeServer("SpawnTrain", 0, 0, 0, arg, 0)
 				end)
@@ -931,7 +961,9 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				restoreCamera()
 				return
 			end
-			local leadCf = lead.PrimaryPart.CFrame
+			local leadOffYAttr = lead:GetAttribute("PrimaryOffsetY")
+			local leadOffY = if typeof(leadOffYAttr) == "number" then leadOffYAttr else 0
+			local leadCf = lead.PrimaryPart.CFrame * CFrame.new(0, -leadOffY, 0)
 			local dir = (lead:GetAttribute("TrainDirection") :: number?) or 1
 			local spd = (lead:GetAttribute("TrainSpeed") :: number?) or 0
 			local sig = if typeof(lead:GetAttribute("TrainSignal")) == "string"
@@ -947,9 +979,14 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 					local offYAttr = coach:GetAttribute("PrimaryOffsetY")
 					local offY = if typeof(offYAttr) == "number" then offYAttr else 0
 					local coachCenterCf = coach.PrimaryPart.CFrame * CFrame.new(0, -offY, 0)
-					cabFwd = coachCenterCf * CFrame.Angles(0, math.pi, 0)
+					if coach:GetAttribute("ReverseOriented") == true then
+						cabFwd = coachCenterCf
+						noseZ = -13.5
+					else
+						cabFwd = coachCenterCf * CFrame.Angles(0, math.pi, 0)
+						noseZ = -12.5
+					end
 					cabTargetCar = coach
-					noseZ = -12.5
 				else
 					cabFwd = leadCf * CFrame.Angles(0, math.pi, 0)
 				end
@@ -1022,7 +1059,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		if not ReleaseConfig.ENABLE_TRAINS then
 			return
 		end
-		local lead, coach = findActiveTrains()
+		local lead = findActiveTrains()
 		if not lead or not lead.PrimaryPart then
 			visualLeadDist = nil
 			appliedLeadOffset = 0
@@ -1047,16 +1084,21 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		if math.abs(stepDelta) > 1e-4 then
 			local lPivot = lead:GetPivot()
 			lead:PivotTo(lPivot + lPivot.LookVector * stepDelta)
-			if coach then
-				local cPivot = coach:GetPivot()
-				coach:PivotTo(cPivot + cPivot.LookVector * stepDelta)
-			end
 			local city = Workspace:FindFirstChild("City")
 			local rail = if city then city:FindFirstChild("Rail") else nil
 			local trainsFolder = if rail then rail:FindFirstChild("Trains") else nil
-			local gangway = if trainsFolder then trainsFolder:FindFirstChild("Gangway") else nil
-			if gangway and gangway:IsA("BasePart") then
-				gangway.CFrame = gangway.CFrame + gangway.CFrame.LookVector * stepDelta
+			if trainsFolder then
+				for _, child in trainsFolder:GetChildren() do
+					if child ~= lead then
+						if child:IsA("Model") then
+							local p = child:GetPivot()
+							local sign = if child:GetAttribute("ReverseOriented") == true then -1 else 1
+							child:PivotTo(p + p.LookVector * (stepDelta * sign))
+						elseif child:IsA("BasePart") then
+							child.CFrame = child.CFrame + child.CFrame.LookVector * stepDelta
+						end
+					end
+				end
 			end
 			appliedLeadOffset = targetOffset
 		end

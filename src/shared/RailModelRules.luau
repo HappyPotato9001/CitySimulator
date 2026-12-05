@@ -7,7 +7,7 @@
 local RailModelRules = {}
 
 export type QualityTier = "Low" | "Medium" | "High" | "Far"
-export type TrainStyle = "Commuter" | "Express"
+export type TrainStyle = "Commuter" | "Express" | "Freight"
 export type Rgb = { number }
 
 export type Livery = {
@@ -31,9 +31,12 @@ RailModelRules.TIERS = { "Far", "Low", "Medium", "High" } :: { QualityTier }
 RailModelRules.CEILINGS = {
 	powerCar = { Far = 5, Low = 28, Medium = 46, High = 64 },
 	trailer = { Far = 4, Low = 22, Medium = 36, High = 52 },
+	freightLoco = { Far = 5, Low = 24, Medium = 40, High = 56 },
+	flatcar = { Far = 4, Low = 16, Medium = 26, High = 36 },
 	smallHalt = { Far = 8, Low = 24, Medium = 42, High = 60 },
 	throughStation = { Far = 14, Low = 40, Medium = 72, High = 100 },
 	terminal = { Far = 16, Low = 48, Medium = 84, High = 120 },
+	depot = { Far = 8, Low = 24, Medium = 42, High = 60 },
 	trackSegment = { Far = 2, Low = 4, Medium = 8, High = 12 },
 	crossingKit = { Far = 2, Low = 6, Medium = 12, High = 18 },
 } :: { [string]: TierBudget }
@@ -112,36 +115,48 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 	Far = {
 		powerCar = 5,
 		trailer = 4,
+		freightLoco = 5,
+		flatcar = 4,
 		smallHalt = 6,
 		throughStation = 11,
 		terminal = 12,
+		depot = 6,
 		trackSegment = 2,
 		crossingKit = 2,
 	},
 	Low = {
 		powerCar = 21,
 		trailer = 21,
+		freightLoco = 18,
+		flatcar = 11,
 		smallHalt = 16,
 		throughStation = 22,
 		terminal = 24,
+		depot = 16,
 		trackSegment = 4,
 		crossingKit = 6,
 	},
 	Medium = {
 		powerCar = 37,
 		trailer = 36,
+		freightLoco = 28,
+		flatcar = 19,
 		smallHalt = 26,
 		throughStation = 36,
 		terminal = 39,
+		depot = 26,
 		trackSegment = 8,
 		crossingKit = 12,
 	},
 	High = {
 		powerCar = 51,
 		trailer = 52,
+		freightLoco = 38,
+		flatcar = 27,
 		smallHalt = 38,
 		throughStation = 46,
 		terminal = 50,
+		depot = 36,
 		trackSegment = 12,
 		crossingKit = 18,
 	},
@@ -165,6 +180,8 @@ function RailModelRules.liveryForStyle(style: TrainStyle, seed: number): Livery
 			then math.abs(math.floor(seed))
 			else 0
 		return if (normalized % 2) == 0 then LIVERIES[2] else LIVERIES[3]
+	elseif style == "Freight" then
+		return LIVERIES[4]
 	end
 	return RailModelRules.liveryForSeed(seed)
 end

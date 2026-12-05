@@ -21,13 +21,26 @@ check("different seeds vary livery", a1.name ~= b1.name)
 check("NaN/negative seeds stay valid", Rules.liveryForSeed(0 / 0).name ~= nil and Rules.liveryForSeed(-7).name ~= nil)
 local expLiv0 = Rules.liveryForStyle("Express", 0)
 local expLiv1 = Rules.liveryForStyle("Express", 1)
+local frtLiv = Rules.liveryForStyle("Freight", 0)
 check(
 	"Express liveries select IvoryCobalt or SilverCrimson deterministically",
 	expLiv0.name == "IvoryCobalt" and expLiv1.name == "SilverCrimson"
 )
+check("Freight livery selects MistAmber", frtLiv.name == "MistAmber")
 
--- Ceiling and monotonic scaling tests across all 5 archetypes and 4 tiers
-local kinds = { "powerCar", "trailer", "smallHalt", "throughStation", "terminal", "trackSegment", "crossingKit" }
+-- Ceiling and monotonic scaling tests across all archetypes and 4 tiers
+local kinds = {
+	"powerCar",
+	"trailer",
+	"freightLoco",
+	"flatcar",
+	"smallHalt",
+	"throughStation",
+	"terminal",
+	"depot",
+	"trackSegment",
+	"crossingKit",
+}
 for _, kind in kinds do
 	local prev = 0
 	for _, tier in Rules.TIERS do

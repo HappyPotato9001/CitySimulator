@@ -9,6 +9,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 
 local RailModelKit = {}
@@ -1150,6 +1151,407 @@ function RailModelKit.buildTerminal(seed: number, tier: RailModelRules.QualityTi
 	return model, count
 end
 
+function RailModelKit.buildFreightLocomotive(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+	local t = resolveTier(tier)
+	local liv = RailModelRules.liveryForStyle("Freight", seed)
+	local bodyCol, stripeCol, roofCol = toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof)
+
+	local model = Instance.new("Model")
+	model.Name = "RailPowerCar"
+	local count = 0
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: ("Wedge" | "Cylinder")?
+	): BasePart
+		count += 1
+		return makePart(model, name, size, cf, color, mat, false, shape)
+	end
+
+	local chassis = add("Shell", Vector3.new(8.2, 1.4, 24), CFrame.new(0, -3.5, 0), DARK_METAL, Enum.Material.Metal)
+	model.PrimaryPart = chassis
+	model:SetAttribute("PrimaryOffsetY", -3.5)
+
+	if t == "Far" then
+		add("CabHouse", Vector3.new(7.8, 6.2, 6.5), CFrame.new(0, 0.2, -5.5), bodyCol, Enum.Material.Metal)
+		add("LongHood", Vector3.new(6.2, 5.4, 14.0), CFrame.new(0, -0.2, 4.5), bodyCol, Enum.Material.Metal)
+		add("NoseHood", Vector3.new(6.2, 3.6, 3.4), CFrame.new(0, -1.0, -10.5), bodyCol, Enum.Material.Metal)
+		add("Stripe", Vector3.new(8.3, 0.55, 24), CFrame.new(0, -2.5, 0), stripeCol, Enum.Material.SmoothPlastic)
+		return model, count
+	end
+
+	add("CabHouse", Vector3.new(8.0, 6.4, 6.6), CFrame.new(0, 0.3, -5.4), bodyCol, Enum.Material.Metal)
+	add("CabRoof", Vector3.new(8.2, 0.4, 7.0), CFrame.new(0, 3.65, -5.4), roofCol, Enum.Material.Metal)
+	add("LongHood", Vector3.new(5.8, 5.4, 13.8), CFrame.new(0, -0.1, 4.6), bodyCol, Enum.Material.Metal)
+	add("ShortNose", Vector3.new(5.8, 3.4, 3.2), CFrame.new(0, -1.1, -10.3), bodyCol, Enum.Material.Metal)
+	add("Windscreen", Vector3.new(6.8, 1.8, 0.14), CFrame.new(0, 1.8, -8.72), GLASS, Enum.Material.Glass)
+	add("ExhaustStack", Vector3.new(1.4, 1.2, 2.2), CFrame.new(0, 3.1, 2.4), DARK_METAL, Enum.Material.Metal)
+	add("DynamicBrakeFan", Vector3.new(2.2, 0.6, 2.6), CFrame.new(0, 2.8, -0.8), STEEL, Enum.Material.Metal)
+
+	for _, endSign in { -1, 1 } do
+		add("Bogie", Vector3.new(5.4, 1.2, 3.4), CFrame.new(0, -4.65, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
+		add("Coupler", Vector3.new(1.4, 0.6, 1.8), CFrame.new(0, -4.2, endSign * 12.6), STEEL, Enum.Material.Metal)
+		local lampColor = if endSign == -1 then WARM_LAMP else TAIL_LAMP
+		add("Headlamp", Vector3.new(2.0, 0.5, 0.2), CFrame.new(0, -0.6, endSign * 12.0), lampColor, Enum.Material.Neon)
+	end
+	for _, side in { -1, 1 } do
+		add(
+			"WaistStripe",
+			Vector3.new(0.15, 0.55, 24),
+			CFrame.new(side * 4.12, -2.5, 0),
+			stripeCol,
+			Enum.Material.Metal
+		)
+		add(
+			"CabDoor",
+			Vector3.new(0.14, 4.4, 1.8),
+			CFrame.new(side * 4.02, -0.2, -5.4),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
+		if t == "Medium" or t == "High" then
+			add(
+				"WalkwayDeck",
+				Vector3.new(1.2, 0.25, 23.6),
+				CFrame.new(side * 3.5, -2.75, 0),
+				STEEL,
+				Enum.Material.DiamondPlate
+			)
+			add(
+				"FuelTank",
+				Vector3.new(0.4, 1.6, 7.6),
+				CFrame.new(side * 2.6, -4.4, 0),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
+			add(
+				"RadiatorGrille",
+				Vector3.new(0.16, 1.8, 4.4),
+				CFrame.new(side * 2.92, 1.3, 8.2),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
+		end
+		if t == "High" then
+			add(
+				"Handrail",
+				Vector3.new(0.1, 1.6, 23.4),
+				CFrame.new(side * 4.05, -1.9, 0),
+				AMBER_LED,
+				Enum.Material.Metal
+			)
+			add(
+				"DitchLight",
+				Vector3.new(0.55, 0.55, 0.25),
+				CFrame.new(side * 2.2, -2.6, -12.05),
+				WARM_LAMP,
+				Enum.Material.Neon
+			)
+			for _, endSign in { -1, 1 } do
+				add(
+					"Stairwell",
+					Vector3.new(1.0, 1.4, 1.0),
+					CFrame.new(side * 3.5, -3.5, endSign * 11.4),
+					DARK_METAL,
+					Enum.Material.Metal
+				)
+			end
+		end
+	end
+	if t == "Medium" or t == "High" then
+		for _, endSign in { -1, 1 } do
+			for _, axle in { -1.0, 1.0 } do
+				local w = add(
+					"Wheelset",
+					Vector3.new(4.3, 1.1, 1.1),
+					CFrame.new(0, -4.8, endSign * 6.0 + axle),
+					STEEL,
+					Enum.Material.Metal,
+					"Cylinder"
+				)
+				w:SetAttribute("BaseY", -4.8)
+				w:SetAttribute("BaseZ", endSign * 6.0 + axle)
+			end
+		end
+	end
+	if t == "High" then
+		add("HornCluster", Vector3.new(0.9, 0.35, 1.2), CFrame.new(0, 4.0, -4.5), STEEL, Enum.Material.Metal)
+		add("NumberBoard", Vector3.new(2.8, 0.5, 0.2), CFrame.new(0, 3.05, -8.8), WARM_LAMP, Enum.Material.Neon)
+	end
+
+	return model, count
+end
+
+function RailModelKit.buildContainerFlatcar(
+	seed: number,
+	tier: RailModelRules.QualityTier?,
+	loaded: boolean?
+): (Model, number)
+	local t = resolveTier(tier)
+	local liv = RailModelRules.liveryForStyle("Freight", seed)
+	local sillCol = toColor3(liv.stripe)
+	local isLoaded = loaded ~= false
+	local cargoKeys = { "Raw", "Materials", "Goods", "Food", "Consumer" }
+	local norm = if typeof(seed) == "number"
+			and seed == seed
+			and math.abs(seed) < math.huge
+		then math.abs(math.floor(seed))
+		else 0
+	local c1 = EconomyConfig.RESOURCES[cargoKeys[(norm % #cargoKeys) + 1]].color
+	local c2 = EconomyConfig.RESOURCES[cargoKeys[((norm + 2) % #cargoKeys) + 1]].color
+
+	local model = Instance.new("Model")
+	model.Name = "RailTrailerCar"
+	local count = 0
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		shape: ("Wedge" | "Cylinder")?
+	): BasePart
+		count += 1
+		return makePart(model, name, size, cf, color, mat, false, shape)
+	end
+
+	local deck = add("Deck", Vector3.new(8.2, 0.55, 24), CFrame.new(0, -3.9, 0), DARK_METAL, Enum.Material.Metal)
+	model.PrimaryPart = deck
+	model:SetAttribute("PrimaryOffsetY", -3.9)
+	add("Underframe", Vector3.new(6.8, 0.85, 14.0), CFrame.new(0, -4.5, 0), DARK_METAL, Enum.Material.Metal)
+
+	local cont1 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, -5.6), c1, Enum.Material.Metal)
+	cont1.Transparency = if isLoaded then 0 else 1
+	local cont2 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, 5.6), c2, Enum.Material.Metal)
+	cont2.Transparency = if isLoaded then 0 else 1
+
+	if t == "Far" then
+		return model, count
+	end
+
+	add("SideSillStripe", Vector3.new(8.3, 0.25, 24), CFrame.new(0, -3.7, 0), sillCol, Enum.Material.Metal)
+	for _, endSign in { -1, 1 } do
+		add(
+			"BulkheadEnd",
+			Vector3.new(8.0, 2.2, 0.4),
+			CFrame.new(0, -2.6, endSign * 11.8),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
+		add("Bogie", Vector3.new(5.2, 1.2, 3.0), CFrame.new(0, -4.65, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
+		add("Coupler", Vector3.new(1.2, 0.5, 1.6), CFrame.new(0, -4.4, endSign * 12.6), STEEL, Enum.Material.Metal)
+		if t == "Medium" or t == "High" then
+			for _, axle in { -0.95, 0.95 } do
+				local w = add(
+					"Wheelset",
+					Vector3.new(4.3, 1.1, 1.1),
+					CFrame.new(0, -4.8, endSign * 7.5 + axle),
+					STEEL,
+					Enum.Material.Metal,
+					"Cylinder"
+				)
+				w:SetAttribute("BaseY", -4.8)
+				w:SetAttribute("BaseZ", endSign * 7.5 + axle)
+			end
+			for _, side in { -1, 1 } do
+				add(
+					"TwistLockCorner",
+					Vector3.new(0.45, 0.45, 0.45),
+					CFrame.new(side * 3.7, -3.4, endSign * 10.8),
+					AMBER_LED,
+					Enum.Material.Metal
+				)
+			end
+		end
+	end
+
+	if t == "High" then
+		for _, side in { -1, 1 } do
+			for _, cz in { -8.0, 8.0 } do
+				add(
+					"SideStake",
+					Vector3.new(0.28, 2.2, 0.28),
+					CFrame.new(side * 4.05, -2.6, cz),
+					STEEL,
+					Enum.Material.Metal
+				)
+			end
+			add(
+				"BrakeWheelPost",
+				Vector3.new(0.24, 1.6, 0.24),
+				CFrame.new(side * 3.6, -2.9, 11.9),
+				AMBER_LED,
+				Enum.Material.Metal
+			)
+		end
+		for _, cz in { -5.6, 5.6 } do
+			local rib = add(
+				"CargoContainer",
+				Vector3.new(7.55, 0.6, 0.5),
+				CFrame.new(0, 1.35, cz),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
+			rib.Transparency = if isLoaded then 0 else 1
+		end
+	end
+
+	return model, count
+end
+
+function RailModelKit.buildDepot(seed: number, tier: RailModelRules.QualityTier?): (Model, number)
+	local t = resolveTier(tier)
+	local liv = RailModelRules.liveryForStyle("Freight", seed)
+	local stripeCol = toColor3(liv.stripe)
+
+	local model = Instance.new("Model")
+	model.Name = "RailDepot"
+	local count = 0
+	local function add(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		mat: Enum.Material,
+		collidable: boolean?
+	): BasePart
+		count += 1
+		return makePart(model, name, size, cf, color, mat, collidable == true)
+	end
+
+	local basePad =
+		add("BasePad", Vector3.new(28, 0.5, 56), CFrame.new(0, 0.25, 0), CONCRETE, Enum.Material.Concrete, true)
+	model.PrimaryPart = basePad
+	add(
+		"TrackBed",
+		Vector3.new(6.8, GEO.BALLAST_HEIGHT, 56.25),
+		CFrame.new(0, GEO.BALLAST_Y, 0),
+		BALLAST,
+		Enum.Material.Pebble,
+		false
+	)
+
+	if t == "Far" then
+		add("ShedBody", Vector3.new(14, 10, 44), CFrame.new(0, 5.2, 0), DARK_METAL, Enum.Material.Metal, true)
+		add("Roof", Vector3.new(15, 0.8, 46), CFrame.new(0, 10.6, 0), STEEL, Enum.Material.Metal, false)
+		add("Stripe", Vector3.new(14.4, 0.5, 44), CFrame.new(0, 9.2, 0), stripeCol, Enum.Material.Metal, false)
+		add("OfficeWing", Vector3.new(8, 6, 14), CFrame.new(-10, 3.2, 0), CONCRETE, Enum.Material.Concrete, true)
+		return model, count
+	end
+
+	for _, rx in { -GEO.GAUGE_HALF, GEO.GAUGE_HALF } do
+		add(
+			"Rail",
+			Vector3.new(GEO.RAIL_WIDTH, GEO.RAIL_HEIGHT, 56.25),
+			CFrame.new(rx, GEO.RAIL_Y, 0),
+			STEEL,
+			Enum.Material.Metal,
+			false
+		)
+	end
+	for _, side in { -1, 1 } do
+		add("SideWall", Vector3.new(0.8, 10.5, 44), CFrame.new(side * 6.8, 5.5, 0), STEEL, Enum.Material.Metal, true)
+		add(
+			"WalkwayApron",
+			Vector3.new(5.5, 0.6, 54),
+			CFrame.new(side * 9.8, 0.8, 0),
+			CONCRETE,
+			Enum.Material.Concrete,
+			true
+		)
+		add(
+			"FloodlightPost",
+			Vector3.new(0.4, 8.5, 0.4),
+			CFrame.new(side * 12, 4.5, -24),
+			DARK_METAL,
+			Enum.Material.Metal,
+			false
+		)
+	end
+	add("RoofShed", Vector3.new(14.8, 0.8, 45), CFrame.new(0, 11.1, 0), DARK_METAL, Enum.Material.Metal, false)
+	add("HeaderFront", Vector3.new(14.0, 2.6, 0.6), CFrame.new(0, 9.6, -22), DARK_METAL, Enum.Material.Metal, false)
+	add("HeaderBack", Vector3.new(14.0, 2.6, 0.6), CFrame.new(0, 9.6, 22), DARK_METAL, Enum.Material.Metal, false)
+	add("OfficeBlock", Vector3.new(6.0, 6.4, 14.0), CFrame.new(-10.5, 3.7, 4), CONCRETE, Enum.Material.Concrete, true)
+	add("DestBoard", Vector3.new(5.2, 1.2, 0.3), CFrame.new(0, 9.5, -22.4), AMBER_LED, Enum.Material.Neon, false)
+	add("FasciaStripe", Vector3.new(14.9, 0.5, 45.2), CFrame.new(0, 10.7, 0), stripeCol, Enum.Material.Metal, false)
+
+	if t == "Medium" or t == "High" then
+		for _, sz in { -18, -6, 6, 18 } do
+			add(
+				"Sleeper",
+				Vector3.new(5.2, GEO.SLEEPER_HEIGHT, 0.55),
+				CFrame.new(0, GEO.SLEEPER_Y, sz),
+				SLEEPER,
+				Enum.Material.Concrete,
+				false
+			)
+		end
+		for _, endSign in { -1, 1 } do
+			add(
+				"BayDoorFrame",
+				Vector3.new(1.0, 9.0, 0.8),
+				CFrame.new(endSign * 5.6, 4.8, -22),
+				AMBER_LED,
+				Enum.Material.Metal,
+				false
+			)
+			add(
+				"ToolCabinet",
+				Vector3.new(1.6, 3.2, 3.6),
+				CFrame.new(-5.2, 2.2, endSign * 12),
+				DARK_METAL,
+				Enum.Material.Metal,
+				false
+			)
+			add(
+				"Skylight",
+				Vector3.new(4.2, 0.3, 14.0),
+				CFrame.new(endSign * 3.2, 11.55, 0),
+				GLASS,
+				Enum.Material.Glass,
+				false
+			)
+		end
+	end
+
+	if t == "High" then
+		for _, sz in { -16, -6, 6, 16 } do
+			add("RoofTruss", Vector3.new(13.0, 0.5, 0.5), CFrame.new(0, 10.2, sz), STEEL, Enum.Material.Metal, false)
+		end
+		for _, side in { -1, 1 } do
+			add(
+				"CraneGantry",
+				Vector3.new(0.8, 0.8, 38),
+				CFrame.new(side * 4.5, 9.2, 0),
+				AMBER_LED,
+				Enum.Material.Metal,
+				false
+			)
+			add(
+				"CatenaryMast",
+				Vector3.new(0.32, GEO.CATENARY_MAST_HEIGHT, 0.32),
+				CFrame.new(side * 5.6, GEO.CATENARY_MAST_HEIGHT * 0.5, 25),
+				STEEL,
+				Enum.Material.Metal,
+				false
+			)
+			add(
+				"FloodLampHead",
+				Vector3.new(0.9, 0.35, 0.9),
+				CFrame.new(side * 12, 8.9, -24),
+				WARM_LAMP,
+				Enum.Material.Neon,
+				false
+			)
+		end
+	end
+
+	return model, count
+end
+
 function RailModelKit.buildTrackSegment(
 	shape: string,
 	tier: RailModelRules.QualityTier?,
@@ -1346,19 +1748,37 @@ function RailModelKit.buildTrackSegment(
 
 	if elev >= 1 then
 		local pierH = if slope ~= 0 then math.max(1, elevH - 6) else elevH
-		local pierCf = if slope ~= 0
-			then CFrame.Angles(-pitch, 0, 0) * CFrame.new(0, -pierH * 0.5, 0)
-			else CFrame.new(0, -pierH * 0.5, 0)
-		add("Pier", Vector3.new(2.8, pierH, 2.8), pierCf, CONCRETE, Enum.Material.Concrete)
-		if t == "Medium" or t == "High" then
-			for _, px in { -3.6, 3.6 } do
-				add("Parapet", Vector3.new(0.45, 1.25, len), CFrame.new(px, 0.625, 0), CONCRETE, Enum.Material.Concrete)
+		local pierRot = if slope ~= 0 then CFrame.Angles(-pitch, 0, 0) else CFrame.identity
+		if t == "Low" then
+			add(
+				"Pier",
+				Vector3.new(2.8, pierH, 2.8),
+				pierRot * CFrame.new(0, -pierH * 0.5, 0),
+				CONCRETE,
+				Enum.Material.Concrete
+			)
+		else
+			for _, px in { -4.6, 4.6 } do
+				add(
+					"BridgePier",
+					Vector3.new(1.6, pierH, 1.8),
+					pierRot * CFrame.new(px, -pierH * 0.5, 0),
+					CONCRETE,
+					Enum.Material.Concrete
+				)
+				add(
+					"BridgeGirder",
+					Vector3.new(0.55, 1.85, len),
+					CFrame.new(px * 0.78, -0.35, 0),
+					STEEL,
+					Enum.Material.Metal
+				)
 			end
 		end
 	end
 
 	local sleepers = if elev >= 1
-		then (if t == "Low" then 0 elseif t == "Medium" then 2 else 4)
+		then (if t == "Low" then 0 elseif t == "Medium" then 1 else 3)
 		elseif t == "Low" then 1
 		elseif t == "Medium" then 5
 		else 7

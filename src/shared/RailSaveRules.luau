@@ -47,6 +47,7 @@ RailSaveRules.VALID_STATION_KINDS = {
 	SmallHalt = true,
 	ThroughStation = true,
 	Terminal = true,
+	Depot = true,
 }
 
 RailSaveRules.VALID_HEADINGS = {

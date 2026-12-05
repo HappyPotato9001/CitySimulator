@@ -245,6 +245,14 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			glyph = "⛉",
 		})
 		table.insert(transit, {
+			tool = "RailDepot",
+			title = "Train Depot",
+			cost = 0,
+			hint = "7×14 yard & shed · [ ] rotate",
+			swatch = Color3.fromRGB(168, 128, 72),
+			glyph = "⛍",
+		})
+		table.insert(transit, {
 			tool = "RailCrossing",
 			title = "Level Crossing",
 			cost = 0,
