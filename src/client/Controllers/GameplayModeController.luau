@@ -151,6 +151,7 @@ local function startAircraftInput()
 end
 
 local function updateHud()
+	local ridingTrain = player:GetAttribute("RidingTrainId") ~= nil
 	if modeLabel then
 		modeLabel.Text = "Mode: " .. mode
 	end
@@ -158,7 +159,6 @@ local function updateHud()
 		vehicleHud.Visible = mode == "Drive" or mode == "Fly"
 	end
 	if promptLabel then
-		local ridingTrain = player:GetAttribute("RidingTrainId") ~= nil
 		promptLabel.Visible = not ridingTrain
 		if ridingTrain or mode == "Manager" then
 			promptLabel.Text = ""
@@ -176,7 +176,7 @@ local function updateHud()
 	end
 	local bar = if modeHud then modeHud:FindFirstChild("ModeBar") else nil
 	if bar and bar:IsA("GuiObject") then
-		bar.Visible = mode ~= "Manager"
+		bar.Visible = mode ~= "Manager" and not ridingTrain
 		for _, child in bar:GetChildren() do
 			if child:IsA("GuiButton") and child.Name ~= "Garage" then
 				Components.setSelected(child, child.Name == mode)
@@ -184,7 +184,7 @@ local function updateHud()
 		end
 	end
 	if modeLabel then
-		modeLabel.Visible = mode ~= "Manager"
+		modeLabel.Visible = mode ~= "Manager" and not ridingTrain
 	end
 end
 

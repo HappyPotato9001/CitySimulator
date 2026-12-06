@@ -7,7 +7,7 @@
 local RailModelRules = {}
 
 export type QualityTier = "Low" | "Medium" | "High" | "Far"
-export type TrainStyle = "Commuter" | "Express" | "Freight"
+export type TrainStyle = "Commuter" | "Express" | "Subway" | "Freight"
 export type Rgb = { number }
 
 export type Livery = {
@@ -90,10 +90,10 @@ local LIVERIES: { Livery } = {
 	},
 	{
 		name = "MistAmber",
-		body = { 228, 226, 218 },
-		stripe = { 196, 118, 28 },
-		roof = { 166, 168, 164 },
-		accent = { 204, 202, 194 },
+		body = { 226, 152, 26 },
+		stripe = { 42, 46, 52 },
+		roof = { 54, 58, 64 },
+		accent = { 240, 174, 42 },
 	},
 	{
 		name = "SlateEmerald",
@@ -125,7 +125,7 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		crossingKit = 2,
 	},
 	Low = {
-		powerCar = 21,
+		powerCar = 18,
 		trailer = 21,
 		freightLoco = 18,
 		flatcar = 11,
@@ -137,9 +137,9 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		crossingKit = 6,
 	},
 	Medium = {
-		powerCar = 37,
+		powerCar = 35,
 		trailer = 36,
-		freightLoco = 28,
+		freightLoco = 33,
 		flatcar = 19,
 		smallHalt = 26,
 		throughStation = 36,
@@ -149,10 +149,10 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		crossingKit = 12,
 	},
 	High = {
-		powerCar = 51,
+		powerCar = 43,
 		trailer = 52,
-		freightLoco = 38,
-		flatcar = 27,
+		freightLoco = 50,
+		flatcar = 32,
 		smallHalt = 38,
 		throughStation = 46,
 		terminal = 50,
@@ -172,18 +172,212 @@ function RailModelRules.liveryForSeed(seed: number): Livery
 	return LIVERIES[idx]
 end
 
-function RailModelRules.liveryForStyle(style: TrainStyle, seed: number): Livery
-	if style == "Express" then
-		local normalized = if typeof(seed) == "number"
-				and seed == seed
-				and math.abs(seed) < math.huge
-			then math.abs(math.floor(seed))
-			else 0
-		return if (normalized % 2) == 0 then LIVERIES[2] else LIVERIES[3]
-	elseif style == "Freight" then
-		return LIVERIES[4]
-	end
-	return RailModelRules.liveryForSeed(seed)
+RailModelRules.DISPLAY_NAMES = {
+	Commuter = "E235",
+	Express = "N700S",
+	Subway = "Marunouchi 2000",
+	Freight = "Freight",
+} :: { [string]: string }
+
+local passengerLiveries: { [string]: Livery } = {
+	Commuter = {
+		name = "LimeSilver",
+		body = { 214, 221, 225 },
+		stripe = { 136, 212, 38 },
+		roof = { 126, 134, 140 },
+		accent = { 146, 214, 52 },
+	},
+	Express = {
+		name = "PorcelainBlue",
+		body = { 246, 247, 250 },
+		stripe = { 24, 68, 162 },
+		roof = { 242, 244, 248 },
+		accent = { 224, 232, 244 },
+	},
+	Subway = {
+		name = "MetroScarlet",
+		body = { 204, 24, 42 },
+		stripe = { 248, 242, 226 },
+		roof = { 176, 24, 38 },
+		accent = { 196, 24, 40 },
+	},
+}
+
+function RailModelRules.liveryForStyle(style: TrainStyle, _seed: number): Livery
+	return passengerLiveries[style] or LIVERIES[4]
+end
+
+export type TrainModel = {
+	id: string,
+	displayName: string,
+	category: "Commuter" | "LimitedExpress" | "Shinkansen",
+	noseStyle: "FlatCommuter" | "SlopedCommuter" | "ExpressCab" | "AeroWingNose" | "LongNeedleNose",
+	maxSpeed: number, -- game studs per second
+	accel: number,
+	bodyColor: Rgb,
+	lowerColor: Rgb,
+	stripePrimary: Rgb,
+	stripeSecondary: Rgb,
+	maskColor: Rgb,
+	destLabel: string,
+}
+
+RailModelRules.DEFAULT_MODEL_ID = "E235_Yamanote"
+local silver: Rgb = { 214, 219, 222 }
+RailModelRules.TRAIN_MODELS = {
+	{
+		id = "E235_Yamanote",
+		displayName = "E235-0 · Yamanote",
+		category = "Commuter",
+		noseStyle = "FlatCommuter",
+		maxSpeed = 24,
+		accel = 5.5,
+		bodyColor = silver,
+		lowerColor = silver,
+		stripePrimary = { 154, 205, 50 },
+		stripeSecondary = { 176, 224, 84 },
+		maskColor = { 22, 26, 30 },
+		destLabel = "LOOP LOCAL",
+	},
+	{
+		id = "E233_Chuo",
+		displayName = "E233-0 · Chuo",
+		category = "Commuter",
+		noseStyle = "SlopedCommuter",
+		maxSpeed = 27,
+		accel = 5.3,
+		bodyColor = silver,
+		lowerColor = silver,
+		stripePrimary = { 248, 74, 20 },
+		stripeSecondary = { 255, 118, 48 },
+		maskColor = { 24, 28, 34 },
+		destLabel = "RAPID",
+	},
+	{
+		id = "E233_Keihin",
+		displayName = "E233-1000 · Keihin",
+		category = "Commuter",
+		noseStyle = "SlopedCommuter",
+		maxSpeed = 24,
+		accel = 5.6,
+		bodyColor = silver,
+		lowerColor = silver,
+		stripePrimary = { 0, 178, 229 },
+		stripeSecondary = { 84, 208, 245 },
+		maskColor = { 24, 30, 38 },
+		destLabel = "BAY LOCAL",
+	},
+	{
+		id = "E235_Yokosuka",
+		displayName = "E235-1000 · Yokosuka",
+		category = "Commuter",
+		noseStyle = "FlatCommuter",
+		maxSpeed = 27,
+		accel = 5.1,
+		bodyColor = silver,
+		lowerColor = silver,
+		stripePrimary = { 0, 102, 179 },
+		stripeSecondary = { 232, 214, 176 },
+		maskColor = { 24, 30, 36 },
+		destLabel = "SUBURBAN",
+	},
+	{
+		id = "Series323_Loop",
+		displayName = "323 Series · Osaka Loop",
+		category = "Commuter",
+		noseStyle = "SlopedCommuter",
+		maxSpeed = 25,
+		accel = 5.5,
+		bodyColor = silver,
+		lowerColor = silver,
+		stripePrimary = { 242, 92, 28 },
+		stripeSecondary = { 62, 39, 35 },
+		maskColor = { 28, 26, 28 },
+		destLabel = "WEST LOOP",
+	},
+	{
+		id = "E259_Airport",
+		displayName = "E259 · Airport Express",
+		category = "LimitedExpress",
+		noseStyle = "ExpressCab",
+		maxSpeed = 31,
+		accel = 4.8,
+		bodyColor = { 26, 28, 32 },
+		lowerColor = { 245, 246, 248 },
+		stripePrimary = { 200, 16, 46 },
+		stripeSecondary = { 220, 32, 58 },
+		maskColor = { 18, 20, 24 },
+		destLabel = "AIRPORT",
+	},
+	{
+		id = "E353_Alpine",
+		displayName = "E353 · Alpine Express",
+		category = "LimitedExpress",
+		noseStyle = "ExpressCab",
+		maxSpeed = 32,
+		accel = 4.7,
+		bodyColor = { 248, 248, 250 },
+		lowerColor = { 248, 248, 250 },
+		stripePrimary = { 92, 62, 138 },
+		stripeSecondary = { 164, 138, 202 },
+		maskColor = { 28, 31, 36 },
+		destLabel = "ALPINE",
+	},
+	{
+		id = "N700S_Supreme",
+		displayName = "N700S · Supreme",
+		category = "Shinkansen",
+		noseStyle = "AeroWingNose",
+		maxSpeed = 38,
+		accel = 5,
+		bodyColor = { 250, 251, 254 },
+		lowerColor = { 250, 251, 254 },
+		stripePrimary = { 0, 64, 148 },
+		stripeSecondary = { 0, 64, 148 },
+		maskColor = { 22, 32, 46 },
+		destLabel = "HIGH SPEED",
+	},
+	{
+		id = "E5_Hayabusa",
+		displayName = "E5 · Hayabusa",
+		category = "Shinkansen",
+		noseStyle = "LongNeedleNose",
+		maxSpeed = 40,
+		accel = 4.7,
+		bodyColor = { 0, 118, 92 },
+		lowerColor = { 244, 245, 246 },
+		stripePrimary = { 224, 34, 128 },
+		stripeSecondary = { 224, 34, 128 },
+		maskColor = { 20, 34, 38 },
+		destLabel = "NORTHBOUND",
+	},
+	{
+		id = "E6_Komachi",
+		displayName = "E6 · Komachi",
+		category = "Shinkansen",
+		noseStyle = "LongNeedleNose",
+		maxSpeed = 39,
+		accel = 4.9,
+		bodyColor = { 196, 26, 52 },
+		lowerColor = { 244, 245, 246 },
+		stripePrimary = { 166, 172, 180 },
+		stripeSecondary = { 166, 172, 180 },
+		maskColor = { 24, 28, 34 },
+		destLabel = "AKITA",
+	},
+} :: { TrainModel }
+
+local byId: { [string]: TrainModel } = {}
+for _, train in RailModelRules.TRAIN_MODELS do
+	byId[train.id] = train
+end
+
+function RailModelRules.isTrainModelId(id: any): boolean
+	return type(id) == "string" and byId[id] ~= nil
+end
+
+function RailModelRules.getTrainModel(id: string?): TrainModel
+	return (if id then byId[id] else nil) or byId[RailModelRules.DEFAULT_MODEL_ID]
 end
 
 function RailModelRules.partCounts(tier: QualityTier): { [string]: number }

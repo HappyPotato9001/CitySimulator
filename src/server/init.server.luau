@@ -20,6 +20,7 @@ local ReleaseConfig = require(Shared:WaitForChild("ReleaseConfig"))
 local Log = require(Shared:WaitForChild("Log"))
 local Types = require(Shared:WaitForChild("Types"))
 local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
+local RailModelRules = require(Shared:WaitForChild("RailModelRules"))
 local RailPlacementRules = require(Shared:WaitForChild("RailPlacementRules"))
 
 local Services = script:WaitForChild("Services")
@@ -1503,104 +1504,127 @@ bindRF(remotes.PlaceOfficeTower, "PlaceOfficeTower", function(player, x, z, rota
 	return result
 end)
 
-bindRF(remotes.PlaceRail, "PlaceRail", function(player, action, x, z, heading, kindOrShape, elevation)
-	if not ReleaseConfig.ENABLE_TRAINS or not RailService then
-		return { ok = false, message = "Trains are disabled in this version" }
-	end
-	if
-		typeof(action) ~= "string"
-		or typeof(x) ~= "number"
-		or typeof(z) ~= "number"
-		or typeof(heading) ~= "number"
-		or typeof(kindOrShape) ~= "string"
-		or x % 1 ~= 0
-		or z % 1 ~= 0
-		or x < 0
-		or z < 0
-		or x >= Config.MAP_CELLS
-		or z >= Config.MAP_CELLS
-	then
-		return { ok = false, message = "Invalid rail placement arguments" }
-	end
-	local elev = if elevation == nil then 0 else elevation
-	if not RailPlacementRules.isValidElevation(elev) then
-		return { ok = false, message = "Invalid rail elevation" }
-	end
-	local result: Types.ActionResult
-	if action == "Segment" then
-		result = RailService.placeSegment(x, z, heading, kindOrShape, nil, elev :: number)
-	elseif action == "Chain" then
-		local exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
-		local ex = if exStr then tonumber(exStr) else nil
-		local ez = if ezStr then tonumber(ezStr) else nil
-		if
-			not ex
-			or not ez
-			or ex % 1 ~= 0
-			or ez % 1 ~= 0
-			or ex < 0
-			or ez < 0
-			or ex >= Config.MAP_CELLS
-			or ez >= Config.MAP_CELLS
-		then
-			return { ok = false, message = "Invalid rail chain coordinates" }
+bindRF(
+	remotes.PlaceRail,
+	"PlaceRail",
+	function(player, action, x, z, heading, kindOrShape, elevation, hitX, hitZ, trainModelId)
+		if not ReleaseConfig.ENABLE_TRAINS or not RailService then
+			return { ok = false, message = "Trains are disabled in this version" }
 		end
-		result = RailService.placeSegmentChain(x, z, ex, ez, heading, nil, elev :: number)
-	elseif action == "Station" then
-		result = RailService.placeStation(x, z, heading, kindOrShape)
-	elseif action == "Demolish" then
-		result = RailService.demolishAt(x, z)
-	elseif action == "SpawnTrain" then
-		local parts = string.split(kindOrShape, ":")
-		local autoMode = parts[1] == "Auto"
-		local trainType = "Commuter"
-		local carCount = 2
-		for _, part in parts do
-			if part == "Express" or part == "Freight" or part == "Commuter" then
-				trainType = part
-			else
-				local n = tonumber(part)
-				if n and n >= 2 and n <= 4 then
-					carCount = math.floor(n)
+		if
+			typeof(action) ~= "string"
+			or typeof(x) ~= "number"
+			or typeof(z) ~= "number"
+			or typeof(heading) ~= "number"
+			or typeof(kindOrShape) ~= "string"
+			or x % 1 ~= 0
+			or z % 1 ~= 0
+			or x < 0
+			or z < 0
+			or x >= Config.MAP_CELLS
+			or z >= Config.MAP_CELLS
+		then
+			return { ok = false, message = "Invalid rail placement arguments" }
+		end
+		local elev = if elevation == nil then 0 else elevation
+		if not RailPlacementRules.isValidElevation(elev) then
+			return { ok = false, message = "Invalid rail elevation" }
+		end
+		local result: Types.ActionResult
+		if action == "Segment" then
+			result = RailService.placeSegment(x, z, heading, kindOrShape, nil, elev :: number)
+		elseif action == "Chain" then
+			local exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
+			local ex = if exStr then tonumber(exStr) else nil
+			local ez = if ezStr then tonumber(ezStr) else nil
+			if
+				not ex
+				or not ez
+				or ex % 1 ~= 0
+				or ez % 1 ~= 0
+				or ex < 0
+				or ez < 0
+				or ex >= Config.MAP_CELLS
+				or ez >= Config.MAP_CELLS
+			then
+				return { ok = false, message = "Invalid rail chain coordinates" }
+			end
+			result = RailService.placeSegmentChain(x, z, ex, ez, heading, nil, elev :: number)
+		elseif action == "Station" then
+			result = RailService.placeStation(x, z, heading, kindOrShape)
+		elseif action == "Demolish" then
+			result = RailService.demolishAt(x, z)
+		elseif action == "SpawnTrain" then
+			if
+				trainModelId ~= nil
+				and (typeof(trainModelId) ~= "string" or not RailModelRules.isTrainModelId(trainModelId))
+			then
+				return { ok = false, message = "Unknown train model" }
+			end
+			local parts = string.split(kindOrShape, ":")
+			local autoMode = parts[1] == "Auto"
+			local trainType = "Commuter"
+			local carCount = 2
+			for _, part in parts do
+				if part == "Express" or part == "Subway" or part == "Freight" or part == "Commuter" then
+					trainType = part
+				else
+					local n = tonumber(part)
+					if n and n >= 2 and n <= 4 then
+						carCount = math.floor(n)
+					end
 				end
 			end
-		end
-		result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount)
-	elseif action == "SwitchJunction" then
-		return RailSimulationService.toggleJunction(player)
-	elseif action == "DespawnTrain" then
-		result = RailService.despawnTrains()
-	elseif action == "GetOverview" then
-		return RailService.getOverview()
-	elseif action == "CreateLine" then
-		local anchors: { { x: number, z: number } } = {}
-		for pair in string.gmatch(kindOrShape, "[^;]+") do
-			local sx, sz = string.match(pair, "^(%-?%d+),(%-?%d+)$")
-			local ax = if sx then tonumber(sx) else nil
-			local az = if sz then tonumber(sz) else nil
-			if not ax or not az or ax < 0 or az < 0 or ax >= Config.MAP_CELLS or az >= Config.MAP_CELLS then
-				return { ok = false, message = "Invalid station stop coordinates" }
+			local point: Vector2? = nil
+			if hitX ~= nil or hitZ ~= nil then
+				local halfMap = Config.MAP_CELLS * Config.GRID_SIZE * 0.5
+				if
+					typeof(hitX) ~= "number"
+					or typeof(hitZ) ~= "number"
+					or math.floor((hitX + halfMap) / Config.GRID_SIZE) ~= x
+					or math.floor((hitZ + halfMap) / Config.GRID_SIZE) ~= z
+				then
+					return { ok = false, message = "Invalid track click" }
+				end
+				point = Vector2.new(hitX, hitZ)
 			end
-			table.insert(anchors, { x = ax, z = az })
-			if #anchors >= 16 then
-				break
+			result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount, point, trainModelId)
+		elseif action == "SwitchJunction" then
+			return RailSimulationService.toggleJunction(player)
+		elseif action == "DespawnTrain" then
+			result = RailService.despawnTrains()
+		elseif action == "GetOverview" then
+			return RailService.getOverview()
+		elseif action == "CreateLine" then
+			local anchors: { { x: number, z: number } } = {}
+			for pair in string.gmatch(kindOrShape, "[^;]+") do
+				local sx, sz = string.match(pair, "^(%-?%d+),(%-?%d+)$")
+				local ax = if sx then tonumber(sx) else nil
+				local az = if sz then tonumber(sz) else nil
+				if not ax or not az or ax < 0 or az < 0 or ax >= Config.MAP_CELLS or az >= Config.MAP_CELLS then
+					return { ok = false, message = "Invalid station stop coordinates" }
+				end
+				table.insert(anchors, { x = ax, z = az })
+				if #anchors >= 16 then
+					break
+				end
 			end
+			local trainCount = math.clamp(math.floor(heading), 1, 2)
+			result = RailService.createLineFromAnchors(anchors, trainCount)
+		elseif action == "DeleteLine" then
+			if #kindOrShape < 1 or #kindOrShape > 40 then
+				return { ok = false, message = "Invalid rail line identifier" }
+			end
+			result = RailService.deleteLine(kindOrShape)
+		else
+			return { ok = false, message = "Unknown rail action" }
 		end
-		local trainCount = math.clamp(math.floor(heading), 1, 2)
-		result = RailService.createLineFromAnchors(anchors, trainCount)
-	elseif action == "DeleteLine" then
-		if #kindOrShape < 1 or #kindOrShape > 40 then
-			return { ok = false, message = "Invalid rail line identifier" }
+		if result and result.ok then
+			afterMutate()
 		end
-		result = RailService.deleteLine(kindOrShape)
-	else
-		return { ok = false, message = "Unknown rail action" }
+		return result
 	end
-	if result and result.ok then
-		afterMutate()
-	end
-	return result
-end)
+)
 
 bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z)
 	local gate = worldGate()

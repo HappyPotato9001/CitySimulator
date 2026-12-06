@@ -5,6 +5,7 @@
 	Gated by ReleaseConfig.ENABLE_TRAINS.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -14,7 +15,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
+local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
+local RailPose = require(ReplicatedStorage.Shared.RailPose)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
 local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
@@ -28,6 +31,8 @@ export type TrainRuntime = {
 	id: string,
 	lineId: string,
 	trainType: RailSimulationRules.TrainType,
+	trainModelId: string?,
+	profile: RailSimulationRules.TrainProfile,
 	carCount: number,
 	distance: number,
 	speed: number,
@@ -79,7 +84,6 @@ local driverEmergencyLatched = false
 local driverAtpActive = false
 local driverDeadmanActive = false
 local doorProgress = 1.0
-local wheelDistance = 0
 local activePoly: RailGraphRules.Polyline? = nil
 local activePlatformSide = -1
 local currentCurveLimit = RailDriverRules.CRUISE_SPEED
@@ -208,7 +212,6 @@ local function stopShuttleLoop()
 	shuttleCars = {}
 	shuttleGangways = {}
 	activePoly = nil
-	wheelDistance = 0
 	doorProgress = 1.0
 	junctionAhead = false
 	junctionPreferBranch = false
@@ -284,7 +287,8 @@ function RailSimulationService.spawnShuttle(
 	routeLength: number,
 	dwellSeconds: number?,
 	trainType: RailSimulationRules.TrainType?,
-	carCount: number?
+	carCount: number?,
+	trainModelId: string?
 ): string?
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return nil
@@ -303,10 +307,25 @@ function RailSimulationService.spawnShuttle(
 	if not RailSimulationRules.tryReserveBlocks(blockLocks, id, { startBlock }) then
 		return nil
 	end
-	local resolvedType: RailSimulationRules.TrainType = if trainType == "Express"
-		then "Express"
-		elseif trainType == "Freight" then "Freight"
-		else "Commuter"
+	-- Legacy Express requests select the N700S. Untyped passenger requests select the E235.
+	local entry = if trainModelId
+		then RailModelRules.getTrainModel(trainModelId)
+		elseif trainType == "Subway" or trainType == "Freight" then nil
+		elseif trainType == "Express" then RailModelRules.getTrainModel("N700S_Supreme")
+		else RailModelRules.getTrainModel(nil)
+	local resolvedType: RailSimulationRules.TrainType = if entry
+		then (if entry.category == "Commuter" then "Commuter" else "Express")
+		elseif trainType == "Subway" then "Subway"
+		else "Freight"
+	local profile = RailSimulationRules.profileForType(resolvedType)
+	if entry then
+		profile = {
+			cruiseSpeed = entry.maxSpeed,
+			accel = entry.accel,
+			curveSpeed = math.min(profile.curveSpeed, entry.maxSpeed * 0.7),
+			brake = profile.brake,
+		}
+	end
 	local dwell = math.clamp(dwellSeconds or RailSimulationRules.DEFAULT_DWELL, 3, 30)
 	local servicePattern: RailSimulationRules.ServicePattern = if resolvedType == "Express"
 			or string.find(string.lower(lineId), "express") ~= nil
@@ -317,6 +336,8 @@ function RailSimulationService.spawnShuttle(
 		id = id,
 		lineId = lineId,
 		trainType = resolvedType,
+		trainModelId = if entry then entry.id else nil,
+		profile = profile,
 		carCount = cars,
 		distance = minLead,
 		speed = 0,
@@ -358,13 +379,13 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 	simClock += clampedDt
 	for _, train in trains do
 		local minLead, maxLead, fits = RailSimulationRules.consistBounds(train.routeLength, train.carCount)
-		local profile = RailSimulationRules.profileForType(train.trainType)
+		local profile = train.profile
 		local curveLim = profile.cruiseSpeed
 		local rawGrade = 0
 		if activePoly then
 			local _, _, cLim = RailGraphRules.sampleCurvatureAndBank(activePoly, train.distance)
 			local _, g = RailGraphRules.sampleGrade(activePoly, train.distance)
-			curveLim = if cLim < 16 then cLim else profile.cruiseSpeed
+			curveLim = if cLim < 16 then profile.curveSpeed else profile.cruiseSpeed
 			rawGrade = g
 		end
 		currentCurveLimit = curveLim
@@ -376,12 +397,15 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			local dirSign = if driverReverser == 0 then train.direction else driverReverser
 			local targetDist = if dirSign >= 0 then maxLead else minLead
 			local remDist = math.max(0, math.abs(targetDist - train.distance))
-			local sigAspect = RailSimulationRules.resolveSignalAspect(remDist, train.speed, train.state == "Held")
-			local activeLimit = math.min(curveLim, RailSimulationRules.signalSpeedLimit(sigAspect, curveLim))
+			local sigAspect =
+				RailSimulationRules.resolveSignalAspect(remDist, train.speed, train.state == "Held", profile.brake)
+			-- Driver physics applies the signal restriction to this track limit.
 
 			local nextSpd, ebLatched, atpAct, deadmanAct =
 				RailDriverRules.stepTrainPhysics(train.speed, driverThrottle, driverBrake, clampedDt, {
-					speedLimit = activeLimit,
+					speedLimit = curveLim,
+					accel = profile.accel,
+					brake = profile.brake,
 					gradeSlope = rawGrade * dirSign,
 					signalAspect = sigAspect,
 					distToRed = remDist,
@@ -397,7 +421,6 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			driverDeadmanActive = deadmanAct
 
 			local nextDist = train.distance + nextSpd * clampedDt * dirSign
-			wheelDistance += nextSpd * clampedDt * dirSign
 			if nextDist >= maxLead then
 				train.distance = maxLead
 				train.speed = 0
@@ -470,17 +493,12 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 			if train.doorsOpen or doorProgress > 0.02 then
 				train.speed = 0
 			else
-				local targetDist = if train.direction == 1 then maxLead else minLead
-				local remDist = math.max(0, math.abs(targetDist - train.distance))
-				local sigAspect = RailSimulationRules.resolveSignalAspect(remDist, train.speed, false)
-				local speedLim = math.min(curveLim, RailSimulationRules.signalSpeedLimit(sigAspect, curveLim))
 				local travelLen = if fits then math.max(0, maxLead - minLead) else 0
 				local progress = if train.direction == 1 then (train.distance - minLead) else (maxLead - train.distance)
 				local nextProg, nextSpd, arrived =
-					RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt, speedLim)
+					RailSimulationRules.stepKinematics(progress, train.speed, travelLen, clampedDt, curveLim, profile)
 				train.speed = nextSpd
 				train.dwellStatus = "Running"
-				wheelDistance += nextSpd * clampedDt * train.direction
 				train.distance = if train.direction == 1 then (minLead + nextProg) else (maxLead - nextProg)
 				if arrived then
 					local prevSched = train.scheduledDeparture
@@ -554,16 +572,33 @@ function RailSimulationService.handleControl(
 	driverBrake = brake
 	driverLightsOn = lights
 	driverEmergencyRequested = (emergency == true)
-	for _, model in shuttleModels do
-		if model.Name == "RailPowerCar" then
-			for _, desc in model:GetDescendants() do
-				if desc:IsA("BasePart") and desc.Name == "Headlamp" then
-					desc.Material = if lights then Enum.Material.Neon else Enum.Material.SmoothPlastic
+	local train = trains[activeShuttleId]
+	local activeDir = if train then train.direction else 1
+	local warm = Color3.fromRGB(255, 240, 200)
+	local tail = Color3.fromRGB(235, 65, 65)
+	for _, model in shuttleCars do
+		local rev = if model:GetAttribute("ReverseOriented") then -1 else 1
+		for _, desc in model:GetDescendants() do
+			if
+				desc:IsA("BasePart")
+				and (desc.Name == "Headlamp" or desc.Name == "TailLamp" or desc.Name == "DitchLight")
+			then
+				local endSignAttr = desc:GetAttribute("EndSign")
+				local facing = if typeof(endSignAttr) == "number"
+					then -endSignAttr
+					else (desc.Position - model:GetPivot().Position):Dot(model:GetPivot().LookVector) * rev
+				local isFront = facing * rev * activeDir > 0
+				desc.Color = if isFront then warm else tail
+				desc.Material = if lights then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				local spot = desc:FindFirstChildOfClass("SpotLight")
+				if spot then
+					spot.Enabled = (lights == true) and isFront
 				end
+			elseif desc:IsA("PointLight") and desc.Name == "CabinLight" then
+				desc.Enabled = (lights == true)
 			end
 		end
 	end
-	local train = trains[activeShuttleId]
 	if train then
 		if reverser ~= nil then
 			local nextRev, revOk = RailDriverRules.resolveReverser(driverReverser, reverser, train.speed)
@@ -595,7 +630,7 @@ function RailSimulationService.handleControl(
 	end
 end
 
-function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
+function RailSimulationService.boardPlayer(player: Player, preferPassenger: boolean?): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
@@ -605,7 +640,6 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 	local id = activeShuttleId
 	local runtime = if id then trains[id] else nil
 	local leadCar = shuttleCars[1]
-	local coachCar = shuttleCars[2]
 	if not id or not runtime or not leadCar or not leadCar.PrimaryPart then
 		return { ok = false, message = "No active train nearby" }
 	end
@@ -614,12 +648,20 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 	if not hrp or not hrp:IsA("BasePart") then
 		return { ok = false, message = "Your character is not ready" }
 	end
-	local leadDist = (hrp.Position - leadCar.PrimaryPart.Position).Magnitude
-	local coachDist = if coachCar and coachCar.PrimaryPart
-		then (hrp.Position - coachCar.PrimaryPart.Position).Magnitude
-		else math.huge
-	if math.min(leadDist, coachDist) > 28 then
+	local minDist = math.huge
+	for _, car in shuttleCars do
+		if car.PrimaryPart then
+			local d = (hrp.Position - car.PrimaryPart.Position).Magnitude
+			if d < minDist then
+				minDist = d
+			end
+		end
+	end
+	if minDist > 28 then
 		return { ok = false, message = "Walk closer to a stopped train to board" }
+	end
+	if runtime.trainType == "Freight" and activeDriver ~= nil then
+		return { ok = false, message = "Freight cars carry cargo only — cab already occupied" }
 	end
 	local passCount = 0
 	for p in occupants do
@@ -627,7 +669,8 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 			passCount += 1
 		end
 	end
-	local seatCheckCount = if activeDriver == nil then 0 else passCount
+	local wantDriver = activeDriver == nil and preferPassenger ~= true
+	local seatCheckCount = if wantDriver then 0 else passCount
 	local canBoard, reason = RailDriverRules.canBoard(runtime.doorsOpen, runtime.speed, seatCheckCount)
 	if not canBoard then
 		return { ok = false, message = reason }
@@ -640,7 +683,7 @@ function RailSimulationService.boardPlayer(player: Player): Types.ActionResult
 		else nil
 	occupants[player] = { trainId = id, diedConn = diedConn }
 	player:SetAttribute("RidingTrainId", id)
-	if activeDriver == nil then
+	if wantDriver then
 		activeDriver = player
 		lastDriverSeq = 0
 		lastInputAt = os.clock()
@@ -695,35 +738,48 @@ local function mountShuttle(
 	endLabel: string?,
 	trainType: RailSimulationRules.TrainType?,
 	junctionPts: { Vector3 }?,
-	carCount: number?
+	carCount: number?,
+	spawnDistance: number?,
+	trainModelId: string?
 ): string?
 	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
-	local _, _, polyFits = RailSimulationRules.consistBounds(poly.length, cars)
+	local minLead, maxLead, polyFits = RailSimulationRules.consistBounds(poly.length, cars)
 	if not polyFits then
 		return nil
 	end
 	safeEscapePos = escapePos
 	activePoly = poly
-	wheelDistance = 0
 	doorProgress = 1.0
 	activePlatformSide = -1
 	junctionAhead = false
 	junctionPreferBranch = false
 	junctionWorldPoints = junctionPts or {}
-	local resolvedType: RailSimulationRules.TrainType = if trainType == "Express"
-		then "Express"
-		elseif trainType == "Freight" then "Freight"
-		else "Commuter"
-	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, dwell or 8, resolvedType, cars)
+	local id = RailSimulationService.spawnShuttle("shuttle_1", poly.length, dwell or 8, trainType, cars, trainModelId)
 	if not id then
 		return nil
 	end
+	if spawnDistance then
+		trains[id].distance = math.clamp(spawnDistance, minLead, maxLead)
+	end
 	activeShuttleId = id
+	local resolvedType = trains[id].trainType
+	local modelId = trains[id].trainModelId
+	local entry = if modelId then RailModelRules.getTrainModel(modelId) else nil
+	local displayName = if entry then entry.displayName else RailModelRules.DISPLAY_NAMES[resolvedType]
 
 	local folder = ensureTrainsFolder()
+	local modelTier: RailModelRules.QualityTier = if lowQualityMode then "Low" else "High"
 	local leadCar = if resolvedType == "Freight"
-		then RailModelKit.buildFreightLocomotive(1, "Medium")
-		else RailModelKit.buildPowerCar(1, "Medium", resolvedType)
+		then RailModelKit.buildFreightLocomotive(1, modelTier)
+		else RailModelKit.buildPowerCar(1, modelTier, resolvedType, modelId)
+	local route = Instance.new("StringValue")
+	route.Name = "TrainRoute"
+	route.Value = HttpService:JSONEncode(poly.points)
+	route.Parent = leadCar
+	leadCar:SetAttribute("TrainName", displayName)
+	leadCar:SetAttribute("TrainModelId", modelId)
+	leadCar:SetAttribute("ConsistIndex", 1)
+	leadCar:SetAttribute("ConsistSize", cars)
 	leadCar.Parent = folder
 	shuttleCars = { leadCar }
 	shuttleModels = { leadCar }
@@ -732,30 +788,72 @@ local function mountShuttle(
 	for carIdx = 2, cars do
 		local trailingCar: Model
 		if resolvedType == "Freight" then
-			trailingCar = RailModelKit.buildContainerFlatcar(carIdx, "Medium", true)
+			trailingCar = RailModelKit.buildContainerFlatcar(carIdx, modelTier, true)
 		elseif carIdx == cars and cars >= 3 then
-			trailingCar = RailModelKit.buildPowerCar(carIdx, "Medium", resolvedType)
+			trailingCar = RailModelKit.buildPowerCar(1, modelTier, resolvedType, modelId)
 			trailingCar:SetAttribute("ReverseOriented", true)
 		else
-			trailingCar = RailModelKit.buildTrailerCar(carIdx, "Medium", resolvedType)
+			local isTail = (cars == 2 and carIdx == cars)
+			trailingCar = RailModelKit.buildTrailerCar(1, modelTier, resolvedType, isTail, modelId)
 		end
+		trailingCar:SetAttribute("ConsistIndex", carIdx)
 		trailingCar.Parent = folder
 		table.insert(shuttleCars, trailingCar)
 		table.insert(shuttleModels, trailingCar)
 
 		local gw = Instance.new("Part")
-		gw.Name = if carIdx == 2 then "Gangway" else "Gangway_" .. tostring(carIdx - 1)
-		gw.Size = Vector3.new(3.8, 5.4, 3.6)
-		gw.Color = Color3.fromRGB(36, 39, 46)
-		gw.Material = Enum.Material.Fabric
+		if resolvedType == "Freight" then
+			gw.Name = if carIdx == 2 then "Gangway" else "CouplerBar_" .. tostring(carIdx - 1)
+			gw.Size = Vector3.new(0.85, 0.5, 4.6)
+			gw.Color = Color3.fromRGB(118, 130, 140)
+			gw.Material = Enum.Material.Metal
+			gw:SetAttribute("GangwayOffsetY", -4.2)
+		else
+			local gwBodyH = if resolvedType == "Express" then 7.3 elseif resolvedType == "Subway" then 7.8 else 8.4
+			local gwBodyY = -4.25 + gwBodyH * 0.5
+			gw.Name = if carIdx == 2 then "Gangway" else "Gangway_" .. tostring(carIdx - 1)
+			gw.Size = Vector3.new(5.8, gwBodyH - 1.1, 4.4)
+			gw.Color = Color3.fromRGB(46, 50, 58)
+			gw.Material = Enum.Material.Fabric
+			gw:SetAttribute("GangwayOffsetY", gwBodyY + 0.1)
+			for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
+				local gui = Instance.new("SurfaceGui")
+				gui.Name = "Pleats"
+				gui.Face = face
+				gui.CanvasSize = Vector2.new(128, 128)
+				gui.LightInfluence = 1
+				gui.Parent = gw
+				for pleat = 0, 4 do
+					local bar = Instance.new("Frame")
+					bar.BorderSizePixel = 0
+					bar.Position = UDim2.fromScale(pleat / 5, 0)
+					bar.Size = UDim2.fromScale(0.10, 1)
+					bar.BackgroundColor3 = Color3.fromRGB(28, 31, 36)
+					bar.Parent = gui
+				end
+			end
+		end
 		gw.Anchored = true
 		gw.CanCollide = false
+		gw:SetAttribute("GangwayIndex", carIdx - 1)
 		gw.Parent = folder
 		table.insert(shuttleGangways, gw)
 		table.insert(shuttleModels, gw)
 	end
 
-	local coachCar = shuttleCars[2]
+	local trainBoards: { BasePart } = {}
+	for _, model in shuttleCars do
+		local isTrailer = model.Name == "RailTrailerCar" and model:GetAttribute("TrainStyle") ~= "Freight"
+		for _, part in model:GetDescendants() do
+			if part:IsA("BasePart") then
+				if part.Name == "DestBoard" then
+					table.insert(trainBoards, part)
+				end
+				part.Anchored = true
+				part.CanCollide = isTrailer and part.Name == "Floor"
+			end
+		end
+	end
 	for carIdx = 2, #shuttleCars do
 		for _, desc in shuttleCars[carIdx]:GetDescendants() do
 			if desc:IsA("Seat") then
@@ -795,15 +893,12 @@ local function mountShuttle(
 		end
 	end
 
-	local prompt: ProximityPrompt? = nil
+	local prompts: { ProximityPrompt } = {}
 	if leadCar.PrimaryPart then
 		local pp = Instance.new("ProximityPrompt")
 		pp.Name = "BoardTrainPrompt"
 		pp.ActionText = "Drive Train"
-		pp.ObjectText = if resolvedType == "Freight"
-			then "Freight Locomotive"
-			elseif resolvedType == "Express" then "Express Train"
-			else "Commuter Train"
+		pp.ObjectText = displayName
 		pp.KeyboardKeyCode = Enum.KeyCode.F
 		pp.GamepadKeyCode = Enum.KeyCode.ButtonX
 		pp.MaxActivationDistance = 14
@@ -814,22 +909,39 @@ local function mountShuttle(
 				RailSimulationService.exitPlayer(player, "prompt")
 				return
 			end
-			RailSimulationService.boardPlayer(player)
+			RailSimulationService.boardPlayer(player, false)
 		end)
-		prompt = pp
+		table.insert(prompts, pp)
+	end
+	if resolvedType ~= "Freight" then
+		for carIdx = 2, #shuttleCars do
+			local car = shuttleCars[carIdx]
+			if car.Name == "RailTrailerCar" and car.PrimaryPart then
+				local pp = Instance.new("ProximityPrompt")
+				pp.Name = "BoardCoachPrompt"
+				pp.ActionText = "Board Coach"
+				pp.ObjectText = displayName .. " Coach"
+				pp.KeyboardKeyCode = Enum.KeyCode.F
+				pp.GamepadKeyCode = Enum.KeyCode.ButtonX
+				pp.MaxActivationDistance = 14
+				pp.RequiresLineOfSight = false
+				pp.Parent = car.PrimaryPart
+				pp.Triggered:Connect(function(player)
+					if occupants[player] then
+						RailSimulationService.exitPlayer(player, "prompt")
+						return
+					end
+					RailSimulationService.boardPlayer(player, true)
+				end)
+				table.insert(prompts, pp)
+			end
+		end
 	end
 
-	local function carCFrame(dist: number, halfWheelbase: number): CFrame
-		local clamped = math.clamp(dist, 0, poly.length)
-		local cx, cz, dx, dz = RailGraphRules.sampleBogieChord(poly, clamped, halfWheelbase)
-		local elevY, gradeSlope = RailGraphRules.sampleGrade(poly, clamped)
-		local p = Vector3.new(cx, 5.65 + elevY, cz)
-		local base = CFrame.lookAt(p, p + Vector3.new(dx, 0, dz), Vector3.yAxis)
-		local pitch = math.asin(math.clamp(gradeSlope, -0.5, 0.5))
-		return base * CFrame.Angles(pitch, 0, 0)
-	end
-
-	local function animateCarDetails(model: Model, carCf: CFrame, spinAngle: number)
+	local function animateCarDetails(model: Model, carCf: CFrame, spinAngle: number, trainSpeed: number)
+		local isRev = model:GetAttribute("ReverseOriented") == true
+		local targetSide = if isRev then -activePlatformSide else activePlatformSide
+		local isTrailer = model.Name == "RailTrailerCar" and model:GetAttribute("TrainStyle") ~= "Freight"
 		for _, desc in model:GetDescendants() do
 			if desc:IsA("BasePart") then
 				if desc.Name == "Wheelset" then
@@ -849,12 +961,21 @@ local function mountShuttle(
 						and typeof(by) == "number"
 						and typeof(bz) == "number"
 					then
-						local openAmt = if dSide == activePlatformSide then doorProgress else 0
-						local zSlide = (if bz < 0 then -1 else 1) * openAmt * 3.4
+						local openAmt = if dSide == targetSide then doorProgress else 0
+						local slideAttr = desc:GetAttribute("SlideDelta")
+						local zSlide = if typeof(slideAttr) == "number"
+							then openAmt * slideAttr
+							else (if bz < 0 then -1 else 1) * openAmt * 3.4
 						local xRecess = -dSide * openAmt * 0.14
 						desc.CFrame = carCf * CFrame.new(bx + xRecess, by, bz + zSlide)
-						if string.find(desc.Name, "Glass") == nil then
-							desc.CanCollide = (openAmt < 0.35)
+						if
+							isTrailer
+							and (
+								string.sub(desc.Name, 1, 9) == "DoorLeft_"
+								or string.sub(desc.Name, 1, 10) == "DoorRight_"
+							)
+						then
+							desc.CanCollide = (openAmt < 0.35 and trainSpeed <= 0.25)
 						end
 					end
 				end
@@ -863,17 +984,36 @@ local function mountShuttle(
 	end
 
 	local lastLampDir = 0
-	local function updateHeadlamps(dir: number, leadCf: CFrame)
-		if dir == lastLampDir then
+	local lastLampLights: boolean? = nil
+	local function updateHeadlamps(dir: number, lightsOn: boolean)
+		if dir == lastLampDir and lightsOn == lastLampLights then
 			return
 		end
 		lastLampDir = dir
+		lastLampLights = lightsOn
 		local warm = Color3.fromRGB(255, 240, 200)
 		local tail = Color3.fromRGB(235, 65, 65)
-		for _, desc in leadCar:GetDescendants() do
-			if desc:IsA("BasePart") and desc.Name == "Headlamp" then
-				local dot = (desc.Position - leadCf.Position):Dot(leadCf.LookVector) * dir
-				desc.Color = if dot > 0 then warm else tail
+		for _, model in shuttleCars do
+			local orientation = if model:GetAttribute("ReverseOriented") then -1 else 1
+			for _, desc in model:GetDescendants() do
+				if
+					desc:IsA("BasePart")
+					and (desc.Name == "Headlamp" or desc.Name == "TailLamp" or desc.Name == "DitchLight")
+				then
+					local endSignAttr = desc:GetAttribute("EndSign")
+					local facing = if typeof(endSignAttr) == "number"
+						then -endSignAttr
+						else (desc.Position - model:GetPivot().Position):Dot(model:GetPivot().LookVector)
+					local isFront = facing * orientation * dir > 0
+					desc.Color = if isFront then warm else tail
+					desc.Material = if lightsOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
+					local spot = desc:FindFirstChildOfClass("SpotLight")
+					if spot then
+						spot.Enabled = lightsOn and isFront
+					end
+				elseif desc:IsA("PointLight") and desc.Name == "CabinLight" then
+					desc.Enabled = lightsOn
+				end
 			end
 		end
 	end
@@ -885,26 +1025,29 @@ local function mountShuttle(
 		end
 		local carDists = RailSimulationRules.consistCarDistances(runtime.distance, poly.length, runtime.carCount)
 		local leadDist = carDists[1]
-		local spinAngle = RailSimulationRules.wheelSpinAngle(wheelDistance)
+		local spinAngle = if lowQualityMode then 0 else RailSimulationRules.wheelSpinAngle(leadDist)
 		local carCfs: { CFrame } = table.create(#shuttleCars)
 		for carIdx, model in shuttleCars do
 			local hwb = if carIdx == 1
 				then RailSimulationRules.LEAD_HALF_WHEELBASE
 				else RailSimulationRules.TRAILER_HALF_WHEELBASE
-			local rawCf = carCFrame(carDists[carIdx] or leadDist, hwb)
+			local rawCf = RailPose.carCFrame(poly, carDists[carIdx] or leadDist, hwb)
 			local cf = if model:GetAttribute("ReverseOriented") == true
 				then rawCf * CFrame.Angles(0, math.pi, 0)
 				else rawCf
 			local offYAttr = model:GetAttribute("PrimaryOffsetY")
 			local offY = if typeof(offYAttr) == "number" then offYAttr else 0
 			model:PivotTo(cf * CFrame.new(0, offY, 0))
-			animateCarDetails(model, cf, spinAngle)
+			animateCarDetails(model, cf, spinAngle, runtime.speed)
 			carCfs[carIdx] = cf
 			if carIdx >= 2 and shuttleGangways[carIdx - 1] then
+				local gw = shuttleGangways[carIdx - 1]
 				local prevPos = carCfs[carIdx - 1].Position
 				local sep = prevPos - cf.Position
 				if sep.Magnitude > 0.1 then
-					shuttleGangways[carIdx - 1].CFrame = CFrame.lookAt((prevPos + cf.Position) * 0.5, prevPos)
+					local offGw = gw:GetAttribute("GangwayOffsetY")
+					local gwY = if typeof(offGw) == "number" then offGw else 0
+					gw.CFrame = CFrame.lookAt((prevPos + cf.Position) * 0.5, prevPos) * CFrame.new(0, gwY, 0)
 				end
 			end
 		end
@@ -922,7 +1065,9 @@ local function mountShuttle(
 		local signedBerthOff = if distToEnd <= distToStart then (leadDist - maxLeadPos) else (minLeadPos - leadDist)
 		local stopMsg, stopGrade = RailDriverRules.stopPositionGrade(signedBerthOff, runtime.speed)
 		local _, stopAligned = RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
-		local signalAspect = RailSimulationRules.resolveSignalAspect(remDist, runtime.speed, runtime.state == "Held")
+		local prof = runtime.profile
+		local signalAspect =
+			RailSimulationRules.resolveSignalAspect(remDist, runtime.speed, runtime.state == "Held", prof.brake)
 		local speedLim =
 			math.min(currentCurveLimit, RailSimulationRules.signalSpeedLimit(signalAspect, currentCurveLimit))
 		local nextStationName = if travelDir >= 0
@@ -936,6 +1081,7 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainSpeedLimit", speedLim)
 		leadCar:SetAttribute("TrainType", runtime.trainType)
 		leadCar:SetAttribute("TrainLeadDist", leadDist)
+		leadCar:SetAttribute("TrainSnapshotTime", Workspace:GetServerTimeNow())
 		leadCar:SetAttribute("TrainRouteLength", poly.length)
 		leadCar:SetAttribute(
 			"TrainProgress",
@@ -961,7 +1107,6 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainState", runtime.state)
 		leadCar:SetAttribute("TrainHasDriver", activeDriver ~= nil)
 		leadCar:SetAttribute("TrainLightsOn", driverLightsOn)
-		leadCar:SetAttribute("TrainName", "Express Shuttle")
 		leadCar:SetAttribute("TrainNextStation", nextStationName)
 		leadCar:SetAttribute("TrainNextDistance", remDist)
 		leadCar:SetAttribute("TrainScheduleStatus", runtime.scheduleStatus)
@@ -976,14 +1121,15 @@ local function mountShuttle(
 		leadCar:SetAttribute("TrainAtpActive", driverAtpActive)
 		leadCar:SetAttribute("TrainDeadmanWarn", driverDeadmanActive)
 		leadCar:SetAttribute("TrainEmergencyLatched", driverEmergencyLatched)
-		for _, desc in leadCar:GetDescendants() do
-			if desc:IsA("BasePart") and desc.Name == "DestBoard" then
-				setDestBoardText(
-					desc,
-					Enum.NormalId.Front,
-					string.format("%s · %s", runtime.servicePattern, nextStationName)
-				)
-			end
+		local boardLine = if resolvedType == "Freight"
+			then string.format("FREIGHT · +25%% TRADE · %s", nextStationName)
+			else string.format(
+				"%s · %s",
+				if entry then entry.destLabel else runtime.servicePattern,
+				nextStationName
+			)
+		for _, board in trainBoards do
+			setDestBoardText(board, Enum.NormalId.Front, boardLine)
 		end
 		local cityFolder = Workspace:FindFirstChild(Config.FOLDER_CITY)
 		local railFolder = if cityFolder then cityFolder:FindFirstChild("Rail") else nil
@@ -999,15 +1145,18 @@ local function mountShuttle(
 				)
 				else string.format("%s -> %s\n%s", runtime.servicePattern, nextStationName, runtime.scheduleStatus)
 			for _, desc in railFolder:GetDescendants() do
-				if desc:IsA("BasePart") and desc.Name == "DestBoard" and not desc:IsDescendantOf(leadCar) then
+				if desc:IsA("BasePart") and desc.Name == "DestBoard" and not desc:IsDescendantOf(folder) then
 					setDestBoardText(desc, Enum.NormalId.Front, boardText)
 				end
 			end
 		end
-		updateHeadlamps(travelDir, leadCf)
-		if prompt then
-			prompt.ActionText = if activeDriver ~= nil then "Board Train" else "Drive Train"
-			prompt.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
+		local lightsWanted = if activeDriver then driverLightsOn else true
+		updateHeadlamps(travelDir, lightsWanted)
+		for idx, pp in prompts do
+			pp.ActionText = if idx == 1
+				then (if activeDriver ~= nil then "Board Train" else "Drive Train")
+				else "Board Coach"
+			pp.Enabled = runtime.doorsOpen and runtime.speed <= 0.1
 		end
 		local toUnregister: { Player } = {}
 		for player in occupants do
@@ -1020,7 +1169,15 @@ local function mountShuttle(
 					hrp.CFrame = leadCf * CFrame.new(0, -1, 0)
 				end
 			else
-				local seatedInCoach = hum ~= nil and hum.SeatPart ~= nil and hum.SeatPart:IsDescendantOf(coachCar)
+				local seatedInCoach = false
+				if hum ~= nil and hum.SeatPart ~= nil then
+					for _, car in shuttleCars do
+						if hum.SeatPart:IsDescendantOf(car) then
+							seatedInCoach = true
+							break
+						end
+					end
+				end
 				if not seatedInCoach then
 					if runtime.doorsOpen and runtime.speed <= 0.1 then
 						if
@@ -1138,7 +1295,9 @@ function RailSimulationService.spawnPlayerTrain(
 	},
 	segmentList: { RailGraphRules.SegmentRef },
 	trainType: RailSimulationRules.TrainType?,
-	carCount: number?
+	carCount: number?,
+	point: Vector2?,
+	trainModelId: string?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
@@ -1162,10 +1321,12 @@ function RailSimulationService.spawnPlayerTrain(
 	end
 
 	local clickedSeg: RailGraphRules.SegmentRef? = nil
-	local bestSegDist = 3
+	local bestSegDist = math.huge
 	for _, seg in segmentList do
 		local d = math.abs(seg.x - x) + math.abs(seg.z - z)
-		if d < bestSegDist then
+		local fx, fz = RailPlacementRules.headingVector(seg.heading)
+		local onCurve = (seg.shape == "CurveLeft" or seg.shape == "CurveRight") and x == seg.x + fx and z == seg.z + fz
+		if (d == 0 or onCurve) and d < bestSegDist then
 			bestSegDist = d
 			clickedSeg = seg
 		end
@@ -1175,23 +1336,16 @@ function RailSimulationService.spawnPlayerTrain(
 		return { ok = false, message = "Click a placed train station or rail track to spawn a train" }
 	end
 
-	if #stationList >= 2 then
-		RailSimulationService.syncShuttleForStations(stationList, segmentList, trainType, carCount)
-		if activeShuttleId then
-			return { ok = true, message = "Train spawned at station — switch to Citizen (M) and press F to drive" }
-		end
-	end
-
 	local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
 	local rawPts: { RailGraphRules.Point2D } = {}
 	local juncPts: { Vector3 } = {}
 	local escapePos = GridUtil.gridToWorld(x, z, 2)
 
-	if clickedSeg and #segmentList >= 2 then
+	if clickedSeg then
 		local chain: { RailGraphRules.SegmentRef } = { clickedSeg }
 		local visited: { [RailGraphRules.SegmentRef]: boolean } = { [clickedSeg] = true }
 		local cur = clickedSeg
-		for _ = 1, 64 do
+		for _ = 1, #segmentList do
 			local nextSeg: RailGraphRules.SegmentRef? = nil
 			for _, cand in segmentList do
 				if not visited[cand] and RailPlacementRules.areConnected(cur :: any, cand :: any) then
@@ -1208,7 +1362,7 @@ function RailSimulationService.spawnPlayerTrain(
 		end
 		-- Also extend backward from the clicked segment so clicking a mid-track cell includes the whole line.
 		local backCur = chain[1]
-		for _ = 1, 64 do
+		for _ = 1, #segmentList do
 			local prevSeg: RailGraphRules.SegmentRef? = nil
 			for _, cand in segmentList do
 				if not visited[cand] and RailPlacementRules.areConnected(cand :: any, backCur :: any) then
@@ -1250,17 +1404,29 @@ function RailSimulationService.spawnPlayerTrain(
 				)
 			)
 			escapePos = GridUtil.gridToWorld(clickedStation.anchorX, clickedStation.anchorZ, 2)
-		elseif clickedSeg then
-			local fx, fz = RailPlacementRules.headingVector(clickedSeg.heading)
-			local p1 = GridUtil.gridToWorld(clickedSeg.x - fx, clickedSeg.z - fz, 0)
-			local p2 = GridUtil.gridToWorld(clickedSeg.x + fx * 2, clickedSeg.z + fz * 2, 0)
-			poly = RailGraphRules.buildPolyline({
-				{ x = p1.X, z = p1.Z },
-				{ x = p2.X, z = p2.Z },
-			})
 		end
 	end
 
+	local minLead, maxLead, fits = RailSimulationRules.consistBounds(poly.length, cars)
+	if not fits then
+		return { ok = false, message = string.format("Build a longer connected track for a %d-car train", cars) }
+	end
+	local click = GridUtil.gridToWorld(x, z, 0)
+	local distance =
+		RailGraphRules.closestDistance(poly, if point then point.X else click.X, if point then point.Y else click.Z)
+	-- Face the other way near a buffer if that keeps the cab closer to the click.
+	local reverseDistance = poly.length - distance
+	if
+		math.abs(reverseDistance - math.clamp(reverseDistance, minLead, maxLead))
+		< math.abs(distance - math.clamp(distance, minLead, maxLead))
+	then
+		local reversed = {}
+		for i = #poly.points, 1, -1 do
+			table.insert(reversed, poly.points[i])
+		end
+		poly = RailGraphRules.buildPolyline(reversed)
+		distance = reverseDistance
+	end
 	stopShuttleLoop()
 	local label = if clickedStation
 		then string.format(
@@ -1270,7 +1436,7 @@ function RailSimulationService.spawnPlayerTrain(
 			clickedStation.anchorZ
 		)
 		else "Shuttle Line"
-	local spawnedId = mountShuttle(poly, escapePos, 12, label, label, trainType, juncPts, cars)
+	local spawnedId = mountShuttle(poly, escapePos, 12, label, label, trainType, juncPts, cars, distance, trainModelId)
 	if not spawnedId then
 		return {
 			ok = false,

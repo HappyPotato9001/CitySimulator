@@ -12,6 +12,7 @@ local SoundService = game:GetService("SoundService")
 
 local CollectionService = game:GetService("CollectionService")
 local Config = require(ReplicatedStorage.Shared.Config)
+local EnvironmentLightingRules = require(ReplicatedStorage.Shared.EnvironmentLightingRules)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -20,7 +21,6 @@ local EnvironmentController = {}
 
 local remotes: Remotes.RemoteMap
 local lastSnap: Types.EnvironmentSnapshot? = nil
-local atmosphere: Atmosphere? = nil
 local rainEmitter: ParticleEmitter? = nil
 local rainHost: BasePart? = nil
 local dayNightEnabled = true
@@ -30,22 +30,13 @@ local quality = VisualConfig.DEFAULT_QUALITY
 local ambientSound: Sound? = nil
 local updateAccum = 0
 
-local function ensureAtmosphere(): Atmosphere
-	local existing = Lighting:FindFirstChildOfClass("Atmosphere")
-	if existing then
-		atmosphere = existing
-		return existing
+local function clearAtmosphere()
+	-- Remove Atmosphere so classic FogStart/FogEnd/FogColor stay lit at night and in fog.
+	for _, child in Lighting:GetChildren() do
+		if child:IsA("Atmosphere") then
+			child:Destroy()
+		end
 	end
-	local a = Instance.new("Atmosphere")
-	a.Density = 0.3
-	a.Offset = 0.25
-	a.Color = Color3.fromRGB(200, 210, 220)
-	a.Decay = Color3.fromRGB(100, 110, 130)
-	a.Glare = 0.1
-	a.Haze = 1.5
-	a.Parent = Lighting
-	atmosphere = a
-	return a
 end
 
 local function ensureRain()
@@ -90,73 +81,36 @@ local function ensureRain()
 	rainEmitter = pe
 end
 
-local function clockFromPhase(phase: number): number
-	-- Map 0–1 → 0–24 hours (0 = midnight)
-	return phase * 24
-end
-
-local function maxColor(a: Color3, b: Color3): Color3
-	return Color3.new(math.max(a.R, b.R), math.max(a.G, b.G), math.max(a.B, b.B))
+local function toColor3(rgb: { number }): Color3
+	return Color3.new(rgb[1] or 0, rgb[2] or 0, rgb[3] or 0)
 end
 
 local function applyLighting(snap: Types.EnvironmentSnapshot)
-	if not dayNightEnabled then
-		local clear = VisualConfig.WEATHER.Clear
-		Lighting.ClockTime = 14.5
-		Lighting.Brightness = clear.brightness
-		Lighting.Ambient = clear.ambient
-		Lighting.OutdoorAmbient = clear.outdoorAmbient
-		Lighting.ColorShift_Top = Color3.new(0, 0, 0)
-		if weatherEnabled then
-			local atm = ensureAtmosphere()
-			atm.Density = math.clamp(0.25 + (1 - snap.visibility) * 0.55, 0.2, 0.85)
-			atm.Haze = math.clamp(1 + (1 - snap.visibility) * 4, 1, 6)
-			Lighting.FogEnd = snap.fogEnd
-			Lighting.FogStart = snap.fogEnd * 0.15
-		else
-			Lighting.FogEnd = clear.fogEnd
-			Lighting.FogStart = clear.fogEnd * 0.15
-		end
-		return
-	end
-	Lighting.ClockTime = clockFromPhase(snap.dayPhase)
-	local weatherFactor = if weatherEnabled then 1 else 0.3
-	local baseBright = if snap.isNight
-		then math.max(VisualConfig.NIGHT_MIN_BRIGHTNESS, snap.brightness * 0.65)
-		else snap.brightness
-	Lighting.Brightness = math.max(
-		if snap.isNight then VisualConfig.NIGHT_MIN_BRIGHTNESS else 0.9,
-		baseBright * (0.7 + 0.3 * weatherFactor)
-	)
-	Lighting.ColorShift_Top = if snap.isNight then VisualConfig.NIGHT_COLOR_SHIFT_TOP else Color3.new(0, 0, 0)
-
+	clearAtmosphere()
 	local clear = VisualConfig.WEATHER.Clear
-	local amb = if weatherEnabled then Color3.new(snap.ambient[1], snap.ambient[2], snap.ambient[3]) else clear.ambient
-	local outAmb = if weatherEnabled
-		then Color3.new(snap.outdoorAmbient[1], snap.outdoorAmbient[2], snap.outdoorAmbient[3])
-		else clear.outdoorAmbient
-	if snap.isNight then
-		Lighting.Ambient = maxColor(amb, VisualConfig.NIGHT_MIN_AMBIENT)
-		Lighting.OutdoorAmbient = maxColor(outAmb, VisualConfig.NIGHT_MIN_OUTDOOR_AMBIENT)
-	else
-		Lighting.Ambient = amb
-		Lighting.OutdoorAmbient = outAmb
-	end
-
-	local atm = ensureAtmosphere()
-	if weatherEnabled then
-		local maxDensity = if snap.isNight then 0.55 else 0.85
-		atm.Density = math.clamp(0.25 + (1 - snap.visibility) * 0.55, 0.2, maxDensity)
-		atm.Haze = math.clamp(1 + (1 - snap.visibility) * 4, 1, if snap.isNight then 3.5 else 6)
-		local fogEnd = if snap.isNight then math.max(VisualConfig.NIGHT_MIN_FOG_END, snap.fogEnd) else snap.fogEnd
-		Lighting.FogEnd = fogEnd
-		Lighting.FogStart = fogEnd * 0.15
-	else
-		atm.Density = 0.25
-		atm.Haze = 1.5
-		Lighting.FogEnd = clear.fogEnd
-		Lighting.FogStart = clear.fogEnd * 0.15
-	end
+	local result = EnvironmentLightingRules.computeLighting({
+		dayPhase = snap.dayPhase,
+		dayNightEnabled = dayNightEnabled,
+		weatherEnabled = weatherEnabled,
+		weatherId = snap.weatherId,
+		baseBrightness = snap.brightness,
+		baseAmbient = snap.ambient,
+		baseOutdoorAmbient = snap.outdoorAmbient,
+		baseFogEnd = snap.fogEnd,
+		clearBrightness = clear.brightness,
+		clearAmbient = { clear.ambient.R, clear.ambient.G, clear.ambient.B },
+		clearOutdoorAmbient = { clear.outdoorAmbient.R, clear.outdoorAmbient.G, clear.outdoorAmbient.B },
+		clearFogEnd = clear.fogEnd,
+	})
+	Lighting.ClockTime = result.clockTime
+	Lighting.Brightness = result.brightness
+	Lighting.Ambient = toColor3(result.ambient)
+	Lighting.OutdoorAmbient = toColor3(result.outdoorAmbient)
+	Lighting.ColorShift_Top = toColor3(result.colorShiftTop)
+	Lighting.ExposureCompensation = result.exposureCompensation
+	Lighting.FogColor = toColor3(result.fogColor)
+	Lighting.FogStart = result.fogStart
+	Lighting.FogEnd = result.fogEnd
 end
 
 local function applyRain(snap: Types.EnvironmentSnapshot)
@@ -278,7 +232,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 	end
 	table.clear(connections)
 	remotes = remoteMap
-	ensureAtmosphere()
+	clearAtmosphere()
 	ensureRain()
 	for _, tag in { "CityWindowGlow", "CityStreetLight", "CityNightSign" } do
 		rebuildTagCache(tag)
@@ -301,6 +255,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 		)
 	end
 	Lighting.GlobalShadows = true
+	Lighting.ExposureCompensation = 0
 
 	if remotes.EnvironmentUpdated then
 		table.insert(
@@ -329,7 +284,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	)
 
-	print("[EnvironmentController] Atmosphere + weather ready")
+	print("[EnvironmentController] Lighting + weather ready")
 end
 
 function EnvironmentController.applySettings(settings: Types.PlayerSettings)

@@ -289,12 +289,7 @@ function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
 		local prev = dedup[#dedup]
 		local py = p.y or 0
 		local prevY = if prev then (prev.y or 0) else 0
-		if
-			not prev
-			or math.abs(p.x - prev.x) > 1e-3
-			or math.abs(p.z - prev.z) > 1e-3
-			or math.abs(py - prevY) > 1e-3
-		then
+		if not prev or (p.x - prev.x) ^ 2 + (p.z - prev.z) ^ 2 + (py - prevY) ^ 2 >= 1e-6 then
 			table.insert(dedup, { x = p.x, z = p.z, y = p.y })
 		end
 	end
@@ -341,6 +336,38 @@ function RailGraphRules.buildPolyline(rawPoints: { Point2D }): Polyline
 	}
 end
 
+-- Both position and elevation use the same interval at an exact seam.
+function RailGraphRules.closestDistance(poly: Polyline, x: number, z: number): number
+	local bestError, bestDistance = math.huge, 0
+	for i = 2, #poly.points do
+		local a, b = poly.points[i - 1], poly.points[i]
+		local dx, dz = b.x - a.x, b.z - a.z
+		local squared = dx * dx + dz * dz
+		if squared > 0 then
+			local t = math.clamp(((x - a.x) * dx + (z - a.z) * dz) / squared, 0, 1)
+			local err = (x - a.x - t * dx) ^ 2 + (z - a.z - t * dz) ^ 2
+			if err < bestError then
+				bestError = err
+				bestDistance = poly.cumLen[i - 1] + t * math.sqrt(squared)
+			end
+		end
+	end
+	return bestDistance
+end
+
+local function segmentEndIndex(poly: Polyline, distance: number): number
+	local first, last = 2, #poly.points
+	while first < last do
+		local mid = math.floor((first + last) / 2)
+		if poly.cumLen[mid] < distance then
+			first = mid + 1
+		else
+			last = mid
+		end
+	end
+	return first
+end
+
 function RailGraphRules.samplePolyline(poly: Polyline, distance: number): (number, number, number, number)
 	local pts = poly.points
 	if #pts == 0 then
@@ -351,23 +378,18 @@ function RailGraphRules.samplePolyline(poly: Polyline, distance: number): (numbe
 	end
 
 	local d = math.clamp(distance, 0, poly.length)
-	for i = 2, #pts do
-		local segEnd = poly.cumLen[i]
-		if d <= segEnd or i == #pts then
-			local segStart = poly.cumLen[i - 1]
-			local segLen = segEnd - segStart
-			local a = pts[i - 1]
-			local b = pts[i]
-			local dx = b.x - a.x
-			local dz = b.z - a.z
-			local mag = math.sqrt(dx * dx + dz * dz)
-			local ux, uz = if mag > 1e-5 then dx / mag else 0, if mag > 1e-5 then dz / mag else -1
-			local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
-			return a.x + dx * alpha, a.z + dz * alpha, ux, uz
-		end
-	end
-	local last = pts[#pts]
-	return last.x, last.z, 0, -1
+	local i = segmentEndIndex(poly, d)
+	local segEnd = poly.cumLen[i]
+	local segStart = poly.cumLen[i - 1]
+	local segLen = segEnd - segStart
+	local a = pts[i - 1]
+	local b = pts[i]
+	local dx = b.x - a.x
+	local dz = b.z - a.z
+	local mag = math.sqrt(dx * dx + dz * dz)
+	local ux, uz = if mag > 1e-5 then dx / mag else 0, if mag > 1e-5 then dz / mag else -1
+	local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
+	return a.x + dx * alpha, a.z + dz * alpha, ux, uz
 end
 
 function RailGraphRules.sampleBogieChord(
@@ -418,18 +440,14 @@ local function sampleYAt(poly: Polyline, distance: number): number
 		return pts[1].y or 0
 	end
 	local d = math.clamp(distance, 0, poly.length)
-	for i = 2, #pts do
-		local segEnd = poly.cumLen[i]
-		if d <= segEnd or i == #pts then
-			local segStart = poly.cumLen[i - 1]
-			local segLen = segEnd - segStart
-			local ya = pts[i - 1].y or 0
-			local yb = pts[i].y or 0
-			local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
-			return ya + (yb - ya) * alpha
-		end
-	end
-	return pts[#pts].y or 0
+	local i = segmentEndIndex(poly, d)
+	local segEnd = poly.cumLen[i]
+	local segStart = poly.cumLen[i - 1]
+	local segLen = segEnd - segStart
+	local ya = pts[i - 1].y or 0
+	local yb = pts[i].y or 0
+	local alpha = if segLen > 1e-5 then math.clamp((d - segStart) / segLen, 0, 1) else 0
+	return ya + (yb - ya) * alpha
 end
 
 function RailGraphRules.sampleGrade(poly: Polyline, distance: number): (number, number)

@@ -80,10 +80,10 @@ check("EB stays latched under brake and releases in Neutral once stopped", ebSti
 
 local spdRed, _, atpRed = Rules.stepTrainPhysics(12, 1.0, 0, 0.25, { signalAspect = "RED" })
 local spdYel, _, atpYel = Rules.stepTrainPhysics(14, 1.0, 0, 0.25, { signalAspect = "YELLOW" })
-local spdReduced, _, atpReduced = Rules.stepTrainPhysics(15, 1.0, 0, 0.25, { signalAspect = "REDUCED" })
+local spdReduced, _, atpReduced = Rules.stepTrainPhysics(20, 1.0, 0, 0.25, { signalAspect = "REDUCED" })
 check(
 	"ATP enforces RED stop, YELLOW (50%) and REDUCED (75%) speed steps",
-	atpRed and spdRed < 12 and atpYel and spdYel < 14 and atpReduced and spdReduced < 15
+	atpRed and spdRed < 12 and atpYel and spdYel < 14 and atpReduced and spdReduced >= 18 and spdReduced < 20
 )
 
 local spdDead, _, _, deadWarn = Rules.stepTrainPhysics(10, 1.0, 0, 0.25, { inputAge = 1.2 })
@@ -120,6 +120,13 @@ check(
 		and gOv == "Overshot"
 		and not dOv
 		and string.find(msgOv, "Overshot") ~= nil
+)
+
+local expDriver = Rules.stepTrainPhysics(0, 1.0, 0, 0.2, { speedLimit = 52, accel = 10.5, brake = 13.0 })
+local frtDriver = Rules.stepTrainPhysics(0, 1.0, 0, 0.2, { speedLimit = 14, accel = 2.8, brake = 5.5 })
+check(
+	"stepTrainPhysics honors per-type accel and speed limits under manual drive",
+	expDriver > frtDriver * 3 and math.abs(expDriver - 10.5 * 0.2) < 1e-5 and math.abs(frtDriver - 2.8 * 0.2) < 1e-5
 )
 
 print(string.format("RailDriverRules: %d checks passed", checks))

@@ -733,13 +733,16 @@ function RailService.spawnTrainAt(
 	z: number,
 	autoMode: boolean?,
 	trainType: string?,
-	carCount: number?
+	carCount: number?,
+	point: Vector2?,
+	trainModelId: string?
 ): Types.ActionResult
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
 	local resolvedType = if trainType == "Express"
 		then "Express"
+		elseif trainType == "Subway" then "Subway"
 		elseif trainType == "Freight" then "Freight"
 		else "Commuter"
 	local resolvedCars = math.clamp(math.floor(carCount or 2), 2, 4)
@@ -751,7 +754,9 @@ function RailService.spawnTrainAt(
 				stations,
 				segments,
 				resolvedType :: any,
-				resolvedCars
+				resolvedCars,
+				nil,
+				trainModelId
 			)
 		elseif #segments >= 2 then
 			return RailSimulationService.spawnPlayerTrain(
@@ -760,7 +765,9 @@ function RailService.spawnTrainAt(
 				stations,
 				segments,
 				resolvedType :: any,
-				resolvedCars
+				resolvedCars,
+				nil,
+				trainModelId
 			)
 		end
 		return { ok = false, message = "Place at least one station or 2 connected tracks first." }
@@ -768,7 +775,16 @@ function RailService.spawnTrainAt(
 	if not isFiniteInt(x) or not isFiniteInt(z) then
 		return { ok = false, message = "Invalid cell coordinates" }
 	end
-	return RailSimulationService.spawnPlayerTrain(x, z, stations, segments, resolvedType :: any, resolvedCars)
+	return RailSimulationService.spawnPlayerTrain(
+		x,
+		z,
+		stations,
+		segments,
+		resolvedType :: any,
+		resolvedCars,
+		point,
+		trainModelId
+	)
 end
 
 function RailService.despawnTrains(): Types.ActionResult

@@ -10,7 +10,7 @@ RailDriverRules.MAX_PASSENGERS_PER_CAR = 4
 RailDriverRules.MAX_DRIVERS_PER_TRAIN = 1
 RailDriverRules.DEADMAN_TIMEOUT = 1.0 -- seconds before auto-brake
 RailDriverRules.HORN_COOLDOWN = 2.0 -- seconds
-RailDriverRules.CRUISE_SPEED = 16
+RailDriverRules.CRUISE_SPEED = 24
 RailDriverRules.ACCEL = 4
 RailDriverRules.BRAKE = 8
 RailDriverRules.EMERGENCY_BRAKE = RailDriverRules.BRAKE * 1.6
@@ -24,6 +24,8 @@ RailDriverRules.KMH_PER_STUD = 4
 
 export type PhysicsOpts = {
 	speedLimit: number?,
+	accel: number?,
+	brake: number?,
 	gradeSlope: number?,
 	signalAspect: string?,
 	distToRed: number?,
@@ -177,12 +179,15 @@ function RailDriverRules.stepTrainPhysics(
 
 	local aspect = o.signalAspect or "CLEAR"
 	local limit = o.speedLimit or RailDriverRules.CRUISE_SPEED
+	local accelRate = if o.accel and o.accel > 0 then o.accel else RailDriverRules.ACCEL
+	local brakeRate = if o.brake and o.brake > 0 then o.brake else RailDriverRules.BRAKE
+	local ebRate = brakeRate * 1.6
 	if aspect == "YELLOW" or aspect == "CAUTION" then
 		limit = math.min(limit, limit * 0.5)
 	elseif aspect == "REDUCED" then
 		limit = math.min(limit, limit * 0.75)
 	end
-	local stopDist = (curSpeed * curSpeed) / (2 * RailDriverRules.BRAKE)
+	local stopDist = (curSpeed * curSpeed) / (2 * brakeRate)
 	local atpStop = (aspect == "RED" or aspect == "STOP")
 		or (o.distToRed ~= nil and aspect ~= "GREEN" and aspect ~= "CLEAR" and o.distToRed <= stopDist + 4)
 	local atpOverLimit = curSpeed > limit + 0.1
@@ -190,7 +195,7 @@ function RailDriverRules.stepTrainPhysics(
 
 	local nextSpeed = curSpeed
 	if ebLatched then
-		nextSpeed = math.max(0, curSpeed - RailDriverRules.EMERGENCY_BRAKE * clampedDt)
+		nextSpeed = math.max(0, curSpeed - ebRate * clampedDt)
 		if nextSpeed <= 0.05 then
 			nextSpeed = 0
 			if o.emergencyRequested ~= true and thr == 0 and brk == 0 then
@@ -198,18 +203,18 @@ function RailDriverRules.stepTrainPhysics(
 			end
 		end
 	elseif atpStop or deadmanActive or o.doorsLocked == true then
-		nextSpeed = math.max(0, curSpeed - RailDriverRules.BRAKE * clampedDt)
+		nextSpeed = math.max(0, curSpeed - brakeRate * clampedDt)
 		if nextSpeed <= 0.02 then
 			nextSpeed = 0
 		end
 	elseif brk > 0 then
-		nextSpeed = math.max(0, curSpeed - RailDriverRules.BRAKE * brk * clampedDt)
+		nextSpeed = math.max(0, curSpeed - brakeRate * brk * clampedDt)
 	elseif atpOverLimit then
-		nextSpeed = math.max(limit, curSpeed - RailDriverRules.BRAKE * 0.65 * clampedDt)
+		nextSpeed = math.max(limit, curSpeed - brakeRate * 0.65 * clampedDt)
 	elseif thr > 0 and (o.reverser or 1) ~= 0 then
 		local taper = math.clamp(1.0 - 0.55 * (curSpeed / math.max(1, limit)), 0.35, 1.0)
 		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
-		local netAccel = RailDriverRules.ACCEL * thr * taper + gradeAccel
+		local netAccel = accelRate * thr * taper + gradeAccel
 		nextSpeed = math.clamp(curSpeed + netAccel * clampedDt, 0, limit)
 	else
 		local drag = RailDriverRules.ROLLING_RESISTANCE + RailDriverRules.AERO_DRAG * curSpeed * curSpeed

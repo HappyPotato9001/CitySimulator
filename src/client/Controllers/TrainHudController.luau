@@ -6,6 +6,7 @@
 	SurfaceGui cab monitor, and rain wiper). Gated by ReleaseConfig.ENABLE_TRAINS.
 ]]
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -13,6 +14,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local FeedbackSounds = require(ReplicatedStorage.Shared.FeedbackSounds)
+local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
+local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
+local RailPose = require(ReplicatedStorage.Shared.RailPose)
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
@@ -43,21 +47,24 @@ local camBound = false
 local boardingBusy = false
 local lastDwellStatus = ""
 local selectedTrainType: RailSimulationRules.TrainType = "Commuter"
+local selectedModelId: string? = RailModelRules.DEFAULT_MODEL_ID
 local selectedCarCount = 2
 local visualLeadDist: number? = nil
-local appliedLeadOffset = 0
-local lastObservedLeadPos: Vector3? = nil
+local visualRoute: RailGraphRules.Polyline? = nil
+local doorParts: { [Model]: { BasePart } } = {}
+local wheelParts: { [Model]: { BasePart } } = {}
+local routeSource: StringValue? = nil
 
 local cabOverlayModel: Model? = nil
 local cabPillarLeft: BasePart? = nil
 local cabPillarRight: BasePart? = nil
-local cabCenterMullion: BasePart? = nil
 local cabHeader: BasePart? = nil
 local cabDesk: BasePart? = nil
 local cabMasconBase: BasePart? = nil
 local cabMasconHandle: BasePart? = nil
 local cabMonitor: BasePart? = nil
 local cabMonitorLabel: TextLabel? = nil
+local cabMonitorSignalBar: TextLabel? = nil
 local cabWiper: BasePart? = nil
 local hiddenCarModels: { Model } = {}
 
@@ -104,13 +111,13 @@ local function destroyCabOverlay()
 	end
 	cabPillarLeft = nil
 	cabPillarRight = nil
-	cabCenterMullion = nil
 	cabHeader = nil
 	cabDesk = nil
 	cabMasconBase = nil
 	cabMasconHandle = nil
 	cabMonitor = nil
 	cabMonitorLabel = nil
+	cabMonitorSignalBar = nil
 	cabWiper = nil
 end
 
@@ -137,34 +144,67 @@ local function ensureCabOverlay(cam: Camera)
 		return p
 	end
 
-	cabPillarLeft = makeFramePart("LeftPillar", Vector3.new(0.14, 1.9, 0.14), Theme.Colors.bg)
-	cabPillarRight = makeFramePart("RightPillar", Vector3.new(0.14, 1.9, 0.14), Theme.Colors.bg)
-	cabCenterMullion = makeFramePart("CenterMullion", Vector3.new(0.08, 1.85, 0.10), Theme.Colors.bg)
-	cabHeader = makeFramePart("TopHeader", Vector3.new(3.8, 0.24, 0.16), Theme.Colors.bgElevated)
-	cabDesk = makeFramePart("DriverDesk", Vector3.new(3.4, 0.34, 0.56), Theme.Colors.bg)
-	cabMasconBase = makeFramePart("MasconBase", Vector3.new(0.22, 0.08, 0.34), Theme.Colors.bgAlt)
-	cabMasconHandle = makeFramePart("MasconHandle", Vector3.new(0.08, 0.24, 0.06), Theme.Colors.accent)
-	cabMonitor = makeFramePart("CabMonitor", Vector3.new(0.60, 0.32, 0.05), Theme.Colors.bgElevated)
-	cabWiper = makeFramePart("WiperArm", Vector3.new(0.04, 0.92, 0.04), Theme.Colors.strokeStrong)
+	cabPillarLeft = makeFramePart("LeftPillar", Vector3.new(0.07, 2.35, 0.08), Theme.Colors.bg)
+	cabPillarRight = makeFramePart("RightPillar", Vector3.new(0.07, 2.35, 0.08), Theme.Colors.bg)
+	cabHeader = makeFramePart("TopHeader", Vector3.new(4.4, 0.10, 0.10), Theme.Colors.bgElevated)
+	cabDesk = makeFramePart("DriverDesk", Vector3.new(4.2, 0.20, 0.44), Color3.fromRGB(30, 36, 46))
+	cabMasconBase = makeFramePart("MasconBase", Vector3.new(0.20, 0.07, 0.30), Theme.Colors.bgAlt)
+	cabMasconHandle = makeFramePart("MasconHandle", Vector3.new(0.07, 0.20, 0.05), Theme.Colors.accent)
+	cabMonitor = makeFramePart("CabMonitor", Vector3.new(0.52, 0.26, 0.05), Theme.Colors.bgElevated)
+	cabWiper = makeFramePart("WiperArm", Vector3.new(0.03, 0.72, 0.03), Theme.Colors.strokeStrong)
 
 	local sg = Instance.new("SurfaceGui")
 	sg.Name = "MonitorGui"
 	sg.Face = Enum.NormalId.Back
 	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	sg.PixelsPerStud = 200
+	sg.PixelsPerStud = 400
 	sg.Parent = cabMonitor
 
+	local screenFrame = Instance.new("Frame")
+	screenFrame.Name = "Screen"
+	screenFrame.Size = UDim2.fromScale(1, 1)
+	screenFrame.BackgroundColor3 = Theme.Colors.bg
+	screenFrame.BackgroundTransparency = 0.04
+	screenFrame.BorderSizePixel = 0
+	screenFrame.Parent = sg
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Name = "Header"
+	hdr.Size = UDim2.fromScale(1, 0.25)
+	hdr.BackgroundColor3 = Theme.Colors.bgElevated
+	hdr.BorderSizePixel = 0
+	hdr.Font = Theme.Font.mono
+	hdr.TextScaled = true
+	hdr.TextColor3 = Theme.Colors.textDim
+	hdr.Text = "CAB MONITOR"
+	hdr.Parent = screenFrame
+
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromScale(1, 1)
-	lbl.BackgroundColor3 = Theme.Colors.bg
-	lbl.BackgroundTransparency = 0.05
+	lbl.Name = "Telemetry"
+	lbl.Position = UDim2.fromScale(0.04, 0.27)
+	lbl.Size = UDim2.fromScale(0.92, 0.43)
+	lbl.BackgroundTransparency = 1
 	lbl.BorderSizePixel = 0
 	lbl.Font = Theme.Font.mono
 	lbl.TextScaled = true
-	lbl.TextColor3 = Theme.Colors.overlayHigh
-	lbl.Text = "00 km/h · N · CLEAR"
-	lbl.Parent = sg
+	lbl.TextColor3 = Theme.Colors.text
+	lbl.Text = "00 km/h · N"
+	lbl.Parent = screenFrame
 	cabMonitorLabel = lbl
+
+	local sigBar = Instance.new("TextLabel")
+	sigBar.Name = "SignalBar"
+	sigBar.Position = UDim2.fromScale(0.05, 0.72)
+	sigBar.Size = UDim2.fromScale(0.9, 0.24)
+	sigBar.BackgroundColor3 = Theme.Colors.overlayHigh
+	sigBar.BorderSizePixel = 0
+	sigBar.Font = Theme.Font.bold
+	sigBar.TextScaled = true
+	sigBar.TextColor3 = Theme.Colors.text
+	sigBar.Text = "CLEAR"
+	Theme.applyCorner(sigBar, Theme.Radius.sm)
+	sigBar.Parent = screenFrame
+	cabMonitorSignalBar = sigBar
 
 	model.Parent = cam
 	cabOverlayModel = model
@@ -186,47 +226,52 @@ local function updateCabOverlay(cam: Camera, spd: number, signalAspect: string, 
 	ensureCabOverlay(cam)
 	local baseCf = cam.CFrame
 	if cabPillarLeft then
-		cabPillarLeft.CFrame = baseCf * CFrame.new(-1.55, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(-4))
+		cabPillarLeft.CFrame = baseCf * CFrame.new(-2.08, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(-3))
 	end
 	if cabPillarRight then
-		cabPillarRight.CFrame = baseCf * CFrame.new(1.95, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(4))
-	end
-	if cabCenterMullion then
-		cabCenterMullion.CFrame = baseCf * CFrame.new(0.38, 0.04, -1.75)
+		cabPillarRight.CFrame = baseCf * CFrame.new(2.14, 0.04, -1.75) * CFrame.Angles(0, 0, math.rad(3))
 	end
 	if cabHeader then
-		cabHeader.CFrame = baseCf * CFrame.new(0.20, 0.92, -1.75)
+		cabHeader.CFrame = baseCf * CFrame.new(0.03, 1.18, -1.75)
 	end
 	if cabDesk then
-		cabDesk.CFrame = baseCf * CFrame.new(-0.08, -0.78, -1.52) * CFrame.Angles(math.rad(-14), 0, 0)
+		cabDesk.CFrame = baseCf * CFrame.new(0, -1.04, -1.55) * CFrame.Angles(math.rad(-10), 0, 0)
 	end
 	if cabMasconBase then
-		cabMasconBase.CFrame = baseCf * CFrame.new(-0.34, -0.58, -1.38) * CFrame.Angles(math.rad(-10), 0, 0)
+		cabMasconBase.CFrame = baseCf * CFrame.new(-0.78, -0.84, -1.42) * CFrame.Angles(math.rad(-10), 0, 0)
 	end
 	if cabMasconHandle then
 		local handlePitch = math.rad(-notch * 4.5)
-		local handlePivot = baseCf * CFrame.new(-0.34, -0.54, -1.38) * CFrame.Angles(handlePitch, 0, 0)
-		cabMasconHandle.CFrame = handlePivot * CFrame.new(0, 0.12, 0)
+		local handlePivot = baseCf * CFrame.new(-0.78, -0.80, -1.42) * CFrame.Angles(handlePitch, 0, 0)
+		cabMasconHandle.CFrame = handlePivot * CFrame.new(0, 0.10, 0)
 	end
 	if cabMonitor then
-		cabMonitor.CFrame = baseCf * CFrame.new(0.46, -0.50, -1.52) * CFrame.Angles(math.rad(-12), math.rad(-8), 0)
+		cabMonitor.CFrame = baseCf * CFrame.new(0.82, -0.80, -1.54) * CFrame.Angles(math.rad(-10), math.rad(-8), 0)
 	end
 	if cabMonitorLabel then
 		local _, _, nLabel = RailDriverRules.notchToControls(notch)
 		local kmh = RailDriverRules.speedToKmh(spd)
+		cabMonitorLabel.Text = string.format("%02d km/h · %s", kmh, nLabel)
+	end
+	if cabMonitorSignalBar then
 		local atpTxt = if atpActive then " [ATS]" else ""
-		cabMonitorLabel.Text = string.format("%02d km/h · %s\n%s%s", kmh, nLabel, signalAspect, atpTxt)
-		cabMonitorLabel.TextColor3 = if signalAspect == "STOP" or signalAspect == "RED"
+		cabMonitorSignalBar.Text = signalAspect .. atpTxt
+		local isStop = signalAspect == "STOP" or signalAspect == "RED"
+		local isCaution = signalAspect == "CAUTION" or signalAspect == "YELLOW"
+		local isReduced = signalAspect == "REDUCED"
+		cabMonitorSignalBar.BackgroundColor3 = if isStop
 			then Theme.Colors.overlayAlert
-			elseif signalAspect == "CAUTION" or signalAspect == "YELLOW" then Theme.Colors.overlayMid
+			elseif isCaution then Theme.Colors.overlayMid
+			elseif isReduced then Theme.Colors.accent
 			else Theme.Colors.overlayHigh
+		cabMonitorSignalBar.TextColor3 = if isCaution then Theme.Colors.bg else Theme.Colors.text
 	end
 	if cabWiper then
 		local wiperAngle = if isRainyWeather() and not Theme.isReducedMotion()
 			then math.sin(os.clock() * 3.8) * math.rad(38)
 			else math.rad(82)
-		local pivot = baseCf * CFrame.new(-0.20, -0.58, -1.76)
-		cabWiper.CFrame = pivot * CFrame.Angles(0, 0, wiperAngle) * CFrame.new(0, 0.46, 0)
+		local pivot = baseCf * CFrame.new(-0.20, -0.92, -1.76)
+		cabWiper.CFrame = pivot * CFrame.Angles(0, 0, wiperAngle) * CFrame.new(0, 0.36, 0)
 	end
 end
 
@@ -237,27 +282,21 @@ local function findActiveTrains(): (Model?, Model?)
 	if not trainsFolder then
 		return nil, nil
 	end
-	local lead = trainsFolder:FindFirstChild("RailPowerCar") or trainsFolder:FindFirstChild("RailFreightLocomotive")
-	if not lead or not lead:IsA("Model") then
-		for _, child in trainsFolder:GetChildren() do
-			if child:IsA("Model") and child:GetAttribute("TrainLeadDist") ~= nil then
-				lead = child
-				break
+	local lead: Model? = nil
+	local rear: Model? = nil
+	local lastIndex = 1
+	for _, car in trainsFolder:GetChildren() do
+		local index = car:GetAttribute("ConsistIndex")
+		if car:IsA("Model") and typeof(index) == "number" then
+			if index == 1 then
+				lead = car
+			elseif index > lastIndex then
+				rear = car
+				lastIndex = index
 			end
 		end
 	end
-	local coach: Model? = nil
-	for _, child in trainsFolder:GetChildren() do
-		if child:IsA("Model") and child ~= lead then
-			if child:GetAttribute("ReverseOriented") == true then
-				coach = child
-				break
-			elseif child.Name == "RailTrailerCar" or not coach then
-				coach = child
-			end
-		end
-	end
-	return if lead and lead:IsA("Model") then lead else nil, coach
+	return lead, rear
 end
 
 local function restoreHiddenCabModels()
@@ -265,6 +304,8 @@ local function restoreHiddenCabModels()
 		for _, desc in m:GetDescendants() do
 			if desc:IsA("BasePart") or desc:IsA("Decal") then
 				desc.LocalTransparencyModifier = 0
+			elseif desc:IsA("SurfaceGui") then
+				desc.Enabled = true
 			end
 		end
 	end
@@ -281,6 +322,8 @@ local function applyHiddenCabModel(car: Model?)
 			for _, desc in m:GetDescendants() do
 				if desc:IsA("BasePart") or desc:IsA("Decal") then
 					desc.LocalTransparencyModifier = 0
+				elseif desc:IsA("SurfaceGui") then
+					desc.Enabled = true
 				end
 			end
 			table.remove(hiddenCarModels, i)
@@ -294,6 +337,8 @@ local function applyHiddenCabModel(car: Model?)
 	for _, desc in car:GetDescendants() do
 		if desc:IsA("BasePart") or desc:IsA("Decal") then
 			desc.LocalTransparencyModifier = 1
+		elseif desc:IsA("SurfaceGui") then
+			desc.Enabled = false
 		end
 	end
 	table.insert(hiddenCarModels, car)
@@ -325,6 +370,7 @@ local function pushDrawerState()
 		activeTrains = cachedOverview.activeTrains,
 		maxTrains = cachedOverview.maxTrains,
 		selectedTrainType = selectedTrainType,
+		selectedModelId = selectedModelId,
 		selectedCarCount = selectedCarCount,
 		stations = cachedOverview.stations,
 		lines = cachedOverview.lines,
@@ -509,6 +555,7 @@ local function refreshTrainHud()
 			emergencyLatched = ebLatched,
 			camMode = camMode,
 			trainType = trainType,
+			trainModelId = if lead then lead:GetAttribute("TrainModelId") else nil,
 			doorSide = doorSide,
 			routeProgress = routeProgress,
 			startLabel = startLabel,
@@ -555,6 +602,7 @@ local function refreshTrainHud()
 			emergencyLatched = false,
 			camMode = camMode,
 			trainType = trainType,
+			trainModelId = if lead then lead:GetAttribute("TrainModelId") else nil,
 			doorSide = doorSide,
 			routeProgress = routeProgress,
 			startLabel = startLabel,
@@ -797,18 +845,21 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onToggleView = toggleView,
 		onExitTrain = exitTrain,
 		onToggleJunction = toggleJunction,
-		onSelectTrainType = function(choice: string)
-			if choice == "Express" then
-				selectedTrainType = "Express"
-			elseif choice == "Freight" then
-				selectedTrainType = "Freight"
+		onSelectTrainModel = function(choice: string)
+			if choice == "Subway" or choice == "Freight" then
+				selectedTrainType = choice
+				selectedModelId = nil
 			else
-				selectedTrainType = "Commuter"
+				local model = RailModelRules.getTrainModel(choice)
+				selectedModelId = model.id
+				selectedTrainType = if model.category == "Commuter" then "Commuter" else "Express"
 			end
+			PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
 			pushDrawerState()
 		end,
 		onSelectCarCount = function(count: number)
 			selectedCarCount = math.clamp(math.round(count), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+			PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
 			pushDrawerState()
 		end,
 		onBoardTrain = boardTrain,
@@ -831,18 +882,10 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			TrainHudController.refreshRailOverview()
 		end,
 		onSpawnTrain = function()
-			task.spawn(function()
-				local arg = string.format("Auto:%s:%d", selectedTrainType, selectedCarCount)
-				local ok, res = pcall(function()
-					return remotes.PlaceRail:InvokeServer("SpawnTrain", 0, 0, 0, arg, 0)
-				end)
-				local msg = (ok and typeof(res) == "table" and res.message) or "Could not spawn train"
-				local succeeded = ok and typeof(res) == "table" and res.ok == true
-				cachedOverview.message = msg
-				cachedOverview.isError = not succeeded
-				Notify.push(msg, if succeeded then "success" else "warning")
-				TrainHudController.refreshRailOverview()
-			end)
+			drawerOpen = false
+			pushDrawerState()
+			PlacementController.selectTrainSpawn(selectedTrainType, selectedCarCount, selectedModelId)
+			Notify.push("Click the track where you want the cab to spawn.", "info")
 		end,
 		onDespawnTrains = function()
 			task.spawn(function()
@@ -975,7 +1018,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			local cabFwd = leadCf
 			local noseZ = -13.5
 			if dir < 0 then
-				if coach and coach.PrimaryPart then
+				if coach and coach.PrimaryPart and lead:GetAttribute("TrainType") ~= "Freight" then
 					local offYAttr = coach:GetAttribute("PrimaryOffsetY")
 					local offY = if typeof(offYAttr) == "number" then offYAttr else 0
 					local coachCenterCf = coach.PrimaryPart.CFrame * CFrame.new(0, -offY, 0)
@@ -1055,54 +1098,120 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	end)
 	refreshVisibility()
 
-	RunService.RenderStepped:Connect(function(dt)
-		if not ReleaseConfig.ENABLE_TRAINS then
-			return
-		end
+	RunService:BindToRenderStep("TrainConsistMotion", Enum.RenderPriority.Camera.Value - 1, function(dt)
 		local lead = findActiveTrains()
-		if not lead or not lead.PrimaryPart then
+		local route = if lead then lead:FindFirstChild("TrainRoute") else nil
+		if not lead or not route or not route:IsA("StringValue") or route.Value == "" then
+			routeSource = nil
+			table.clear(doorParts)
+			table.clear(wheelParts)
+			visualRoute = nil
 			visualLeadDist = nil
-			appliedLeadOffset = 0
-			lastObservedLeadPos = nil
 			return
 		end
-		local srvDist = lead:GetAttribute("TrainLeadDist")
-		local spd = lead:GetAttribute("TrainSpeed")
-		local dir = lead:GetAttribute("TrainDirection")
-		if typeof(srvDist) ~= "number" or typeof(spd) ~= "number" or typeof(dir) ~= "number" then
+		if route ~= routeSource then
+			visualRoute = RailGraphRules.buildPolyline(HttpService:JSONDecode(route.Value))
+			routeSource = route
+			table.clear(doorParts)
+			table.clear(wheelParts)
+			visualLeadDist = nil
+		end
+		local poly = visualRoute
+		local folder = lead.Parent
+		local dist = lead:GetAttribute("TrainLeadDist")
+		local speed = lead:GetAttribute("TrainSpeed")
+		local direction = lead:GetAttribute("TrainDirection")
+		local stamp = lead:GetAttribute("TrainSnapshotTime")
+		local count = lead:GetAttribute("ConsistSize")
+		if not poly or not folder or not stamp or not dist or not speed or not direction or not count then
 			return
 		end
-		if lastObservedLeadPos and (lead.PrimaryPart.Position - lastObservedLeadPos).Magnitude > 0.01 then
-			appliedLeadOffset = 0
-		end
-		local targetVis = if spd <= 0.05 or Theme.isReducedMotion()
-			then srvDist
-			else RailSimulationRules.smoothVisualDistance(visualLeadDist or srvDist, srvDist, spd, dir, dt)
-		visualLeadDist = targetVis
-		local targetOffset = targetVis - srvDist
-		local stepDelta = targetOffset - appliedLeadOffset
-		if math.abs(stepDelta) > 1e-4 then
-			local lPivot = lead:GetPivot()
-			lead:PivotTo(lPivot + lPivot.LookVector * stepDelta)
-			local city = Workspace:FindFirstChild("City")
-			local rail = if city then city:FindFirstChild("Rail") else nil
-			local trainsFolder = if rail then rail:FindFirstChild("Trains") else nil
-			if trainsFolder then
-				for _, child in trainsFolder:GetChildren() do
-					if child ~= lead then
-						if child:IsA("Model") then
-							local p = child:GetPivot()
-							local sign = if child:GetAttribute("ReverseOriented") == true then -1 else 1
-							child:PivotTo(p + p.LookVector * (stepDelta * sign))
-						elseif child:IsA("BasePart") then
-							child.CFrame = child.CFrame + child.CFrame.LookVector * stepDelta
+		local age = math.clamp(Workspace:GetServerTimeNow() - stamp, 0, 0.25)
+		local target = dist + speed * direction * age
+		local visual = if speed == 0
+			then dist
+			else RailSimulationRules.smoothVisualDistance(visualLeadDist or dist, target, speed, direction, dt)
+		local distances = RailSimulationRules.consistCarDistances(visual, poly.length, count)
+		visualLeadDist = distances[1]
+		local poses: { CFrame } = {}
+		local children = folder:GetChildren()
+		local reduced = Theme.isReducedMotion()
+		local spinAngle = if reduced then 0 else RailSimulationRules.wheelSpinAngle(visual)
+		local rawDoorProg = lead:GetAttribute("TrainDoorProgress")
+		local doorProg = if reduced
+			then (if lead:GetAttribute("TrainDoorsOpen") == true then 1 else 0)
+			elseif typeof(rawDoorProg) == "number" then rawDoorProg
+			else (if lead:GetAttribute("TrainDoorsOpen") == true then 1 else 0)
+		local side = if lead:GetAttribute("TrainDoorSide") == "Left" then -1 else 1
+		for _, car in children do
+			local index = car:GetAttribute("ConsistIndex")
+			if car:IsA("Model") and index and distances[index] and car.PrimaryPart then
+				local half = if index == 1
+					then RailSimulationRules.LEAD_HALF_WHEELBASE
+					else RailSimulationRules.TRAILER_HALF_WHEELBASE
+				local pose = RailPose.carCFrame(poly, distances[index], half)
+				poses[index] = pose
+				local isRev = car:GetAttribute("ReverseOriented") == true
+				if isRev then
+					pose *= CFrame.Angles(0, math.pi, 0)
+				end
+				car:PivotTo(pose * CFrame.new(0, car:GetAttribute("PrimaryOffsetY") or 0, 0))
+				if not doorParts[car] or not wheelParts[car] then
+					local panels = {}
+					local wheels = {}
+					for _, desc in car:GetDescendants() do
+						if desc:IsA("BasePart") then
+							if desc:GetAttribute("DoorSide") then
+								table.insert(panels, desc)
+							elseif desc.Name == "Wheelset" then
+								table.insert(wheels, desc)
+							end
+						end
+					end
+					doorParts[car] = panels
+					wheelParts[car] = wheels
+				end
+				local targetSide = if isRev then -side else side
+				for _, panel in doorParts[car] do
+					local dSide = panel:GetAttribute("DoorSide")
+					local x, y, z =
+						panel:GetAttribute("BaseX"), panel:GetAttribute("BaseY"), panel:GetAttribute("BaseZ")
+					if
+						typeof(dSide) == "number"
+						and typeof(x) == "number"
+						and typeof(y) == "number"
+						and typeof(z) == "number"
+					then
+						local openAmt = if dSide == targetSide then doorProg else 0
+						local slideAttr = panel:GetAttribute("SlideDelta")
+						local zSlide = if typeof(slideAttr) == "number"
+							then openAmt * slideAttr
+							else math.sign(z) * openAmt * 3.4
+						panel.CFrame = pose * CFrame.new(x - dSide * openAmt * 0.14, y, z + zSlide)
+					end
+				end
+				if not reduced then
+					for _, wheel in wheelParts[car] do
+						local by = wheel:GetAttribute("BaseY")
+						local bz = wheel:GetAttribute("BaseZ")
+						if typeof(by) == "number" and typeof(bz) == "number" then
+							wheel.CFrame = pose * CFrame.new(0, by, bz) * CFrame.Angles(spinAngle, 0, 0)
 						end
 					end
 				end
 			end
-			appliedLeadOffset = targetOffset
 		end
-		lastObservedLeadPos = lead.PrimaryPart.Position
+		for _, gangway in children do
+			local index = gangway:GetAttribute("GangwayIndex")
+			if gangway:IsA("BasePart") and index and poses[index] and poses[index + 1] then
+				local front, back = poses[index].Position, poses[index + 1].Position
+				if (front - back).Magnitude > 0.1 then
+					local offGw = gangway:GetAttribute("GangwayOffsetY")
+					local gwY = if typeof(offGw) == "number" then offGw else 0
+					gangway.CFrame = CFrame.lookAt((front + back) * 0.5, front) * CFrame.new(0, gwY, 0)
+				end
+			end
+		end
 	end)
 
 	local elapsed = 0

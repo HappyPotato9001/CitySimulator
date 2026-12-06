@@ -194,13 +194,46 @@ check(
 		and Rules.shouldStopAtStation("EXPRESS", "SmallHalt", true)
 )
 
--- Commuter vs Express speed profiles & 60 FPS dead-reckoning smoothing
+-- Commuter vs Express vs Subway speed & curve profiles
 local comProf = Rules.profileForType("Commuter")
 local expProf = Rules.profileForType("Express")
+local subProf = Rules.profileForType("Subway")
 check(
-	"Commuter (16 / 4.5 accel) and Express (24 / 4.0 accel) profiles stay distinct",
-	comProf.cruiseSpeed == 16 and comProf.accel == 4.5 and expProf.cruiseSpeed == 24 and expProf.accel == 4.0
+	"Express > Commuter > Subway in top & curve speeds while Subway accelerates faster",
+	expProf.cruiseSpeed == 52
+		and comProf.cruiseSpeed == 32
+		and subProf.cruiseSpeed == 24
+		and expProf.curveSpeed > comProf.curveSpeed
+		and comProf.curveSpeed > subProf.curveSpeed
+		and subProf.accel > comProf.accel
 )
+for cars = 2, 4 do
+	local lo, hi = Rules.consistBounds(200, cars)
+	for frame = 0, 120 do
+		local distances = Rules.consistCarDistances(lo + (hi - lo) * frame / 120, 200, cars)
+		for i = 2, cars do
+			assert(math.abs(distances[i - 1] - distances[i] - Rules.CAR_SPACING) < 1e-6)
+		end
+	end
+end
+local stoppedPos, stoppedSpeed = Rules.stepKinematics(20, 0, 80, 0.1, 0)
+check("zero speed limit holds a stationary train", stoppedPos == 20 and stoppedSpeed == 0)
+
+for name, profile in Rules.TRAIN_PROFILES do
+	local p, v, reached = 0, 0, false
+	p, v = Rules.stepKinematics(p, v, 200, 0.1, profile.cruiseSpeed, profile)
+	check(name .. " pulls away at its service acceleration", math.abs(v - profile.accel * 0.1) < 1e-6)
+	for _ = 1, 600 do
+		local before = v
+		p, v, reached = Rules.stepKinematics(p, v, 200, 0.1, profile.cruiseSpeed, profile)
+		if reached then
+			break
+		end
+		assert(before - v <= profile.brake * 0.1 + 1e-6)
+	end
+	check(name .. " stops at the berth", reached and p == 200 and v == 0)
+end
+
 local sm1 = Rules.smoothVisualDistance(100, 100, 24, 1, 1 / 60)
 local smSnap = Rules.smoothVisualDistance(50, 100, 24, 1, 1 / 60)
 check(
@@ -223,9 +256,10 @@ check(
 )
 local frtProf = Rules.profileForType("Freight")
 check(
-	"Freight profile (12 cruise / 2.5 accel / 5.5 brake) and trade bonus",
-	frtProf.cruiseSpeed == 12
-		and frtProf.accel == 2.5
+	"Freight profile (14 cruise / 11 curve / 2.8 accel / 5.5 brake) and trade bonus",
+	frtProf.cruiseSpeed == 14
+		and frtProf.curveSpeed == 11
+		and frtProf.accel == 2.8
 		and frtProf.brake == 5.5
 		and Rules.freightTradeBonus(0) == 0
 		and math.abs(Rules.freightTradeBonus(1) - 0.25) < 1e-6

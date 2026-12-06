@@ -22,6 +22,7 @@ local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local PlacementRules = require(ReplicatedStorage.Shared.PlacementRules)
 local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
+local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -103,9 +104,10 @@ local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } 
 	RailThroughStation = { action = "Station", kind = "ThroughStation", label = "Through Station" },
 	RailTerminal = { action = "Station", kind = "Terminal", label = "Train Terminal" },
 	RailDepot = { action = "Station", kind = "Depot", label = "Train Depot" },
-	RailSpawnTrain = { action = "SpawnTrain", kind = "Express", label = "Spawn Train" },
+	RailSpawnTrain = { action = "SpawnTrain", kind = "Commuter:2", label = "Spawn Train" },
 }
 local roadWaypoints: { { x: number, z: number } } = {}
+local spawnModelId: string? = RailModelRules.DEFAULT_MODEL_ID
 local multiSegmentMode = false
 local terrainBrushRadius = RoadCatalog.TERRAIN_DEFAULT_BRUSH
 
@@ -319,7 +321,7 @@ local function highlightCell(x: number, z: number, rejected: boolean?)
 	selectionBox = box
 end
 
-local function raycastMouse(touch: (InputObject | Vector2)?): (number?, number?)
+local function raycastMouse(touch: (InputObject | Vector2)?): (number?, number?, Vector3?)
 	local camera = Workspace.CurrentCamera
 	local location = if typeof(touch) == "Vector2"
 		then touch
@@ -342,21 +344,22 @@ local function raycastMouse(touch: (InputObject | Vector2)?): (number?, number?)
 	end
 	params.FilterDescendantsInstances = exclude
 
-	local result = Workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+	local rayReach = math.max(4000, Config.CAMERA_MAX_DISTANCE * 2.5)
+	local result = Workspace:Raycast(ray.Origin, ray.Direction * rayReach, params)
 	if not result then
 		if math.abs(ray.Direction.Y) < 1e-4 then
-			return nil, nil
+			return nil, nil, nil
 		end
 		local t = (Config.MAP_HEIGHT - ray.Origin.Y) / ray.Direction.Y
 		if t > 0 then
 			local hit = ray.Origin + ray.Direction * t
 			local gx, gz = GridUtil.clampWorldToGrid(hit)
-			return gx, gz
+			return gx, gz, hit
 		end
-		return nil, nil
+		return nil, nil, nil
 	end
 	local gx, gz = GridUtil.clampWorldToGrid(result.Position)
-	return gx, gz
+	return gx, gz, result.Position
 end
 
 local function cellsFromLocalWaypoints(pts: { { x: number, z: number } }): { Types.GridCoord }
@@ -728,6 +731,15 @@ local function buildRailGhost(
 		else
 			model = RailModelKit.buildSmallHalt(1, "Low")
 		end
+	elseif action == "SpawnTrain" then
+		local style = string.split(kind, ":")[1]
+		if style == "Freight" then
+			model = RailModelKit.buildFreightLocomotive(1, "Low")
+		elseif style == "Express" or style == "Subway" or style == "Commuter" then
+			model = RailModelKit.buildPowerCar(1, "Low", style :: any, spawnModelId)
+		else
+			model = RailModelKit.buildPowerCar(1, "Low", "Commuter", spawnModelId)
+		end
 	elseif kind == "LevelCrossing" then
 		model = RailModelKit.buildLevelCrossing((tier or "Medium") :: any)
 	else
@@ -764,6 +776,10 @@ local function buildRailGhost(
 			chevron.CFrame = primary.CFrame * CFrame.new(-10, 1.1, -16) * CFrame.Angles(0, math.rad(90), 0)
 		elseif kind == "CurveRight" then
 			chevron.CFrame = primary.CFrame * CFrame.new(10, 1.1, -16) * CFrame.Angles(0, math.rad(-90), 0)
+		elseif action == "SpawnTrain" then
+			local offYAttr = model:GetAttribute("PrimaryOffsetY")
+			local offY = if typeof(offYAttr) == "number" then offYAttr else 0
+			chevron.CFrame = primary.CFrame * CFrame.new(0, -offY + 1.0, -14.8)
 		else
 			chevron.CFrame = primary.CFrame * CFrame.new(0, 1.1, -6.2)
 		end
@@ -783,6 +799,9 @@ local function acquireRailGhost(
 	local elev = elevation or 0
 	local t = tier or "Medium"
 	local tag = string.format("Ghost_%s_%s_%d_%d_%s", action, kind, elev, slope, t)
+	if action == "SpawnTrain" and spawnModelId then
+		tag ..= "_" .. spawnModelId
+	end
 	local pool = railGhostPool[tag]
 	if pool and #pool > 0 then
 		local cached = table.remove(pool) :: Model
@@ -816,6 +835,11 @@ local function pivotRailGhost(
 				* CFrame.Angles(0, -math.rad(heading), 0)
 				* CFrame.Angles(pitch, 0, 0)
 		)
+	elseif action == "SpawnTrain" then
+		local world = GridUtil.gridToWorld(ax, az, ay)
+		local offYAttr = model:GetAttribute("PrimaryOffsetY")
+		local offY = if typeof(offYAttr) == "number" then offYAttr else 0
+		model:PivotTo(CFrame.new(world + Vector3.new(0, 5.65 + offY, 0)) * CFrame.Angles(0, -math.rad(heading), 0))
 	else
 		local world = GridUtil.gridToWorld(ax, az, ay)
 		model:PivotTo(CFrame.new(world) * CFrame.Angles(0, -math.rad(heading), 0))
@@ -992,6 +1016,7 @@ local function refreshPreview()
 				local allValid = true
 				local anyCrossing = false
 				local firstReason: string? = nil
+				local ghostTier = if #chain > 48 then "Far" else "Low"
 				for _, seg in chain do
 					local hasRoadHere = clientHasRoadAt(seg.x, seg.z)
 					local parallel = hasRoadHere and clientRoadIsParallel(seg.x, seg.z, seg.heading)
@@ -1009,7 +1034,7 @@ local function refreshPreview()
 							firstReason = shapeErr or "Outside map bounds"
 						end
 					end
-					local ghost = acquireRailGhost("Segment", effShape, elev, 0, "Low")
+					local ghost = acquireRailGhost("Segment", effShape, elev, 0, ghostTier)
 					pivotRailGhost(ghost, "Segment", effShape, seg.x, seg.z, seg.heading, elev, 0)
 					styleRailGhost(ghost, segValid)
 					ghost.Parent = previewFolder
@@ -1256,7 +1281,10 @@ local function finishDrag()
 					targetZ,
 					lastEffectiveRailHeading,
 					submittedRail.kind,
-					if submittedRail.action == "Segment" then railElevation else 0
+					if submittedRail.action == "Segment" then railElevation else 0,
+					nil,
+					nil,
+					if submittedRail.action == "SpawnTrain" then spawnModelId else nil
 				)
 			end
 			if currentTool == "Road" then
@@ -1417,7 +1445,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 
-		local gx, gz = raycastMouse(if isTouch then input else nil)
+		local gx, gz, hit = raycastMouse(if isTouch then input else nil)
 		if gx == nil or gz == nil then
 			return
 		end
@@ -1538,7 +1566,10 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						gz,
 						lastEffectiveRailHeading,
 						railSpec.kind,
-						if railSpec.action == "Segment" then railElevation else 0
+						if railSpec.action == "Segment" then railElevation else 0,
+						if railSpec.action == "SpawnTrain" and hit then hit.X else nil,
+						if railSpec.action == "SpawnTrain" and hit then hit.Z else nil,
+						if railSpec.action == "SpawnTrain" then spawnModelId else nil
 					)
 				end)
 				busy = false
@@ -1996,6 +2027,24 @@ end
 
 function PlacementController.getRoadType(): string
 	return selectedRoadType
+end
+
+function PlacementController.syncTrainSpawnChoice(trainType: string, carCount: number, modelId: string?)
+	local nextKind = string.format("%s:%d", trainType, carCount)
+	if RAIL_TOOLS.RailSpawnTrain.kind == nextKind and spawnModelId == modelId then
+		return
+	end
+	spawnModelId = modelId
+	RAIL_TOOLS.RailSpawnTrain.kind = nextKind
+	if currentTool == "RailSpawnTrain" then
+		clearPreview()
+		refreshPreview()
+	end
+end
+
+function PlacementController.selectTrainSpawn(trainType: string, carCount: number, modelId: string?)
+	PlacementController.syncTrainSpawnChoice(trainType, carCount, modelId)
+	PlacementController.setTool("RailSpawnTrain")
 end
 
 function PlacementController.setTool(tool: Types.ToolId)

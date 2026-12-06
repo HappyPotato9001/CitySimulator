@@ -3847,6 +3847,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		if width <= 0 or height <= 0 then
 			return
 		end
+		local ridingTrain = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("RidingTrainId") ~= nil
+		top.Visible = not ridingTrain
 		local manager = GameplayModeController.isManager()
 		local showDemand = width >= 880 and height >= 480
 		local inlineSpeed = width >= 990
@@ -3897,6 +3899,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		refreshTutorial()
 	end)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudLayout)
+	if Players.LocalPlayer then
+		Players.LocalPlayer:GetAttributeChangedSignal("RidingTrainId"):Connect(updateHudLayout)
+	end
 	local reports = {
 		budgetPanel,
 		statsPanel,

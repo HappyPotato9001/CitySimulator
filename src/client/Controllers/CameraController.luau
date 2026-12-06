@@ -130,7 +130,8 @@ function CameraController.init()
 		end
 		if input.UserInputType == Enum.UserInputType.MouseWheel and not processed then
 			userInteracted = true
-			local delta = -input.Position.Z * Config.CAMERA_ZOOM_SPEED
+			local step = math.max(Config.CAMERA_ZOOM_SPEED, targetDistance * 0.14)
+			local delta = -input.Position.Z * step
 			targetDistance = math.clamp(targetDistance + delta, Config.CAMERA_MIN_DISTANCE, Config.CAMERA_MAX_DISTANCE)
 		elseif rotating and input.UserInputType == Enum.UserInputType.MouseMovement then
 			local pos = UserInputService:GetMouseLocation()

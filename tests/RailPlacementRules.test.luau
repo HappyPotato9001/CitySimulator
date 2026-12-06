@@ -80,7 +80,9 @@ check("straightChain -Z heading is 0", hNorth == 0 and #chainN == 5 and chainN[5
 local chainS, hSouth = Rules.straightChain(10, 10, 10, 13)
 check("straightChain +Z heading is 180", hSouth == 180 and #chainS == 4 and chainS[4].z == 13)
 local chainCap, _ = Rules.straightChain(10, 10, 80, 10, 32)
-check("straightChain respects MAX_DRAG_SEGMENTS cap", #chainCap == 32)
+check("straightChain respects explicit maxLen cap", #chainCap == 32)
+local chainDefaultCap, _ = Rules.straightChain(10, 10, 400, 10)
+check("straightChain defaults to MAX_DRAG_SEGMENTS (256)", Rules.MAX_DRAG_SEGMENTS == 256 and #chainDefaultCap == 256)
 local chainSingle, hFallback = Rules.straightChain(5, 5, 5, 5, 32, 180)
 check("straightChain zero-delta uses fallbackHeading", #chainSingle == 1 and hFallback == 180)
 

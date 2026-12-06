@@ -203,6 +203,13 @@ check(
 	maxCenterlineErr <= 0.1 and minStepDot > 0.96
 )
 
+local seam = Graph.buildPolyline({ { x = 0, z = 0 }, { x = 0.0003, z = 0.0004 }, { x = 0.0009, z = 0.0009 } })
+check("seam tolerance uses distance in studs", #seam.points == 2)
+
+local elbow = Graph.buildPolyline({ { x = 0, z = 0 }, { x = 0, z = 100 }, { x = 100, z = 100 } })
+check("spawn click projects onto the selected route leg", Graph.closestDistance(elbow, 42, 99) == 142)
+check("spawn click beyond the buffer stays on track", Graph.closestDistance(elbow, 105, 100) == 200)
+
 local stnPts = Graph.stationCenterlinePoints(10, 10, 0, 10, 16, 0, 0)
 check(
 	"stationCenterlinePoints spans full 160-stud station centerline",

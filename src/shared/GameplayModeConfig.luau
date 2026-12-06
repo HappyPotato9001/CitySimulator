@@ -3,7 +3,11 @@
 	Phase 11 — Manager / Citizen / Drive / Fly configuration.
 ]]
 
+local Config = require(script.Parent.Config)
+
 local GameplayModeConfig = {}
+
+local MAP_CENTER = math.floor(Config.MAP_CELLS / 2)
 
 export type ModeId = "Manager" | "Citizen" | "Drive" | "Fly"
 
@@ -13,14 +17,14 @@ GameplayModeConfig.FOLDER_PLAYABLE = "PlayableVehicles"
 GameplayModeConfig.FOLDER_INTERIORS = "Interiors"
 GameplayModeConfig.FOLDER_AVIATION = "AviationPads"
 
--- Spawn pads near map center (grid cells) — created as physical pads at runtime
+-- Spawn pads near map center (anchored to spawn at MAP_CENTER) — created at runtime
 GameplayModeConfig.CAR_SPAWN_CELLS = {
-	{ x = 64, z = 60 },
-	{ x = 66, z = 60 },
-	{ x = 68, z = 60 },
+	{ x = MAP_CENTER, z = MAP_CENTER - 1 },
+	{ x = MAP_CENTER + 2, z = MAP_CENTER - 4 },
+	{ x = MAP_CENTER + 4, z = MAP_CENTER - 4 },
 }
-GameplayModeConfig.HELI_PAD_CELL = { x = 70, z = 70 }
-GameplayModeConfig.RUNWAY_ORIGIN = { x = 50, z = 80 } -- runway extends +X
+GameplayModeConfig.HELI_PAD_CELL = { x = MAP_CENTER + 6, z = MAP_CENTER + 6 }
+GameplayModeConfig.RUNWAY_ORIGIN = { x = MAP_CENTER - 14, z = MAP_CENTER + 16 } -- runway extends +X
 GameplayModeConfig.RUNWAY_LENGTH_CELLS = 16
 
 GameplayModeConfig.MAX_CARS_PER_CITY = 6
@@ -34,7 +38,7 @@ GameplayModeConfig.CAR_RECOVER_COST = 150
 GameplayModeConfig.HELI_RENTAL_COST = 0 -- city service craft; no charge
 GameplayModeConfig.PLANE_RENTAL_COST = 0
 
-GameplayModeConfig.GARAGE_CELL = { x = 62, z = 60 }
+GameplayModeConfig.GARAGE_CELL = { x = MAP_CENTER - 2, z = MAP_CENTER - 4 }
 
 -- Car (VehicleSeat)
 GameplayModeConfig.CAR = {

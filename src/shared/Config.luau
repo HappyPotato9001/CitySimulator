@@ -11,7 +11,7 @@ local Config = {}
 -- Map & Grid
 ----------------------------------------------------------------------
 Config.GRID_SIZE = 16 -- studs per cell (scaled for default-size Roblox players)
-Config.MAP_CELLS = 128 -- cells per side (2048 studs with GRID_SIZE 16)
+Config.MAP_CELLS = 810 -- cells per side (12,960 studs with GRID_SIZE 16; 10x area of 256x256)
 Config.MAP_HEIGHT = 0 -- Y of build surface
 Config.GROUND_THICKNESS = 2
 
@@ -200,7 +200,7 @@ Config.LAND_VALUE_UPDATE_EVERY_N_TICKS = 1 -- Phase 2: every tick is fine at cit
 -- Camera
 ----------------------------------------------------------------------
 Config.CAMERA_MIN_DISTANCE = 60
-Config.CAMERA_MAX_DISTANCE = 1260
+Config.CAMERA_MAX_DISTANCE = 3600
 Config.CAMERA_DEFAULT_DISTANCE = 480
 Config.CAMERA_MIN_PITCH = math.rad(20)
 Config.CAMERA_MAX_PITCH = math.rad(80)
@@ -210,7 +210,7 @@ Config.CAMERA_ZOOM_SPEED = 36
 Config.CAMERA_ROTATE_SPEED = 0.005
 Config.CAMERA_EDGE_PAN_MARGIN = 24
 Config.CAMERA_EDGE_PAN_SPEED = 240
-Config.CAMERA_BOUNDS_PADDING = 80
+Config.CAMERA_BOUNDS_PADDING = 160
 Config.CAMERA_SMOOTHING = 12
 Config.CAMERA_ZOOM_SMOOTHING = 10
 

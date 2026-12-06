@@ -6,7 +6,7 @@
 
 local RailSimulationRules = {}
 
-RailSimulationRules.CRUISE_SPEED = 16 -- studs/s
+RailSimulationRules.CRUISE_SPEED = 24 -- studs/s
 RailSimulationRules.ACCEL = 4 -- studs/s^2
 RailSimulationRules.BRAKE = 8 -- studs/s^2
 RailSimulationRules.EMERGENCY_BRAKE = RailSimulationRules.BRAKE * 1.6
@@ -41,24 +41,27 @@ export type CrossingState = "Clear" | "Draining" | "Closed"
 export type DwellPhase = "Settling" | "Boarding" | "DoorsClosing" | "Confirming" | "Turnaround" | "Ready"
 export type SignalAspect = "CLEAR" | "REDUCED" | "CAUTION" | "STOP"
 export type ServicePattern = "LOCAL" | "EXPRESS"
-export type TrainType = "Commuter" | "Express" | "Freight"
+export type TrainType = "Commuter" | "Express" | "Subway" | "Freight"
 export type TrainProfile = {
 	cruiseSpeed: number,
+	curveSpeed: number,
 	accel: number,
 	brake: number,
 }
 
 RailSimulationRules.TRAIN_PROFILES = {
-	Commuter = { cruiseSpeed = 16, accel = 4.5, brake = 8 },
-	Express = { cruiseSpeed = 24, accel = 4.0, brake = 8 },
-	Freight = { cruiseSpeed = 12, accel = 2.5, brake = 5.5 },
+	Commuter = { cruiseSpeed = 32, curveSpeed = 22, accel = 7.0, brake = 9.5 },
+	Express = { cruiseSpeed = 52, curveSpeed = 34, accel = 10.5, brake = 13.0 },
+	Subway = { cruiseSpeed = 24, curveSpeed = 18, accel = 9.0, brake = 11.5 },
+	Freight = { cruiseSpeed = 14, curveSpeed = 11, accel = 2.8, brake = 5.5 },
 } :: { [TrainType]: TrainProfile }
 
-function RailSimulationRules.stoppingDistance(speed: number): number
+function RailSimulationRules.stoppingDistance(speed: number, brakeRate: number?): number
 	if typeof(speed) ~= "number" or speed ~= speed or speed <= 0 then
 		return 0
 	end
-	return (speed * speed) / (2 * RailSimulationRules.BRAKE)
+	local b = if brakeRate and brakeRate > 0 then brakeRate else RailSimulationRules.BRAKE
+	return (speed * speed) / (2 * b)
 end
 
 function RailSimulationRules.stepKinematics(
@@ -66,7 +69,8 @@ function RailSimulationRules.stepKinematics(
 	speed: number,
 	targetStop: number,
 	dt: number,
-	maxSpeed: number?
+	maxSpeed: number?,
+	profile: TrainProfile?
 ): (number, number, boolean)
 	local clampedDt = math.clamp(dt, 0, 0.25)
 	if clampedDt <= 0 then
@@ -79,25 +83,16 @@ function RailSimulationRules.stepKinematics(
 
 	local cruise = math.max(0, maxSpeed or RailSimulationRules.CRUISE_SPEED)
 	local curSpeed = math.max(0, speed)
-	-- Multi-stage Japanese feathering: gently soften decel in the final 10 studs (B2 -> B1 feel).
-	local featherRate = if remaining <= 10
-		then RailSimulationRules.BRAKE * math.clamp(0.45 + 0.55 * (remaining / 10), 0.45, 1.0)
-		else RailSimulationRules.BRAKE
-	local brakeCeiling = math.sqrt(2 * featherRate * math.max(0, remaining))
-
-	local nextSpeed: number
-	if curSpeed > brakeCeiling then
-		local decel = if remaining <= 10 then featherRate else RailSimulationRules.BRAKE
-		nextSpeed = math.max(0, curSpeed - decel * clampedDt)
-	else
-		nextSpeed = math.min(cruise, brakeCeiling, curSpeed + RailSimulationRules.ACCEL * clampedDt)
-	end
-	if nextSpeed < 0.8 and remaining > 0.05 then
-		local cap = if curSpeed > 0.05 then curSpeed else 0.8
-		nextSpeed = math.min(cap, math.max(0.4, brakeCeiling), remaining / clampedDt)
-	end
-
-	local nextPos = math.min(targetStop, pos + nextSpeed * clampedDt)
+	-- Reserve enough distance to brake after this step, including the distance
+	-- travelled during the step itself (trapezoidal integration).
+	local brake = if profile then profile.brake else RailSimulationRules.BRAKE
+	local accel = if profile then profile.accel else RailSimulationRules.ACCEL
+	local brakeStep = brake * clampedDt
+	local ceiling = math.sqrt(math.max(0, (brakeStep * 0.5) ^ 2 + 2 * brake * remaining - brakeStep * curSpeed))
+		- brakeStep * 0.5
+	local desired = math.min(cruise, math.max(0, ceiling))
+	local nextSpeed = math.clamp(desired, math.max(0, curSpeed - brakeStep), curSpeed + accel * clampedDt)
+	local nextPos = math.min(targetStop, pos + (curSpeed + nextSpeed) * 0.5 * clampedDt)
 	if targetStop - nextPos <= 0.05 then
 		return targetStop, 0, true
 	end
@@ -135,9 +130,9 @@ function RailSimulationRules.consistCarDistances(
 	local minLead, maxLead =
 		RailSimulationRules.consistBounds(routeLength, cars, spacing, leadHalfWheelbase, trailerHalfWheelbase)
 	local lead = math.clamp(leadDist, minLead, maxLead)
-	local dists: { number } = {}
+	local dists: { number } = table.create(cars, 0)
 	for i = 1, cars do
-		table.insert(dists, lead - (i - 1) * spacing)
+		dists[i] = lead - (i - 1) * spacing
 	end
 	return dists
 end
@@ -347,12 +342,13 @@ end
 function RailSimulationRules.resolveSignalAspect(
 	distToObstacle: number,
 	speed: number,
-	blockHeld: boolean
+	blockHeld: boolean,
+	brakeRate: number?
 ): SignalAspect
 	if blockHeld or distToObstacle <= RailSimulationRules.STOP_MARGIN then
 		return "STOP"
 	end
-	local stopDist = RailSimulationRules.stoppingDistance(speed)
+	local stopDist = RailSimulationRules.stoppingDistance(speed, brakeRate)
 	if distToObstacle <= stopDist + 18 then
 		return "CAUTION"
 	elseif distToObstacle <= stopDist + 42 then
@@ -375,6 +371,8 @@ end
 function RailSimulationRules.profileForType(trainType: string?): TrainProfile
 	if trainType == "Express" then
 		return RailSimulationRules.TRAIN_PROFILES.Express
+	elseif trainType == "Subway" then
+		return RailSimulationRules.TRAIN_PROFILES.Subway
 	elseif trainType == "Freight" then
 		return RailSimulationRules.TRAIN_PROFILES.Freight
 	end
@@ -402,7 +400,7 @@ function RailSimulationRules.smoothVisualDistance(
 	if typeof(serverDist) ~= "number" or serverDist ~= serverDist then
 		return visualDist
 	end
-	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 12 then
+	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 24 then
 		return serverDist
 	end
 	local clampedDt = math.clamp(dt, 0, 0.25)
