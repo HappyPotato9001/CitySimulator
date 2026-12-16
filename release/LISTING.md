@@ -1,7 +1,7 @@
 # City Foundry Store Listing, Art Briefs & Release Test Matrix
 
-**Working title:** **City Foundry** *(provisional original title — verify trademark clearance before public Roblox launch; never reuse third-party city-builder names)*  
-**Version:** `0.2.0` (`src/shared/ReleaseConfig.luau`)  
+**Working title:** **City Foundry** *(provisional original title — verify trademark clearance before public Roblox launch; never reuse third-party city-builder names)*
+**Version:** `1.0.0` (`src/shared/ReleaseConfig.luau`)
 **Release verdict:** Private test experience only until Studio/DataStore/device checks pass.
 
 ---
@@ -12,11 +12,13 @@
 Build thriving neighborhoods block by block, wire power and water, and walk your own streets in first or third person.
 
 **Experience description:**  
-Start on a clean valley grid and turn your first road into a bustling city:
-- **Plan & build:** Lay local streets, avenues, bridges, and one-way roads; paint Residential, Commercial, and Industrial zones; fund civic safety, transit, and parks.
-- **Keep the lights on:** Connect power plants, water towers, and sewage treatment lines, then balance city taxes and budgets as neighborhoods level up.
-- **Step onto your streets:** Switch from Manager camera to Citizen, Drive, or Fly modes—step inside homes and shops, ride transit, or drive your own city vehicles.
-- **Play your way:** Manage three independent city slots (`City Foundry` save slots) and invite friends to tour or co-build with host permissions.
+Start on a clean valley grid and turn your first road into a living city:
+- **Plan & build:** Lay local streets, avenues, bridges, and one-way roads; paint Residential, Commercial, and Industrial zones; expand civic services with modular wings and rooftop annexes, plus funding, budgets, and citywide ordinances.
+- **Grow through seasons & tech:** Unlock 10 City Ranks and invest Development Points across Transit, Utilities, Services, and Economy nodes while navigating a 4-season weather & temperature cycle.
+- **Keep the lights on:** Connect power plants, water towers, and sewage treatment lines, then track live Info Views, RCI demand factors, and CityPulse citizen reactions as neighborhoods level up.
+- **Keep shops stocked:** Connect industry to shops by road. Set curb parking and delivery hours by district, then inspect how the changes affect deliveries and store stock.
+- **Step onto your streets:** Switch from Manager camera to player-scale Citizen, Drive, or Fly modes—walk into homes, shops, and civic halls, drive city vehicles, or operate commuter and express passenger trains.
+- **Build your own city:** Ready up in the public lobby to open a private city server, then choose from three independent city slots.
 
 *Controls note: Mouse/keyboard and landscape touch supported; Gamepad supports menus, Citizen movement, and camera zoom/rotate (grid placement cursor is not yet supported on Gamepad).*
 
@@ -47,24 +49,20 @@ Existing placeholder geometric art generated from Parts/shapes lives at [icon.pn
 
 ---
 
-## Release Test Matrix (Prompt B Candidate `0.2.0`)
+## Release Test Matrix (`1.0.0` Candidate)
 
-All Studio runtime, device emulator, DataStore, and MicroProfiler checks below remain **Not run** because no Roblox Studio instance or cloud API session is attached in this workspace. Local offline verification status is recorded verbatim from `.tools/` and `rojo build`.
+Local checks and the Studio district smoke test are recorded below. The larger-city, device, multiplayer, and DataStore checks stay pending where indicated.
 
 | Test | Platform | Expected | Status |
 |---|---|---|---|
 | `rojo build default.project.json -o CitySimulator.rbxlx` | Windows CLI | Place file compiles cleanly (`exit 0`) | **Passed** |
+| `luau-compile.exe --null` (`142` files in `src/`) | Windows CLI | Zero Luau compilation errors | **Passed** (`142/142`) |
 | `.tools/stylua.exe --check src tests` | Windows CLI | Zero formatting diffs across `src` and `tests` (`exit 0`) | **Passed** |
-| `.tools/selene.exe src` (`roblox.yml`) | Windows CLI | Zero lint/parse errors (`0 errors, 126 warnings`) | **Passed** |
-| `.tools/luau-analyze.exe` (pure shared + `FacadeStyle`/`FirstCityRules` tests) | Windows CLI | Clean static types on pure non-Roblox modules (`exit 0`) | **Passed** |
-| `FacadeStyle.test.luau` | Lune 0.11.1 | Seed determinism, flag-OFF baseline `nil`, LOD budgets, equivalence pass | **Passed** |
-| `FirstCityRules.test.luau` | Lune 0.11.1 | Tutorial step gating, first-home roll, advisor order, plain rejections pass | **Passed** |
-| `InteriorRules.test.luau` | Lune 0.11.1 | 25 single-cell & tower interior rules pass | **Passed** |
-| `LargeBuildingRules.test.luau` | Lune 0.11.1 | 14 tower footprint & flag-OFF rules pass | **Passed** |
-| `SaveValidator.test.luau` | Lune 0.11.1 | 23 v1–v5 schema/round-trip/corruption rejection checks pass | **Passed** |
-| `SlotDeletionCore.test.luau` | Lune 0.11.1 | 17 atomic backup/tombstone/restore checks pass | **Passed** |
-| `SlotMigrationCore.test.luau` | Lune 0.11.1 | 27 legacy v1–v4 migration & crash recovery checks pass | **Passed** |
-| `SlotStorageCore.test.luau` | Lune 0.11.1 | 28 slot index, lease locking, retention checks pass | **Passed** |
+| `.tools/selene.exe` on non-pinned `src/` (`135` files) | Windows CLI | Zero lint, warning, or parse errors | **0 errors, 0 warnings** |
+| `.tools/luau-analyze.exe` (pure shared modules) | Windows CLI | Clean static types on pure non-Roblox modules (`exit 0`) | **Passed** |
+| Lune suites (`tests/*.test.luau`, 45 suites) | Lune 0.11.1 | `45/45` suites pass (`CityDemographicsRules`, `PublishReadinessAudit`, `AircraftSignalInteriorPolish`, `BuildingVisualUpgrades`, `WorldInfrastructurePolish`, `LobbyQueue`, `CitySkylines2Mechanics`, `CityDashboardRules`, `SaveValidator`, `StreetVehicleScale`, `LivingNeighborhoods`, `PilotEntranceBaseline`, `RailModelRules`, `FirstCityRules`, `Slot*`) | **Passed** (`45/45`) |
+| `release/icon.png` (512×512) & `release/thumbnail.png` (1920×1080) | Windows CLI | Valid PNG images matching Creator Dashboard dimensions | **Passed** |
+| District policies and comparison panel | Studio Play Solo | Create and paint a district, preview and apply policies, scroll and reverse a policy on the iPhone 7 landscape preset | **Passed** for the temporary city |
 | `UI` touch targets (`>= 44×44`), tooltips hold-reveal, empty states | Roblox Studio (Phone / Tablet) | No clipped/sub-44px buttons; hold reveals tooltip; empty charts/lists readable | **Not run** |
 | Touch camera pinch zoom & two-finger pan with active placement tool | Roblox Studio (Phone Emulator) | Two-finger pan & pinch zoom work without triggering tile placement | **Not run** |
 | Colorblind overlays & reduced motion preference | Roblox Studio (Desktop / Tablet) | Palette distinguishable without hue alone; zero flashes/tweens on reduced motion | **Not run** |

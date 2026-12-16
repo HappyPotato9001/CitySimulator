@@ -15,7 +15,7 @@ SaveConfig.KEY_PREFIX = "u_" -- + UserId
 SaveConfig.MAX_SAVE_BYTES = 4_194_304 -- Roblox DataStore per-key maximum
 SaveConfig.SAVE_WARNING_BYTES = 3_670_016 -- warn at 87.5% to leave headroom
 
-SaveConfig.AUTOSAVE_INTERVAL = 60 -- seconds
+SaveConfig.AUTOSAVE_INTERVAL = 45 -- seconds
 SaveConfig.MAX_RETRIES = 4
 SaveConfig.RETRY_BASE_DELAY = 0.4
 SaveConfig.RETRY_MAX_DELAY = 4

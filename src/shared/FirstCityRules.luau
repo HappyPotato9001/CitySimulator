@@ -111,4 +111,35 @@ function FirstCityRules.placementMessage(message: string): string
 	return message
 end
 
+function FirstCityRules.nextHint(s: {
+	roads: number,
+	zones: number,
+	homes: number,
+	population: number,
+	powerMissing: number,
+	waterMissing: number,
+	civicCount: number,
+	devPointsAvailable: number,
+	transitRoutes: number,
+	activeTrains: number,
+}): string
+	if s.roads <= 0 then
+		return "Start by dragging a Local Road across open terrain from the Roads dock."
+	elseif s.zones <= 0 or s.homes <= 0 then
+		return "Paint Residential lots beside your road so the first homes move in."
+	elseif s.powerMissing > 0 or s.waterMissing > 0 then
+		return "Connect a Power Plant / Water Tower and link buildings with conduits."
+	elseif s.population >= 25 and s.civicCount <= 0 then
+		return "Place a Clinic or Elementary School from Services to lift city happiness."
+	elseif s.devPointsAvailable > 0 then
+		return string.format(
+			"You have %d Development Point(s) ready — open Progression to unlock a city upgrade!",
+			s.devPointsAvailable
+		)
+	elseif s.population >= 60 and s.transitRoutes <= 0 and s.activeTrains <= 0 then
+		return "Open Transit to link neighborhoods with Bus Stops or a passenger rail line."
+	end
+	return "Expand civic wings in the Inspector or press M to explore at street level."
+end
+
 return FirstCityRules

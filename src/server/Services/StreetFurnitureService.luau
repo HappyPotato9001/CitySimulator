@@ -1,25 +1,26 @@
 --!strict
 --[[
-	Phase 10 — sidewalks, streetlights, trees, benches, crosswalks.
+	Phase 10 — streetlights, trees, and benches.
 	Sparse, deterministic placement keyed by road cells. Regenerates on demand.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Log = require(ReplicatedStorage.Shared.Log)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
-local Types = require(ReplicatedStorage.Shared.Types)
 
 local MapService = require(script.Parent.MapService)
-local GridService = require(script.Parent.GridService)
 
 local StreetFurnitureService = {}
 
 local built = false
 local lightParts: { BasePart } = {}
+local pointLights: { PointLight } = {}
+local lightsOn = false
 local dirty = true
 local enabled = true
 local currentQuality = VisualConfig.DEFAULT_QUALITY
@@ -67,7 +68,8 @@ local function makePart(
 	pos: Vector3,
 	color: Color3,
 	material: Enum.Material,
-	collide: boolean?
+	collide: boolean?,
+	shape: Enum.PartType?
 ): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -78,6 +80,9 @@ local function makePart(
 	p.Material = material
 	p.Color = color
 	p.Size = size
+	if shape then
+		p.Shape = shape
+	end
 	p.Position = pos
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
@@ -88,9 +93,10 @@ end
 function StreetFurnitureService.init()
 	folder()
 	lightParts = {}
+	pointLights = {}
 	built = false
 	dirty = true
-	print("[StreetFurnitureService] Ready")
+	Log.debug("[StreetFurnitureService] Ready")
 end
 
 function StreetFurnitureService.markDirty()
@@ -101,6 +107,7 @@ function StreetFurnitureService.clear()
 	local f = folder()
 	f:ClearAllChildren()
 	lightParts = {}
+	pointLights = {}
 	built = false
 	dirty = true
 end
@@ -111,167 +118,239 @@ function StreetFurnitureService.rebuild()
 		return
 	end
 	local RoadService = require(script.Parent.RoadService)
-	local RoadNetworkService = require(script.Parent.RoadNetworkService)
-	local TerrainService = require(script.Parent.TerrainService)
 	local f = folder()
 	f:ClearAllChildren()
 	lightParts = {}
+	pointLights = {}
 
 	local cells = RoadService.getAllRoadCells()
-	local lights, trees, benches = 0, 0, 0
+	local lights, trees, benches, hydrants = 0, 0, 0, 0
 	local quality = currentQuality
 	local maxLights = if quality <= 1 then 40 elseif quality >= 3 then 160 else VisualConfig.MAX_STREET_LIGHTS
 	local maxTrees = if quality <= 1 then 50 elseif quality >= 3 then 240 else VisualConfig.MAX_STREET_TREES
 	local maxBenches = if quality <= 1 then 0 elseif quality >= 3 then 80 else VisualConfig.MAX_BENCHES
-	local stripeStep = if quality <= 1 then 2 else 1
+	local maxHydrants = if quality <= 1 then 0 elseif quality >= 3 then 50 else 28
 
 	for _, cell in cells do
 		local x, z = cell.x, cell.z
 		local rType = RoadService.getRoadType(x, z)
 		local def = RoadCatalog.get(rType)
-		local yBase = TerrainService.getWorldY(x, z)
-		local center = GridUtil.gridToWorld(x, z, yBase + 0.12)
+		local walk = RoadService.getPedestrianSurface(x, z)
+		if not walk then
+			continue
+		end
+		local cellCenter = GridUtil.gridToWorld(x, z, walk.Y)
+		local stripRunsZ = math.abs(walk.X - cellCenter.X) > math.abs(walk.Z - cellCenter.Z)
+		local tangent = if stripRunsZ then Vector3.zAxis else Vector3.xAxis
+		local layout = PlayerScaleRules.roadLayout(rType, Config.GRID_SIZE)
+		local inward = if rType == "Pedestrian"
+			then (Vector3.new(-tangent.Z, 0, tangent.X)) * (layout.roadWidth * 0.4)
+			else Vector3.new(math.sign(cellCenter.X - walk.X), 0, math.sign(cellCenter.Z - walk.Z))
+		local outward = -inward
 		local h = hash(x, z, 7)
 		local themeId = themeAt(x, z)
 		local theme = VisualConfig.ARCH_THEMES[themeId] or VisualConfig.ARCH_THEMES.Traditional
 
-		-- Sidewalks for zoning-friendly roads (both sides along X or Z inferred from neighbors)
-		if def.allowsPedestrians and def.allowsZoning and rType ~= "Highway" then
-			local w = VisualConfig.SIDEWALK_WIDTH
-			local gs = Config.GRID_SIZE
-			local half = gs * 0.5 * def.widthScale
-			-- Place two sidewalk strips offset on X and Z sides when adjacent is not road
-			if not GridService.hasRoad(x + 1, z) then
-				makePart(
-					f,
-					"SW",
-					Vector3.new(w, 0.12, gs * 0.92),
-					center + Vector3.new(half * 0.55 + w * 0.35, 0, 0),
-					VisualConfig.SIDEWALK_COLOR,
-					Enum.Material.Concrete,
-					true
-				)
-			end
-			if not GridService.hasRoad(x - 1, z) then
-				makePart(
-					f,
-					"SW",
-					Vector3.new(w, 0.12, gs * 0.92),
-					center + Vector3.new(-(half * 0.55 + w * 0.35), 0, 0),
-					VisualConfig.SIDEWALK_COLOR,
-					Enum.Material.Concrete,
-					true
-				)
-			end
-			if not GridService.hasRoad(x, z + 1) then
-				makePart(
-					f,
-					"SW",
-					Vector3.new(gs * 0.92, 0.12, w),
-					center + Vector3.new(0, 0, half * 0.55 + w * 0.35),
-					VisualConfig.SIDEWALK_COLOR,
-					Enum.Material.Concrete,
-					true
-				)
-			end
-			if not GridService.hasRoad(x, z - 1) then
-				makePart(
-					f,
-					"SW",
-					Vector3.new(gs * 0.92, 0.12, w),
-					center + Vector3.new(0, 0, -(half * 0.55 + w * 0.35)),
-					VisualConfig.SIDEWALK_COLOR,
-					Enum.Material.Concrete,
-					true
-				)
-			end
-		end
-
-		-- Crosswalks at intersections (degree >= 3)
-		local degree = RoadNetworkService.getDegree(GridUtil.cellKey(x, z))
-		if degree >= 3 and def.allowsPedestrians then
-			for i = 0, 3, stripeStep do
-				local stripe = makePart(
-					f,
-					"XW",
-					Vector3.new(Config.GRID_SIZE * 0.12, 0.08, Config.GRID_SIZE * 0.55),
-					center + Vector3.new(-Config.GRID_SIZE * 0.22 + i * Config.GRID_SIZE * 0.14, 0.02, 0),
-					VisualConfig.CROSSWALK_COLOR,
-					Enum.Material.SmoothPlastic
-				)
-				stripe.Transparency = 0.15
-			end
-		end
-
-		-- Streetlights
+		-- Streetlights (mounted near curb with overhanging cantilevered arm toward road)
 		if lights < maxLights and (h % VisualConfig.LIGHT_EVERY_N_CELLS == 0) and rType ~= "Pedestrian" then
+			local lampBasePos = walk + inward * (layout.sidewalkWidth * 0.26) - tangent * 3.8
+			makePart(
+				f,
+				"LampPlinth",
+				Vector3.new(0.55, 0.5, 0.55),
+				lampBasePos + Vector3.new(0, 0.25, 0),
+				Color3.fromRGB(58, 64, 72),
+				Enum.Material.Metal
+			)
 			local pole = makePart(
 				f,
 				"LampPole",
-				Vector3.new(0.22, 5.2, 0.22),
-				center + Vector3.new(Config.GRID_SIZE * 0.38, 2.5, Config.GRID_SIZE * 0.38),
+				Vector3.new(0.24, PlayerScaleRules.LAMP_HEIGHT, 0.24),
+				lampBasePos + Vector3.new(0, PlayerScaleRules.LAMP_HEIGHT / 2, 0),
+				VisualConfig.LAMP_POLE,
+				Enum.Material.Metal
+			)
+			makePart(
+				f,
+				"LampArm",
+				if math.abs(inward.X) > math.abs(inward.Z)
+					then Vector3.new(1.6, 0.16, 0.16)
+					else Vector3.new(0.16, 0.16, 1.6),
+				pole.Position + inward * 0.72 + Vector3.new(0, PlayerScaleRules.LAMP_HEIGHT / 2 - 0.08, 0),
 				VisualConfig.LAMP_POLE,
 				Enum.Material.Metal
 			)
 			local head = makePart(
 				f,
 				"LampHead",
-				Vector3.new(0.7, 0.35, 0.7),
-				pole.Position + Vector3.new(0, 2.7, 0),
-				VisualConfig.LAMP_GLOW,
+				Vector3.new(0.75, 0.24, 0.55),
+				pole.Position + inward * 1.45 + Vector3.new(0, PlayerScaleRules.LAMP_HEIGHT / 2 - 0.18, 0),
+				if lightsOn then VisualConfig.LAMP_GLOW else Color3.fromRGB(80, 80, 85),
 				Enum.Material.Neon
 			)
 			head:SetAttribute("StreetLight", true)
 			head:AddTag("CityStreetLight")
-			head.Transparency = 0.35
+			head.Transparency = if lightsOn then 0.05 else 0.35
+			if quality >= 2 and #pointLights < 48 then
+				local pl = Instance.new("PointLight")
+				pl.Name = "LampLight"
+				pl.Color = VisualConfig.LAMP_GLOW
+				pl.Range = 22
+				pl.Brightness = 0.85
+				pl.Enabled = lightsOn
+				pl.Parent = head
+				table.insert(pointLights, pl)
+			end
 			table.insert(lightParts, head)
 			lights += 1
 		end
 
-		-- Trees
+		-- Layered rounded street trees placed on the OUTER sidewalk away from road lanes
 		if
 			trees < maxTrees
 			and theme.streetTrees
 			and def.allowsZoning
 			and rType ~= "Highway"
+			and layout.sidewalkWidth >= 2.5
 			and (h % VisualConfig.TREE_EVERY_N_CELLS == 1)
 		then
-			local offset = Vector3.new(Config.GRID_SIZE * 0.42, 0, -Config.GRID_SIZE * 0.35)
+			local treePos = walk + outward * (layout.sidewalkWidth * 0.24) + tangent * 3.6
+			makePart(
+				f,
+				"TreeGrate",
+				Vector3.new(1.6, 0.08, 1.6),
+				treePos + Vector3.new(0, 0.04, 0),
+				Color3.fromRGB(54, 58, 64),
+				Enum.Material.Metal
+			)
 			local trunk = makePart(
 				f,
 				"Trunk",
-				Vector3.new(0.35, 2.2, 0.35),
-				center + offset + Vector3.new(0, 1.1, 0),
+				Vector3.new(0.42, 4.6, 0.42),
+				treePos + Vector3.new(0, 2.3, 0),
 				VisualConfig.TREE_TRUNK,
 				Enum.Material.Wood
 			)
+			local crownBase = trunk.Position + Vector3.new(0, 2.5, 0)
 			makePart(
 				f,
 				"Foliage",
-				Vector3.new(2.2, 2.0, 2.2),
-				trunk.Position + Vector3.new(0, 1.8, 0),
+				Vector3.new(2.9, 2.7, 2.9),
+				crownBase,
 				VisualConfig.TREE_FOLIAGE,
-				Enum.Material.Grass
+				Enum.Material.Grass,
+				false,
+				Enum.PartType.Ball
+			)
+			makePart(
+				f,
+				"FoliageCrown",
+				Vector3.new(2.3, 2.2, 2.3),
+				crownBase + Vector3.new(0, 1.15, 0),
+				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(115, 168, 92), 0.35),
+				Enum.Material.Grass,
+				false,
+				Enum.PartType.Ball
+			)
+			makePart(
+				f,
+				"FoliageSide",
+				Vector3.new(2.2, 2.1, 2.2),
+				crownBase + outward * 0.45 + Vector3.new(0, 0.3, 0),
+				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(48, 96, 54), 0.3),
+				Enum.Material.Grass,
+				false,
+				Enum.PartType.Ball
 			)
 			trees += 1
 		end
 
-		-- Benches
+		-- Benches (outer sidewalk with slatted backrest facing street)
 		if
 			benches < maxBenches
 			and theme.streetBenches
 			and def.allowsPedestrians
-			and (h % VisualConfig.FURNITURE_EVERY_N_CELLS == 2)
+			and layout.sidewalkWidth >= 2.5
+			and (
+				h % VisualConfig.FURNITURE_EVERY_N_CELLS
+				== (if VisualConfig.FURNITURE_EVERY_N_CELLS > 2 then 2 else 1)
+			)
 		then
+			local benchPos = walk + outward * (layout.sidewalkWidth * 0.22)
 			makePart(
 				f,
 				"Bench",
-				Vector3.new(1.8, 0.35, 0.55),
-				center + Vector3.new(-Config.GRID_SIZE * 0.4, 0.4, Config.GRID_SIZE * 0.4),
+				if stripRunsZ then Vector3.new(1.1, 0.24, 3.8) else Vector3.new(3.8, 0.24, 1.1),
+				benchPos + Vector3.new(0, PlayerScaleRules.BENCH_HEIGHT, 0),
 				VisualConfig.BENCH_COLOR,
 				Enum.Material.Wood
 			)
+			makePart(
+				f,
+				"BenchBack",
+				if stripRunsZ then Vector3.new(0.18, 0.85, 3.8) else Vector3.new(3.8, 0.85, 0.18),
+				benchPos + outward * 0.46 + Vector3.new(0, PlayerScaleRules.BENCH_HEIGHT + 0.5, 0),
+				VisualConfig.BENCH_COLOR,
+				Enum.Material.Wood
+			)
+			for _, sign in { -1, 1 } do
+				makePart(
+					f,
+					"Bench leg",
+					Vector3.new(0.28, PlayerScaleRules.BENCH_HEIGHT, 0.28),
+					benchPos + tangent * (sign * 1.4) + Vector3.new(0, PlayerScaleRules.BENCH_HEIGHT / 2, 0),
+					VisualConfig.LAMP_POLE,
+					Enum.Material.Metal
+				)
+			end
+			local seat = Instance.new("Seat")
+			seat.Name = "SidewalkSeat"
+			seat.Size = if stripRunsZ then Vector3.new(1.0, 0.35, 3.2) else Vector3.new(3.2, 0.35, 1.0)
+			seat.Position = benchPos + Vector3.new(0, PlayerScaleRules.BENCH_HEIGHT + 0.2, 0)
+			seat.Anchored = true
+			seat.CanCollide = false
+			seat.Transparency = 1
+			seat.Parent = f
+			makePart(
+				f,
+				"StreetBin",
+				Vector3.new(0.65, 1.1, 0.65),
+				benchPos + tangent * 2.4 + Vector3.new(0, 0.55, 0),
+				Color3.fromRGB(58, 66, 76),
+				Enum.Material.Metal
+			)
 			benches += 1
+		end
+
+		-- Curbside fire hydrants on outer sidewalk
+		if
+			hydrants < maxHydrants
+			and def.allowsZoning
+			and rType ~= "Highway"
+			and layout.sidewalkWidth >= 2.5
+			and (h % 9 == 4)
+		then
+			local hPos = walk + outward * (layout.sidewalkWidth * 0.25) - tangent * 3.4
+			local hydrant = makePart(
+				f,
+				"FireHydrant",
+				Vector3.new(1.15, 0.52, 0.52),
+				hPos + Vector3.new(0, 0.575, 0),
+				Color3.fromRGB(198, 42, 38),
+				Enum.Material.Metal,
+				false,
+				Enum.PartType.Cylinder
+			)
+			hydrant.CFrame = CFrame.new(hPos + Vector3.new(0, 0.575, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			makePart(
+				f,
+				"HydrantCap",
+				Vector3.new(0.62, 0.22, 0.62),
+				hPos + Vector3.new(0, 1.18, 0),
+				Color3.fromRGB(224, 228, 232),
+				Enum.Material.Metal
+			)
+			hydrants += 1
 		end
 	end
 
@@ -315,11 +394,17 @@ function StreetFurnitureService.ensureBuilt()
 end
 
 function StreetFurnitureService.setLightsEnabled(on: boolean)
+	lightsOn = on == true
 	for _, p in lightParts do
 		if p.Parent then
 			p.Material = Enum.Material.Neon
 			p.Color = if on then VisualConfig.LAMP_GLOW else Color3.fromRGB(80, 80, 85)
 			p.Transparency = if on then 0.05 else 0.55
+		end
+	end
+	for _, pl in pointLights do
+		if pl.Parent then
+			pl.Enabled = lightsOn
 		end
 	end
 end

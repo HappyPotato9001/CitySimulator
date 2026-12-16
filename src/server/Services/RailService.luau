@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local GridService = require(script.Parent.GridService)
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
@@ -21,6 +22,7 @@ local Types = require(ReplicatedStorage.Shared.Types)
 local BuildingService = require(script.Parent.BuildingService)
 local EconomyService = require(script.Parent.EconomyService)
 local RailSimulationService = require(script.Parent.RailSimulationService)
+local RailStationKit = require(script.Parent.RailStationKit)
 local RoadService = require(script.Parent.RoadService)
 local UtilityService = require(script.Parent.UtilityService)
 local ZoningService = require(script.Parent.ZoningService)
@@ -94,23 +96,51 @@ local function refreshRampsAround(refSeg: RailPlacementRules.SegmentRef?)
 	end
 end
 
-local function spawnStationModel(tag: string, anchorX: number, anchorZ: number, heading: number, kind: string?)
+local function stationDisplayLabel(stn: RailSaveRules.RailStationSave): string
+	local prefix = if stn.kind == "ThroughStation"
+		then "Through"
+		elseif stn.kind == "Terminal" then "Terminal"
+		elseif stn.kind == "Depot" then "Depot"
+		else "Station"
+	return string.format("%s (%d,%d)", prefix, stn.anchorX, stn.anchorZ)
+end
+
+local function spawnStationModel(
+	tag: string,
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string?,
+	stationIndex: number?
+)
 	if modelsByTag[tag] then
 		modelsByTag[tag]:Destroy()
 	end
+	local resolvedKind = kind or "SmallHalt"
 	local seed = anchorX * 31 + anchorZ
-	local model = if kind == "ThroughStation"
+	local model = if resolvedKind == "ThroughStation"
 		then RailModelKit.buildThroughStation(seed, "Medium")
-		elseif kind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
-		elseif kind == "Depot" then RailModelKit.buildDepot(seed, "Medium")
+		elseif resolvedKind == "Terminal" then RailModelKit.buildTerminal(seed, "Medium")
+		elseif resolvedKind == "Depot" then RailModelKit.buildDepot(seed, "Medium")
 		else RailModelKit.buildSmallHalt(seed, "Medium")
 	model.Name = tag
 	model:SetAttribute("RailHeading", heading)
-	model:SetAttribute("RailStationKind", kind or "SmallHalt")
+	model:SetAttribute("RailStationKind", resolvedKind)
+	model:SetAttribute("StationAnchorX", anchorX)
+	model:SetAttribute("StationAnchorZ", anchorZ)
 	local ax, az, _ = RailPlacementRules.placementAnchor(anchorX, anchorZ, heading, "Station")
-	local ox, oy, oz = RailPlacementRules.stationPivotOffset(kind)
+	local ox, oy, oz = RailPlacementRules.stationPivotOffset(resolvedKind)
 	local worldCenter = GridUtil.gridToWorld(ax, az, 0)
-	model:PivotTo(CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0) * CFrame.new(ox, oy, oz))
+	local stationBaseCf = CFrame.new(worldCenter) * CFrame.Angles(0, -math.rad(heading), 0)
+	model:PivotTo(stationBaseCf * CFrame.new(ox, oy, oz))
+	local label = stationDisplayLabel({
+		anchorX = anchorX,
+		anchorZ = anchorZ,
+		heading = heading,
+		kind = resolvedKind,
+	})
+	model:SetAttribute("StationLabel", label)
+	RailStationKit.enhanceStation(model, resolvedKind, stationBaseCf, stationIndex or #stations, label)
 	model.Parent = ensureRailFolder()
 	modelsByTag[tag] = model
 end
@@ -157,6 +187,7 @@ local function hasConflict(
 			or ZoningService.getZone(cell.x, cell.z) ~= nil
 			or BuildingService.getBuildingAt(cell.x, cell.z) ~= nil
 			or UtilityService.getFacilityAt(cell.x, cell.z) ~= nil
+			or GridService.get(cell.x, cell.z).parking
 		then
 			return true
 		end
@@ -287,7 +318,7 @@ local function insertSegment(
 	spawnSegmentModel(tag, x, z, heading, effectiveShape, elev)
 	refreshRampsAround(candRef)
 	if not deferSync then
-		RailSimulationService.syncShuttleForStations(stations, segments)
+		RailSimulationService.syncNetwork(stations, segments, lines, false)
 		graphRevision += 1
 	end
 	return {
@@ -343,8 +374,34 @@ function RailService.placeSegmentChain(
 	)
 	local placed = 0
 	local crossings = 0
+	local connectedStation = false
+	local alreadyAligned = 0
 	local lastErr: string? = nil
 	for _, seg in chain do
+		if elev == 0 and RailPlacementRules.isStationCenterlineCell(seg.x, seg.z, seg.heading, stations :: any) then
+			connectedStation = true
+			continue
+		end
+		local existingTag = segmentCenters[cellKey(seg.x, seg.z)]
+		if existingTag then
+			local alignedExisting = false
+			for _, ex in segments do
+				if
+					ex.x == seg.x
+					and ex.z == seg.z
+					and (ex.shape == "Straight" or ex.shape == "LevelCrossing")
+					and (ex.elevation or 0) == elev
+					and RailPlacementRules.headingsParallel(seg.heading, ex.heading)
+				then
+					alignedExisting = true
+					break
+				end
+			end
+			if alignedExisting then
+				alreadyAligned += 1
+				continue
+			end
+		end
 		local res = insertSegment(seg.x, seg.z, seg.heading, seg.shape, externalOccupied, true, elev)
 		if res.ok then
 			placed += 1
@@ -356,12 +413,21 @@ function RailService.placeSegmentChain(
 		end
 	end
 	if placed > 0 then
-		RailSimulationService.syncShuttleForStations(stations, segments)
+		RailSimulationService.syncNetwork(stations, segments, lines, false)
 		graphRevision += 1
-		local msg = if crossings > 0
-			then string.format("Placed %d rail tracks (%d crossings)", placed, crossings)
+		local msg = if crossings > 0 and connectedStation
+			then string.format("Placed %d rail tracks (%d crossings, connected to station)", placed, crossings)
+			elseif crossings > 0 then string.format("Placed %d rail tracks (%d crossings)", placed, crossings)
+			elseif connectedStation then string.format("Placed %d rail tracks (connected to station)", placed)
 			else string.format("Placed %d rail tracks", placed)
 		return { ok = true, message = msg }
+	elseif connectedStation or alreadyAligned > 0 then
+		return {
+			ok = true,
+			message = if connectedStation
+				then "Connected along existing station track"
+				else "Track already connected here",
+		}
 	end
 	return { ok = false, message = lastErr or "Could not place rail track" }
 end
@@ -393,13 +459,76 @@ function RailService.placeStation(
 	if not RailPlacementRules.inBounds(cells, Config.MAP_CELLS) then
 		return { ok = false, message = "Station footprint goes outside the map" }
 	end
-	if hasConflict(cells, externalOccupied) then
-		return { ok = false, message = "Station space is occupied" }
+
+	-- Allow placing a station directly over aligned ground-level straight tracks on its centerline.
+	local segByTag: { [string]: RailSaveRules.RailSegmentSave } = {}
+	for _, seg in segments do
+		segByTag[string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)] = seg
+	end
+	local absorbedTags: { [string]: RailSaveRules.RailSegmentSave } = {}
+	for _, cell in cells do
+		local occTag = reservedCells[cellKey(cell.x, cell.z)]
+		if occTag then
+			if string.sub(occTag, 1, 4) == "seg:" then
+				local seg = segByTag[occTag]
+				if seg and RailPlacementRules.canStationAbsorbSegment(anchorX, anchorZ, heading, kind, seg :: any) then
+					absorbedTags[occTag] = seg
+				else
+					return { ok = false, message = "Station space is occupied by unaligned track" }
+				end
+			else
+				return { ok = false, message = "Station space is occupied" }
+			end
+		end
+		if
+			RoadService.hasRoad(cell.x, cell.z)
+			or ZoningService.getZone(cell.x, cell.z) ~= nil
+			or BuildingService.getBuildingAt(cell.x, cell.z) ~= nil
+			or UtilityService.getFacilityAt(cell.x, cell.z) ~= nil
+			or GridService.get(cell.x, cell.z).parking
+		then
+			return { ok = false, message = "Station space is occupied" }
+		end
+	end
+	if externalOccupied then
+		local extOk = RailPlacementRules.checkOverlap(cells, externalOccupied)
+		if not extOk then
+			return { ok = false, message = "Station space is occupied" }
+		end
 	end
 
 	local cost = RailPlacementRules.COSTS[kind] or 0
 	if cost > 0 and not EconomyService.trySpend(cost, "rail_station_" .. kind) then
 		return { ok = false, message = string.format("Need $%d to build station", cost) }
+	end
+
+	local absorbedCount = 0
+	if next(absorbedTags) ~= nil then
+		local keptSegments: { RailSaveRules.RailSegmentSave } = {}
+		local refundTotal = 0
+		for _, seg in segments do
+			local segTag = string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)
+			if absorbedTags[segTag] then
+				absorbedCount += 1
+				releaseTag(segTag)
+				destroyModel(segTag)
+				local segCost = RailPlacementRules.COSTS[seg.shape] or 0
+				if segCost > 0 then
+					refundTotal += segCost
+				end
+			else
+				table.insert(keptSegments, seg)
+			end
+		end
+		segments = keptSegments
+		-- Restore lateral cells for any surviving adjacent track segments.
+		for _, seg in segments do
+			local segTag = string.format("seg:%d,%d,%d", seg.x, seg.z, seg.heading)
+			reserveFootprint(RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, seg.shape), segTag)
+		end
+		if refundTotal > 0 then
+			EconomyService.refund(refundTotal, "rail_station_replaced_track")
+		end
 	end
 
 	local tag = string.format("stn:%d,%d", anchorX, anchorZ)
@@ -410,10 +539,13 @@ function RailService.placeStation(
 		heading = heading,
 		kind = kind,
 	})
-	spawnStationModel(tag, anchorX, anchorZ, heading, kind)
-	RailSimulationService.syncShuttleForStations(stations, segments)
+	spawnStationModel(tag, anchorX, anchorZ, heading, kind, #stations)
+	RailSimulationService.syncNetwork(stations, segments, lines, false)
 	graphRevision += 1
-	return { ok = true, message = "Rail station placed" }
+	return {
+		ok = true,
+		message = if absorbedCount > 0 then "Rail station connected into track" else "Rail station placed",
+	}
 end
 
 local function pruneLinesForStation(anchorX: number, anchorZ: number)
@@ -452,7 +584,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 				pruneLinesForStation(stn.anchorX, stn.anchorZ)
 				releaseTag(tag)
 				destroyModel(tag)
-				RailSimulationService.syncShuttleForStations(stations, segments)
+				RailSimulationService.syncNetwork(stations, segments, lines, true)
 				local refund = RailPlacementRules.demolishRefund(stn.kind)
 				if refund > 0 then
 					EconomyService.refund(refund, "demolish_rail_station")
@@ -468,7 +600,7 @@ function RailService.demolishAt(x: number, z: number): Types.ActionResult
 				releaseTag(tag)
 				destroyModel(tag)
 				refreshRampsAround(seg :: any)
-				RailSimulationService.syncShuttleForStations(stations, segments)
+				RailSimulationService.syncNetwork(stations, segments, lines, true)
 				local refund = RailPlacementRules.demolishRefund(seg.shape)
 				if refund > 0 then
 					EconomyService.refund(refund, "demolish_rail_segment")
@@ -509,17 +641,17 @@ function RailService.restoreState(rail: RailSaveRules.RailSaveData?)
 		table.insert(segments, table.clone(seg))
 		spawnSegmentModel(tag, seg.x, seg.z, seg.heading, seg.shape, seg.elevation)
 	end
-	for _, stn in rail.stations do
+	for idx, stn in rail.stations do
 		local cells = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, stn.kind)
 		local tag = string.format("stn:%d,%d", stn.anchorX, stn.anchorZ)
 		reserveFootprint(cells, tag)
 		table.insert(stations, table.clone(stn))
-		spawnStationModel(tag, stn.anchorX, stn.anchorZ, stn.heading, stn.kind)
+		spawnStationModel(tag, stn.anchorX, stn.anchorZ, stn.heading, stn.kind, idx)
 	end
 	for _, line in rail.lines do
 		table.insert(lines, table.clone(line))
 	end
-	RailSimulationService.syncShuttleForStations(stations, segments)
+	RailSimulationService.syncNetwork(stations, segments, lines, false)
 	refreshRampsAround(nil)
 	graphRevision += 1
 end
@@ -578,6 +710,7 @@ function RailService.deleteLine(lineId: string): Types.ActionResult
 	for i, line in lines do
 		if line.id == lineId then
 			table.remove(lines, i)
+			RailSimulationService.despawnLineTrains(lineId)
 			graphRevision += 1
 			return { ok = true, message = "Rail line deleted" }
 		end
@@ -607,9 +740,10 @@ local function areStationsConnected(a: RailSaveRules.RailStationSave, b: RailSav
 	if #segments == 0 then
 		return false
 	end
+	local effectiveSegments = RailGraphRules.augmentWithStations(segments :: any, stations :: any)
 	for _, p1 in stationProbes(a) do
 		for _, p2 in stationProbes(b) do
-			local path = RailGraphRules.findSegmentPath(segments :: any, p1.x, p1.z, p2.x, p2.z, 4)
+			local path = RailGraphRules.findSegmentPath(effectiveSegments, p1.x, p1.z, p2.x, p2.z, 4)
 			if path and #path > 0 then
 				return true
 			end
@@ -618,12 +752,14 @@ local function areStationsConnected(a: RailSaveRules.RailStationSave, b: RailSav
 	return false
 end
 
-local function stationDisplayLabel(stn: RailSaveRules.RailStationSave): string
-	local prefix = if stn.kind == "ThroughStation"
-		then "Through"
-		elseif stn.kind == "Terminal" then "Terminal"
-		else "Halt"
-	return string.format("%s (%d,%d)", prefix, stn.anchorX, stn.anchorZ)
+function RailService.getStationAt(x: number, z: number): (string?, Model?)
+	local tag = reservedCells[cellKey(x, z)]
+	if tag and string.sub(tag, 1, 4) == "stn:" then
+		local model = modelsByTag[tag]
+		local kind = if model then model:GetAttribute("RailStationKind") else nil
+		return if typeof(kind) == "string" then kind else "Train station", model
+	end
+	return nil, nil
 end
 
 function RailService.getOverview(): { [string]: any }
@@ -657,7 +793,8 @@ function RailService.getOverview(): { [string]: any }
 			local stn = stationByAnchor(stop.x, stop.z)
 			table.insert(stopLabels, if stn then stationDisplayLabel(stn) else string.format("(%d,%d)", stop.x, stop.z))
 		end
-		local status = if connected and activeCount > 0 then "Active" elseif connected then "Ready" else "No Track"
+		local lineTrains = RailSimulationService.getLineTrainCount(line.id)
+		local status = if connected and lineTrains > 0 then "Active" elseif connected then "Ready" else "No Track"
 		table.insert(lineSummaries, {
 			id = line.id,
 			trainCount = line.trainCount,
@@ -722,7 +859,7 @@ function RailService.createLineFromAnchors(
 	local count = math.clamp(math.floor(trainCount), 1, 2)
 	local res = RailService.setLine(id, unique, count, 8, 60)
 	if res.ok then
-		RailSimulationService.syncShuttleForStations(stations, segments)
+		RailSimulationService.syncNetwork(stations, segments, lines, false)
 		res.message = string.format("%s created (%d stops)", id, #unique)
 	end
 	return res

@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 
 local RailModelKit = {}
@@ -199,6 +200,9 @@ local function paintStyleStripes(
 	accentCol: Color3,
 	topY: number
 )
+	local parent = part.Parent
+	local id = if parent then parent:GetAttribute("TrainModelId") else nil
+	local design = if id then RailModelRules.getTrainModel(id) else nil
 	local gui = sideCanvas(part, side)
 	if design then
 		paintWorldBand(gui, partY, partH, -4.25, -0.72, toColor3(design.lowerColor))
@@ -256,9 +260,15 @@ local function paintStyleStripes(
 	end
 end
 
-local function paintWindowRow(part: BasePart, side: number, paneCount: number, isHollow: boolean)
 local function addRoofCantrails(
-	add: (string, Vector3, CFrame, Color3, Enum.Material, ("Wedge" | "Cylinder")?) -> BasePart,
+	add: (
+		string,
+		Vector3,
+		CFrame,
+		Color3,
+		Enum.Material,
+		("Wedge" | "Cylinder")?
+	) -> BasePart,
 	roofHalfW: number,
 	chamferW: number,
 	chamferH: number,
@@ -295,22 +305,14 @@ local function paintWindowRow(
 )
 	local gui = sideCanvas(part, side)
 	gui.Name = "WindowMullions"
-	local frameW = 0.032
-	paintRect(gui, 0, 0, 1, 0.08, DARK_METAL)
-	paintRect(gui, 0, 0.92, 1, 0.08, DARK_METAL)
 	local frameW = 0.028
 	local span = (1 - frameW * (paneCount + 1)) / paneCount
 	for idx = 0, paneCount do
 		local x = idx * (span + frameW)
 		paintRect(gui, x, 0, frameW, 1, DARK_METAL)
-		if idx < paneCount and not isHollow then
 		if idx < paneCount then
 			local pane = Instance.new("Frame")
 			pane.BorderSizePixel = 0
-			pane.Position = UDim2.fromScale(x + frameW + 0.008, 0.12)
-			pane.Size = UDim2.fromScale(math.max(0.02, span - 0.016), 0.76)
-			pane.BackgroundColor3 = Color3.fromRGB(220, 206, 178)
-			pane.BackgroundTransparency = 0.78
 			pane.Position = UDim2.fromScale(x + frameW + 0.005, 0.11)
 			pane.Size = UDim2.fromScale(math.max(0.02, span - 0.010), 0.78)
 			pane.BackgroundColor3 = if isHollow then Color3.fromRGB(28, 44, 62) else Color3.fromRGB(228, 214, 186)
@@ -664,10 +666,14 @@ end
 function RailModelKit.buildPowerCar(
 	seed: number,
 	tier: RailModelRules.QualityTier?,
-	trainStyle: RailModelRules.TrainStyle?
+	trainStyle: RailModelRules.TrainStyle?,
+	trainModelId: string?
 ): (Model, number)
 	local t = resolveTier(tier)
-	local style: RailModelRules.TrainStyle = trainStyle or "Commuter"
+	local design = passengerModel(trainStyle, trainModelId)
+	local style: RailModelRules.TrainStyle = if design
+		then (if design.category == "Commuter" then "Commuter" else "Express")
+		else trainStyle or "Commuter"
 	local liv = RailModelRules.liveryForStyle(style, seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
@@ -682,7 +688,11 @@ function RailModelKit.buildPowerCar(
 	end
 	local bodyMat = if design
 		then (if design.category == "Commuter" then Enum.Material.Metal else Enum.Material.SmoothPlastic)
-		elseif liv.name == "LimeSilver" or liv.name == "SlateEmerald" or liv.name == "PearlTeal" then Enum.Material.Metal
+		elseif
+			liv.name == "LimeSilver"
+			or liv.name == "SlateEmerald"
+			or liv.name == "PearlTeal"
+		then Enum.Material.Metal
 		else Enum.Material.SmoothPlastic
 	local spec = getStyleSpec(style)
 	local bodyH, bodyY, topY = spec.bodyH, spec.bodyY, spec.topY
@@ -695,6 +705,7 @@ function RailModelKit.buildPowerCar(
 	local model = Instance.new("Model")
 	model.Name = "RailPowerCar"
 	model:SetAttribute("TrainStyle", style)
+	model:SetAttribute("TrainModelId", if design then design.id else nil)
 	local count = 0
 	local function add(
 		name: string,
@@ -723,7 +734,10 @@ function RailModelKit.buildPowerCar(
 			roofCol,
 			Enum.Material.SmoothPlastic
 		)
-		local noseLen = if style == "Express" then 7.2 else 2.2
+		local noseLen = if design and design.noseStyle == "LongNeedleNose"
+			then 10.2
+			elseif style == "Express" then 7.5
+			else 2.2
 		add(
 			"NoseFront",
 			Vector3.new(8.4, bodyH - 0.6, noseLen),
@@ -746,7 +760,6 @@ function RailModelKit.buildPowerCar(
 	local hasCantrails = (t == "Medium" or t == "High")
 	add(
 		"RoofCap",
-		Vector3.new(if style == "Express" then 7.8 else 7.4, 0.5, 12.2 - frontZ - 0.4),
 		Vector3.new(if hasCantrails then 7.0 else 7.4, 0.5, 12.2 - frontZ - 0.4),
 		CFrame.new(0, topY + 0.25, (frontZ + 12.2) * 0.5),
 		roofCol,
@@ -781,9 +794,13 @@ function RailModelKit.buildPowerCar(
 	end
 
 	for _, endSign in { -1, 1 } do
-		add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
-		local bogie =
-			add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
+		local bogie = add(
+			"Bogie",
+			Vector3.new(5.2, 0.95, 3.0),
+			CFrame.new(0, -4.45, endSign * 6.0),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
 		paintBogieDetail(bogie)
 		if t == "Medium" or t == "High" then
 			for _, axle in { -0.95, 0.95 } do
@@ -809,117 +826,9 @@ function RailModelKit.buildPowerCar(
 
 	-- Style-distinct, watertight sculpted front cab (-Z)
 	local destCf: CFrame
-	if style == "Express" then
-		-- Seamless 2-stage N700S aerodynamic duckbill nose (Z = -9.0 to -16.8, zero gap)
-		local cowlLen = 4.0
-		local cowlH = 4.2
-		local cowlPitch = math.atan2(cowlLen, cowlH)
-		local cabLower = add(
-			"CabLower",
-			Vector3.new(8.56, 3.1, cowlLen),
-			CFrame.new(0, -2.70, frontZ - cowlLen * 0.5),
-			bodyCol,
-			bodyMat
-		)
-		for _, side in { -1, 1 } do
-			paintStyleStripes(cabLower, side, style, -2.70, 3.1, bodyCol, stripeCol, accentCol, topY)
-			paintStyleBadges(cabLower, side, style, "N700S", stripeCol, bodyCol)
-		end
-		add(
-			"CabCowl",
-			Vector3.new(8.56, cowlH, cowlLen),
-			CFrame.new(0, topY - cowlH * 0.5, frontZ - cowlLen * 0.5),
-			bodyCol,
-			bodyMat,
-			"Wedge"
-		)
-		if t == "Medium" or t == "High" then
-			add(
-				"RoofNoseTaper",
-				Vector3.new(7.0, 0.50, 1.8),
-				CFrame.new(0, topY + 0.25, frontZ - 0.9),
-				roofCol,
-				Enum.Material.SmoothPlastic,
-				"Wedge"
-			)
-		end
-		add(
-			"CabNose",
-			Vector3.new(8.2, 3.1, 3.8),
-			CFrame.new(0, -2.70, frontZ - cowlLen - 1.9),
-			bodyCol,
-			bodyMat,
-			"Wedge"
-		)
-		local cowlCenter = CFrame.new(0, topY - cowlH * 0.5, frontZ - cowlLen * 0.5) * CFrame.Angles(cowlPitch, 0, 0)
-		add(
-			"FrontGlassMask",
-			Vector3.new(7.4, 2.75, 0.10),
-			cowlCenter * CFrame.new(0, 0.05, -0.04),
-			DARK_METAL,
-			Enum.Material.SmoothPlastic
-		)
-		local wind = add(
-			"Windscreen",
-			Vector3.new(6.9, 2.25, 0.12),
-			cowlCenter * CFrame.new(0, 0.05, -0.08),
-			WINDOW_GLASS,
-			Enum.Material.Glass
-		)
-		wind.Reflectance = 0.22
-		paintWindscreenGlare(wind)
-		destCf = cowlCenter * CFrame.new(0, 1.80, -0.07)
-		for _, side in { -1, 1 } do
-			if t == "High" then
-				add(
-					"HeadlampBezel",
-					Vector3.new(1.50, 0.50, 0.45),
-					CFrame.new(side * 2.85, -2.25, frontZ - 5.25),
-					DARK_METAL,
-					Enum.Material.Metal
-				)
-			end
-			local lamp = add(
-				"Headlamp",
-				Vector3.new(1.3, 0.36, 0.55),
-				CFrame.new(side * 2.85, -2.25, frontZ - 5.35),
-				WARM_LAMP,
-				Enum.Material.Neon
-			)
-			lamp:SetAttribute("EndSign", -1)
-			addHeadlampLights(lamp)
-		end
-		if t == "Medium" or t == "High" then
-			for _, side in { -1, 1 } do
-				local csw = add(
-					"CabSideWindow",
-					Vector3.new(0.08, 1.30, 1.9),
-					CFrame.new(side * 4.31, spec.winY, frontZ - 0.6),
-					WINDOW_GLASS,
-					Enum.Material.Glass
-				)
-				csw.Reflectance = 0.22
-			end
-		end
-		if t == "High" then
-			add(
-				"NoseTip",
-				Vector3.new(7.8, 0.72, 0.72),
-				CFrame.new(0, -3.90, frontZ - 7.65),
-				bodyCol,
-				bodyMat,
-				"Cylinder"
-			)
-			add(
-				"NoseSkirt",
-				Vector3.new(8.2, 0.50, 6.8),
-				CFrame.new(0, -4.50, frontZ - 3.4),
-				bodyCol,
-				bodyMat
-			)
-			add("Coupler", Vector3.new(1.2, 0.45, 1.0), CFrame.new(0, -4.35, frontZ - 7.8), STEEL, Enum.Material.Metal)
-		end
-	elseif style == "Subway" then
+	if design then
+		destCf = fleetCab(add, CFrame.new(0, 0, frontZ), design, spec, false)
+	else
 		local noseLen = 2.4
 		local browH = 2.6
 		local browPitch = math.atan2(noseLen, browH)
@@ -972,12 +881,9 @@ function RailModelKit.buildPowerCar(
 		cabGlass.Face = Enum.NormalId.Front
 		paintRect(cabGlass, 0.61, 0, 0.035, 1, bodyCol)
 		paintRect(cabGlass, 0, 0.88, 1, 0.12, stripeCol)
-		destCf =
-			CFrame.new(0, topY - browH * 0.5, frontZ - noseLen * 0.5) * CFrame.Angles(browPitch, 0, 0) * CFrame.new(
-				0,
-				0,
-				-0.09
-			)
+		destCf = CFrame.new(0, topY - browH * 0.5, frontZ - noseLen * 0.5)
+			* CFrame.Angles(browPitch, 0, 0)
+			* CFrame.new(0, 0, -0.09)
 		for _, side in { -1, 1 } do
 			if t == "High" then
 				add(
@@ -1020,92 +926,24 @@ function RailModelKit.buildPowerCar(
 			)
 			add("Coupler", Vector3.new(1.2, 0.45, 1.0), CFrame.new(0, -4.35, maskZ - 0.4), STEEL, Enum.Material.Metal)
 		end
-	else
-		local noseLen = 1.6
-		local maskZ = frontZ - noseLen - 0.04
-		local cabNose = add(
-			"CabNose",
-			Vector3.new(8.56, bodyH - 0.15, noseLen),
-			CFrame.new(0, bodyY - 0.075, frontZ - noseLen * 0.5),
-			stripeCol,
-			bodyMat
-		)
-		for _, side in { -1, 1 } do
-			paintStyleStripes(cabNose, side, style, bodyY - 0.075, bodyH - 0.15, bodyCol, stripeCol, accentCol, topY)
-		end
-		local mask = add(
-			"FrontGlassMask",
-			Vector3.new(7.8, 6.9, 0.14),
-			CFrame.new(0, bodyY, maskZ),
-			DARK_METAL,
-			Enum.Material.SmoothPlastic
-		)
-		local maskGui = sideCanvas(mask, 1)
-		maskGui.Face = Enum.NormalId.Front
-		paintRect(maskGui, 0.04, 0.03, 0.92, 0.04, stripeCol)
-		paintRect(maskGui, 0.04, 0.93, 0.92, 0.04, stripeCol)
-		for dot = 1, 7 do
-			paintRect(maskGui, 0.10 + dot * 0.10, 0.09, 0.04, 0.025, accentCol)
-		end
-		local wind = add(
-			"Windscreen",
-			Vector3.new(7.35, 2.55, 0.12),
-			CFrame.new(0, 1.05, maskZ - 0.06),
-			WINDOW_GLASS,
-			Enum.Material.Glass
-		)
-		wind.Reflectance = 0.22
-		paintWindscreenGlare(wind)
-		local cabGlass = sideCanvas(wind, 1)
-		cabGlass.Face = Enum.NormalId.Front
-		paintRect(cabGlass, 0.49, 0, 0.02, 1, DARK_METAL)
-		destCf = CFrame.new(0, 2.85, maskZ - 0.08)
-		for _, side in { -1, 1 } do
-			if t == "High" then
-				add(
-					"HeadlampBezel",
-					Vector3.new(1.28, 0.56, 0.16),
-					CFrame.new(side * 2.7, -2.05, maskZ - 0.01),
-					DARK_METAL,
-					Enum.Material.Metal
-				)
-			end
-			local lamp = add(
-				"Headlamp",
-				Vector3.new(1.1, 0.4, 0.18),
-				CFrame.new(side * 2.7, -2.05, maskZ - 0.04),
-				WARM_LAMP,
-				Enum.Material.Neon
-			)
-			lamp:SetAttribute("EndSign", -1)
-			addHeadlampLights(lamp)
-		end
-		if t == "Medium" or t == "High" then
-			for _, side in { -1, 1 } do
-				local csw = add(
-					"CabSideWindow",
-					Vector3.new(0.08, spec.winH, 1.8),
-					CFrame.new(side * 4.31, spec.winY, frontZ + 1.6),
-					WINDOW_GLASS,
-					Enum.Material.Glass
-				)
-				csw.Reflectance = 0.22
-			end
-		end
-		if t == "High" then
-			add(
-				"NoseSkirt",
-				Vector3.new(8.2, 0.50, 1.8),
-				CFrame.new(0, -4.50, frontZ - 0.9),
-				DARK_METAL,
-				Enum.Material.Metal
-			)
-			add("Coupler", Vector3.new(1.2, 0.45, 1.0), CFrame.new(0, -4.35, maskZ - 0.4), STEEL, Enum.Material.Metal)
-		end
 	end
 
 	if t == "Medium" or t == "High" then
-		add("DestBoard", Vector3.new(3.2, 0.45, 0.14), destCf, AMBER_LED, Enum.Material.Neon)
+		local board = add("DestBoard", Vector3.new(3.2, 0.45, 0.14), destCf, DARK_METAL, Enum.Material.SmoothPlastic)
+		if design then
+			local gui = sideCanvas(board, 1)
+			gui.Name = "BoardGui"
+			gui.Face = Enum.NormalId.Front
+			local label = Instance.new("TextLabel")
+			label.Name = "Text"
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.Font = Enum.Font.GothamBold
+			label.TextScaled = true
+			label.TextColor3 = AMBER_LED
+			label.Text = design.destLabel
+			label.Parent = gui
+		end
 	end
 	if t == "High" then
 		add(
@@ -1142,8 +980,9 @@ function RailModelKit.buildPowerCar(
 		paintStyleStripes(shell, side, style, bodyY, bodyH, bodyCol, stripeCol, accentCol, topY)
 		paintStyleStripes(rearBody, side, style, bodyY, bodyH, bodyCol, stripeCol, accentCol, topY)
 		if t == "Medium" or t == "High" then
-			local badge = if style == "Express"
-				then "CAR 1"
+			local badge = if design
+				then string.split(design.displayName, " ")[1]
+				elseif style == "Express" then "CAR 1"
 				elseif style == "Subway" then "2101"
 				else "E235 · 01"
 			paintStyleBadges(shell, side, style, badge, stripeCol, bodyCol)
@@ -1205,7 +1044,6 @@ function RailModelKit.buildPowerCar(
 			Enum.Material.Glass
 		)
 		ws.Reflectance = 0.22
-		paintWindowRow(ws, side, paneCount, false)
 		paintWindowRow(ws, side, paneCount, false, style)
 	end
 
@@ -1216,10 +1054,14 @@ function RailModelKit.buildTrailerCar(
 	seed: number,
 	tier: RailModelRules.QualityTier?,
 	trainStyle: RailModelRules.TrainStyle?,
-	tailCab: boolean?
+	tailCab: boolean?,
+	trainModelId: string?
 ): (Model, number)
 	local t = resolveTier(tier)
-	local style: RailModelRules.TrainStyle = trainStyle or "Commuter"
+	local design = passengerModel(trainStyle, trainModelId)
+	local style: RailModelRules.TrainStyle = if design
+		then (if design.category == "Commuter" then "Commuter" else "Express")
+		else trainStyle or "Commuter"
 	local liv = RailModelRules.liveryForStyle(style, seed)
 	local bodyCol, stripeCol, roofCol, accentCol =
 		toColor3(liv.body), toColor3(liv.stripe), toColor3(liv.roof), toColor3(liv.accent)
@@ -1234,7 +1076,11 @@ function RailModelKit.buildTrailerCar(
 	end
 	local bodyMat = if design
 		then (if design.category == "Commuter" then Enum.Material.Metal else Enum.Material.SmoothPlastic)
-		elseif liv.name == "LimeSilver" or liv.name == "SlateEmerald" or liv.name == "PearlTeal" then Enum.Material.Metal
+		elseif
+			liv.name == "LimeSilver"
+			or liv.name == "SlateEmerald"
+			or liv.name == "PearlTeal"
+		then Enum.Material.Metal
 		else Enum.Material.SmoothPlastic
 	local spec = getStyleSpec(style)
 	local bodyH, bodyY, topY = spec.bodyH, spec.bodyY, spec.topY
@@ -1242,12 +1088,30 @@ function RailModelKit.buildTrailerCar(
 		then toColor3(design.lowerColor)
 		elseif style == "Express" then bodyCol
 		else DARK_METAL
-	local floorCol = Color3.fromRGB(58, 62, 68)
-	local seatCol = stripeCol:Lerp(Color3.fromRGB(48, 56, 68), 0.45)
+	local isShinkansenOrExpress = design ~= nil and design.category ~= "Commuter"
+	local floorCol = if design and design.id == "N700S_Supreme"
+		then Color3.fromRGB(96, 108, 122)
+		elseif isShinkansenOrExpress then Color3.fromRGB(86, 90, 98)
+		else Color3.fromRGB(168, 174, 178)
+	local floorMat = if isShinkansenOrExpress then Enum.Material.Fabric else Enum.Material.Slate
+	local seatCol = if design and design.id == "E235_Yamanote"
+		then Color3.fromRGB(52, 138, 92)
+		elseif design and design.id == "N700S_Supreme" then Color3.fromRGB(28, 62, 128)
+		elseif design and design.id == "E5_Hayabusa" then Color3.fromRGB(118, 106, 98)
+		elseif design and design.id == "E6_Komachi" then Color3.fromRGB(168, 134, 72)
+		elseif design and design.id == "E259_Airport" then Color3.fromRGB(142, 34, 48)
+		elseif design and design.id == "E353_Alpine" then Color3.fromRGB(82, 68, 118)
+		elseif design then Color3.fromRGB(48, 96, 158)
+		else stripeCol:Lerp(Color3.fromRGB(48, 56, 68), 0.45)
+	local interiorWallCol = if isShinkansenOrExpress
+		then Color3.fromRGB(238, 235, 228)
+		else Color3.fromRGB(236, 238, 242)
+	local interiorCeilingCol = Color3.fromRGB(242, 244, 246)
 
 	local model = Instance.new("Model")
 	model.Name = "RailTrailerCar"
 	model:SetAttribute("TrainStyle", style)
+	model:SetAttribute("TrainModelId", if design then design.id else nil)
 	local count = 0
 	local function add(
 		name: string,
@@ -1256,10 +1120,10 @@ function RailModelKit.buildTrailerCar(
 		color: Color3,
 		mat: Enum.Material,
 		shape: ("Wedge" | "Cylinder")?,
-		collidable: boolean?
+		_collidable: boolean?
 	): BasePart
 		count += 1
-		return makePart(model, name, size, cf, color, mat, collidable == true, shape)
+		return makePart(model, name, size, cf, color, mat, false, shape)
 	end
 
 	local function addSeat(name: string, cf: CFrame, seatIndex: number): Seat
@@ -1289,12 +1153,11 @@ function RailModelKit.buildTrailerCar(
 		return model, count
 	end
 
-	local floor =
-		add("Floor", Vector3.new(8.2, 0.4, 24), CFrame.new(0, -4.05, 0), floorCol, Enum.Material.Slate, nil, true)
+	local floor = add("Floor", Vector3.new(8.2, 0.4, 24), CFrame.new(0, -4.05, 0), floorCol, floorMat, nil, true)
 	model.PrimaryPart = floor
 	model:SetAttribute("PrimaryOffsetY", -4.05)
 
-	if t == "High" then
+	if t == "Medium" or t == "High" then
 		local floorGui = Instance.new("SurfaceGui")
 		floorGui.Name = "AisleFloor"
 		floorGui.Face = Enum.NormalId.Top
@@ -1302,17 +1165,28 @@ function RailModelKit.buildTrailerCar(
 		floorGui.LightInfluence = 1
 		floorGui.MaxDistance = 120
 		floorGui.Parent = floor
-		paintRect(floorGui, 0.34, 0.02, 0.32, 0.96, Color3.fromRGB(76, 82, 90))
-		for _, dz in { 0.16, 0.73 } do
-			paintRect(floorGui, 0.03, dz, 0.08, 0.12, AMBER_LED)
-			paintRect(floorGui, 0.89, dz, 0.08, 0.12, AMBER_LED)
+		local aisleCol = if design and design.id == "N700S_Supreme"
+			then Color3.fromRGB(76, 88, 104)
+			elseif isShinkansenOrExpress then Color3.fromRGB(70, 74, 82)
+			else Color3.fromRGB(142, 148, 154)
+		paintRect(floorGui, 0.32, 0.02, 0.36, 0.96, aisleCol)
+		if isShinkansenOrExpress then
+			paintRect(floorGui, 0.31, 0.02, 0.015, 0.96, stripeCol)
+			paintRect(floorGui, 0.675, 0.02, 0.015, 0.96, stripeCol)
+		else
+			-- Tactile yellow JR doorway thresholds and passenger flow guide lines
+			for _, dz in { 0.16, 0.73 } do
+				paintRect(floorGui, 0.02, dz, 0.09, 0.12, Color3.fromRGB(232, 192, 44))
+				paintRect(floorGui, 0.89, dz, 0.09, 0.12, Color3.fromRGB(232, 192, 44))
+				paintRect(floorGui, 0.12, dz + 0.02, 0.18, 0.08, Color3.fromRGB(186, 190, 194))
+				paintRect(floorGui, 0.70, dz + 0.02, 0.18, 0.08, Color3.fromRGB(186, 190, 194))
+			end
 		end
 	end
 
 	local hasTailCantrails = (t == "High")
-	add(
+	local roofCap = add(
 		"RoofCap",
-		Vector3.new(if style == "Express" then 7.8 else 8.4, 0.5, 24.0),
 		Vector3.new(if hasTailCantrails then 7.0 elseif style == "Express" then 7.8 else 8.4, 0.5, 24.0),
 		CFrame.new(0, topY + 0.25, 0),
 		roofCol,
@@ -1324,7 +1198,7 @@ function RailModelKit.buildTrailerCar(
 		addRoofCantrails(add, 3.50, 0.80, 0.50, topY, 0, 23.8, roofCol, bodyMat)
 	end
 	add("Underframe", Vector3.new(7.2, 0.7, 14.0), CFrame.new(0, -4.45, 0), DARK_METAL, Enum.Material.Metal)
-	add(
+	local frontBulk = add(
 		"FrontBulkhead",
 		Vector3.new(8.4, bodyH - 0.1, 0.3),
 		CFrame.new(0, bodyY, -11.85),
@@ -1333,7 +1207,7 @@ function RailModelKit.buildTrailerCar(
 		nil,
 		true
 	)
-	add(
+	local rearBulk = add(
 		"RearBulkhead",
 		Vector3.new(8.4, bodyH - 0.1, 0.3),
 		CFrame.new(0, bodyY, 11.85),
@@ -1344,19 +1218,62 @@ function RailModelKit.buildTrailerCar(
 	)
 
 	if t == "Medium" or t == "High" then
+		-- Bright JR ceiling with dual indirect LED cove light strips
+		local ceilGui = Instance.new("SurfaceGui")
+		ceilGui.Name = "InteriorCeiling"
+		ceilGui.Face = Enum.NormalId.Bottom
+		ceilGui.CanvasSize = Vector2.new(128, 384)
+		ceilGui.LightInfluence = 0.6
+		ceilGui.MaxDistance = 120
+		ceilGui.Parent = roofCap
+		paintRect(ceilGui, 0, 0, 1, 1, interiorCeilingCol)
+		paintRect(ceilGui, 0.12, 0.03, 0.08, 0.94, Color3.fromRGB(255, 252, 240))
+		paintRect(ceilGui, 0.80, 0.03, 0.08, 0.94, Color3.fromRGB(255, 252, 240))
+		paintRect(ceilGui, 0.38, 0.04, 0.24, 0.92, Color3.fromRGB(224, 228, 232))
+
+		-- Composite end bulkheads with framed JR inter-car sliding door & LED header
+		for _, pair in { { frontBulk, Enum.NormalId.Back }, { rearBulk, Enum.NormalId.Front } } do
+			local bulkPart = pair[1] :: BasePart
+			local faceId = pair[2] :: Enum.NormalId
+			local bGui = Instance.new("SurfaceGui")
+			bGui.Name = "BulkheadInterior"
+			bGui.Face = faceId
+			bGui.CanvasSize = Vector2.new(256, 256)
+			bGui.LightInfluence = 1
+			bGui.MaxDistance = 120
+			bGui.Parent = bulkPart
+			paintRect(bGui, 0, 0, 1, 1, interiorWallCol)
+			paintRect(bGui, 0.35, 0.18, 0.30, 0.82, Color3.fromRGB(182, 188, 196))
+			paintRect(bGui, 0.36, 0.20, 0.28, 0.78, Color3.fromRGB(204, 210, 218))
+			paintRect(bGui, 0.42, 0.26, 0.16, 0.34, WINDOW_GLASS)
+			paintRect(bGui, 0.34, 0.07, 0.32, 0.07, Color3.fromRGB(24, 28, 36))
+			paintRect(
+				bGui,
+				0.36,
+				0.085,
+				0.28,
+				0.04,
+				if isShinkansenOrExpress then AMBER_LED else Color3.fromRGB(72, 215, 132)
+			)
+		end
+
 		local cabinLight = Instance.new("PointLight")
 		cabinLight.Name = "CabinLight"
 		cabinLight.Color = WARM_LAMP
-		cabinLight.Range = 20
-		cabinLight.Brightness = 0.65
+		cabinLight.Range = 22
+		cabinLight.Brightness = 0.95
 		cabinLight.Shadows = false
 		cabinLight.Parent = floor
 	end
 
 	for _, endSign in { -1, 1 } do
-		add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
-		local bogie =
-			add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
+		local bogie = add(
+			"Bogie",
+			Vector3.new(5.2, 0.95, 3.0),
+			CFrame.new(0, -4.45, endSign * 7.5),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
 		paintBogieDetail(bogie)
 		if t == "Medium" or t == "High" then
 			for _, axle in { -0.95, 0.95 } do
@@ -1374,22 +1291,14 @@ function RailModelKit.buildTrailerCar(
 		end
 	end
 
-	if t == "High" then
 	if t == "High" and not tailCab then
 		add("Coupler", Vector3.new(1.2, 0.45, 1.2), CFrame.new(0, -4.35, -12.5), STEEL, Enum.Material.Metal)
-		if not tailCab then
-			add("Coupler", Vector3.new(1.2, 0.45, 1.2), CFrame.new(0, -4.35, 12.5), STEEL, Enum.Material.Metal)
-			local tailBar =
-				add("Headlamp", Vector3.new(5.4, 0.28, 0.16), CFrame.new(0, -2.5, 12.02), TAIL_LAMP, Enum.Material.Neon)
-			tailBar:SetAttribute("EndSign", 1)
-		end
 		add("Coupler", Vector3.new(1.2, 0.45, 1.2), CFrame.new(0, -4.35, 12.5), STEEL, Enum.Material.Metal)
 		local tailBar =
 			add("Headlamp", Vector3.new(5.4, 0.28, 0.16), CFrame.new(0, -2.5, 12.02), TAIL_LAMP, Enum.Material.Neon)
 		tailBar:SetAttribute("EndSign", 1)
 	end
 
-	if t == "Medium" or t == "High" then
 	if t == "Medium" then
 		local hvacSize = if style == "Express"
 			then Vector3.new(3.6, 0.24, 3.4)
@@ -1397,14 +1306,6 @@ function RailModelKit.buildTrailerCar(
 			else Vector3.new(3.4, 0.45, 2.8)
 		local hvacCol = if style == "Subway" then DARK_METAL else roofCol
 		add("HvacPod", hvacSize, CFrame.new(0, topY + 0.58, 4.5), hvacCol, Enum.Material.Metal)
-	end
-	if t == "High" then
-		local hvacCol = if style == "Subway" then DARK_METAL else roofCol
-		local hvacSize = if style == "Express"
-			then Vector3.new(3.6, 0.24, 3.4)
-			elseif style == "Subway" then Vector3.new(3.2, 0.32, 2.6)
-			else Vector3.new(3.4, 0.45, 2.8)
-		add("HvacPodRear", hvacSize, CFrame.new(0, topY + 0.58, -4.5), hvacCol, Enum.Material.Metal)
 	elseif t == "High" then
 		local shroudCol = if style == "Subway" then DARK_METAL else roofCol
 		local shroud = add(
@@ -1424,14 +1325,29 @@ function RailModelKit.buildTrailerCar(
 			paintRect(fanGui, 0.16, fy - 0.08, 0.68, 0.16, DARK_METAL)
 		end
 		if style == "Subway" then
-			add("HvacPodCenter", Vector3.new(3.6, 0.32, 3.2), CFrame.new(0, topY + 0.58, 0), DARK_METAL, Enum.Material.Metal)
-			add("RoofVent", Vector3.new(2.2, 0.24, 2.4), CFrame.new(0, topY + 0.58, 8.6), DARK_METAL, Enum.Material.Metal)
-			add("RoofVent", Vector3.new(2.2, 0.24, 2.4), CFrame.new(0, topY + 0.58, -8.6), DARK_METAL, Enum.Material.Metal)
+			add(
+				"RoofVent",
+				Vector3.new(2.2, 0.24, 2.4),
+				CFrame.new(0, topY + 0.58, 8.6),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
+			add(
+				"RoofVent",
+				Vector3.new(2.2, 0.24, 2.4),
+				CFrame.new(0, topY + 0.58, -8.6),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
 		else
-			local pantoY = topY + 0.55
-			add("PantographBase", Vector3.new(2.2, 0.22, 2.2), CFrame.new(0, pantoY, 0), DARK_METAL, Enum.Material.Metal)
 			local pantoY = topY + 0.72
-			add("PantographBase", Vector3.new(2.2, 0.20, 2.2), CFrame.new(0, pantoY, 0), DARK_METAL, Enum.Material.Metal)
+			add(
+				"PantographBase",
+				Vector3.new(2.2, 0.20, 2.2),
+				CFrame.new(0, pantoY, 0),
+				DARK_METAL,
+				Enum.Material.Metal
+			)
 			add(
 				"PantographLowerArm",
 				Vector3.new(0.18, 0.18, 2.2),
@@ -1456,11 +1372,12 @@ function RailModelKit.buildTrailerCar(
 		end
 	end
 
-	local lowerH = spec.winBot - (-4.25)
+	local lowerH = spec.winBot - -4.25
 	local lowerY = -4.25 + lowerH * 0.5
-	local headerH = topY - spec.winTop
-	local headerY = spec.winTop + headerH * 0.5
-	local doorH = spec.winTop - (-4.25)
+	local doorTop = math.min(topY - 0.35, -3.85 + PlayerScaleRules.DOOR_HEIGHT)
+	local headerH = topY - doorTop
+	local headerY = doorTop + headerH * 0.5
+	local doorH = doorTop - -4.25
 	local doorY = -4.25 + doorH * 0.5
 	local seatIdx = 0
 
@@ -1490,16 +1407,28 @@ function RailModelKit.buildTrailerCar(
 		paintStyleStripes(lowerWall, side, style, lowerY, lowerH, bodyCol, stripeCol, accentCol, topY)
 		paintStyleStripes(header, side, style, headerY, headerH, bodyCol, stripeCol, accentCol, topY)
 		if t == "Medium" or t == "High" then
-			local badge = if style == "Express"
-				then "CAR 2"
+			local badge = if design
+				then string.split(design.displayName, " ")[1]
+				elseif style == "Express" then "CAR 2"
 				elseif style == "Subway" then "2201"
 				else "E235 · 02"
 			paintStyleBadges(lowerWall, side, style, badge, stripeCol, bodyCol)
+
+			-- Bright JR interior side wall cladding + dual over-door LCD passenger screens
+			local innerLower = sideCanvas(lowerWall, -side)
+			innerLower.Name = "InteriorLowerWall"
+			paintRect(innerLower, 0, 0, 1, 1, interiorWallCol)
+			paintRect(innerLower, 0, 0.88, 1, 0.12, DARK_METAL)
+
 			local innerGui = sideCanvas(header, -side)
 			innerGui.Name = "InteriorDisplays"
-			for _, dx in { 0.14, 0.72 } do
-				paintRect(innerGui, dx, 0.28, 0.14, 0.44, Color3.fromRGB(22, 32, 48))
-				paintRect(innerGui, dx + 0.015, 0.42, 0.11, 0.14, stripeCol)
+			paintRect(innerGui, 0, 0, 1, 1, interiorWallCol)
+			for _, dx in { 0.11, 0.70 } do
+				paintRect(innerGui, dx, 0.20, 0.19, 0.56, Color3.fromRGB(22, 26, 34))
+				paintRect(innerGui, dx + 0.01, 0.25, 0.08, 0.46, Color3.fromRGB(242, 246, 250))
+				paintRect(innerGui, dx + 0.015, 0.44, 0.07, 0.12, stripeCol)
+				paintRect(innerGui, dx + 0.10, 0.25, 0.08, 0.46, Color3.fromRGB(242, 246, 250))
+				paintRect(innerGui, dx + 0.105, 0.30, 0.07, 0.10, Color3.fromRGB(48, 128, 222))
 			end
 		end
 
@@ -1515,17 +1444,39 @@ function RailModelKit.buildTrailerCar(
 					true
 				)
 				paintStyleStripes(pillar, side, style, bodyY, bodyH, bodyCol, stripeCol, accentCol, topY)
+				local innerPillar = sideCanvas(pillar, -side)
+				innerPillar.Name = "InteriorPillar"
+				paintRect(innerPillar, 0, 0, 1, 1, interiorWallCol)
 				if style == "Subway" then
 					paintSubwayPorthole(pillar, side)
 				end
 			end
-			add(
+			local backrest = add(
 				"SeatBackrest",
 				Vector3.new(0.3, 1.9, 8.8),
 				CFrame.new(side * 3.92, -1.65, 0),
 				seatCol,
 				Enum.Material.Fabric
 			)
+			local backGui = sideCanvas(backrest, -side)
+			backGui.Name = "SeatDetails"
+			if isShinkansenOrExpress then
+				-- Individual seat backs with crisp white JR linen headrest covers
+				for seatSlot = 0, 5 do
+					local sx = 0.04 + seatSlot * 0.158
+					paintRect(backGui, sx, 0.06, 0.135, 0.88, seatCol:Lerp(Color3.fromRGB(255, 255, 255), 0.08))
+					paintRect(backGui, sx + 0.02, 0.08, 0.095, 0.24, Color3.fromRGB(246, 246, 244))
+				end
+			else
+				-- Commuter segmented seat cushions, stainless stanchion bars & priority-seat pink/red end zone
+				for seg = 1, 6 do
+					paintRect(backGui, seg / 7, 0.06, 0.012, 0.88, seatCol:Lerp(DARK_METAL, 0.35))
+				end
+				paintRect(backGui, 0.84, 0.04, 0.16, 0.92, Color3.fromRGB(178, 72, 110))
+				for _, px in { 0.32, 0.66 } do
+					paintRect(backGui, px, 0, 0.022, 1, Color3.fromRGB(205, 212, 218))
+				end
+			end
 		end
 
 		if t == "High" then
@@ -1585,14 +1536,13 @@ function RailModelKit.buildTrailerCar(
 
 		local ws = add(
 			"WindowStrip",
-			Vector3.new(0.10, spec.winH, 10.0),
-			CFrame.new(side * 4.18, spec.winY, 0),
+			Vector3.new(0.10, doorTop - spec.winBot, 10.0),
+			CFrame.new(side * 4.18, (doorTop + spec.winBot) / 2, 0),
 			WINDOW_GLASS,
 			Enum.Material.Glass
 		)
 		ws.Transparency = 0.36
 		ws.Reflectance = 0.22
-		paintWindowRow(ws, side, 4, true)
 		paintWindowRow(ws, side, 4, true, style)
 	end
 
@@ -1600,75 +1550,9 @@ function RailModelKit.buildTrailerCar(
 	if tailCab and t == "High" then
 		local rearFaceZ = 12.0
 		local flip = CFrame.Angles(0, math.pi, 0)
-		if style == "Express" then
-			local cowlLen = 4.0
-			local cowlH = 4.2
-			local cowlPitch = math.atan2(cowlLen, cowlH)
-			local tailLower = add(
-				"TailLower",
-				Vector3.new(8.56, 3.1, cowlLen),
-				CFrame.new(0, -2.70, rearFaceZ + cowlLen * 0.5),
-				bodyCol,
-				bodyMat
-			)
-			for _, side in { -1, 1 } do
-				paintStyleStripes(tailLower, side, style, -2.70, 3.1, bodyCol, stripeCol, accentCol, topY)
-				paintStyleBadges(tailLower, side, style, "N700S", stripeCol, bodyCol)
-			end
-			add(
-				"TailCowl",
-				Vector3.new(8.56, cowlH, cowlLen),
-				CFrame.new(0, topY - cowlH * 0.5, rearFaceZ + cowlLen * 0.5) * flip,
-				bodyCol,
-				bodyMat,
-				"Wedge"
-			)
-			add(
-				"TailNose",
-				Vector3.new(8.2, 3.1, 3.8),
-				CFrame.new(0, -2.70, rearFaceZ + cowlLen + 1.9) * flip,
-				bodyCol,
-				bodyMat,
-				"Wedge"
-			)
-			local tailCowlCenter = CFrame.new(0, topY - cowlH * 0.5, rearFaceZ + cowlLen * 0.5)
-				* flip
-				* CFrame.Angles(cowlPitch, 0, 0)
-			local tw = add(
-				"TailWindscreen",
-				Vector3.new(6.9, 2.25, 0.12),
-				tailCowlCenter * CFrame.new(0, 0.05, -0.06),
-				WINDOW_GLASS,
-				Enum.Material.Glass
-			)
-			tw.Reflectance = 0.22
-			paintWindscreenGlare(tw)
-			for _, side in { -1, 1 } do
-				local tl = add(
-					"Headlamp",
-					Vector3.new(1.3, 0.36, 0.55),
-					CFrame.new(side * 2.85, -2.25, rearFaceZ + 5.35) * flip,
-					TAIL_LAMP,
-					Enum.Material.Neon
-				)
-				tl:SetAttribute("EndSign", 1)
-			end
-			add(
-				"TailTip",
-				Vector3.new(7.8, 0.72, 0.72),
-				CFrame.new(0, -3.90, rearFaceZ + 7.65),
-				bodyCol,
-				bodyMat,
-				"Cylinder"
-			)
-			add(
-				"TailSkirt",
-				Vector3.new(8.2, 0.50, 6.8),
-				CFrame.new(0, -4.50, rearFaceZ + 3.4),
-				bodyCol,
-				bodyMat
-			)
-		elseif style == "Subway" then
+		if design then
+			fleetCab(add, CFrame.new(0, 0, rearFaceZ) * flip, design, spec, true)
+		else
 			local noseLen = 2.4
 			local browH = 2.6
 			local tailNose = add(
@@ -1710,7 +1594,6 @@ function RailModelKit.buildTrailerCar(
 			local tw = add(
 				"TailWindscreen",
 				Vector3.new(7.4, 2.2, 0.12),
-				CFrame.new(0, -0.1, maskZ + 0.06),
 				CFrame.new(0, -0.1, maskZ + 0.06) * flip,
 				WINDOW_GLASS,
 				Enum.Material.Glass
@@ -1731,53 +1614,6 @@ function RailModelKit.buildTrailerCar(
 				"TailSkirt",
 				Vector3.new(8.2, 0.50, 2.2),
 				CFrame.new(0, -4.50, rearFaceZ + 1.1),
-				DARK_METAL,
-				Enum.Material.Metal
-			)
-		else
-			local noseLen = 1.6
-			local maskZ = rearFaceZ + noseLen + 0.04
-			local tailNose = add(
-				"TailNose",
-				Vector3.new(8.56, bodyH - 0.15, noseLen),
-				CFrame.new(0, bodyY - 0.075, rearFaceZ + noseLen * 0.5),
-				stripeCol,
-				bodyMat
-			)
-			for _, side in { -1, 1 } do
-				paintStyleStripes(tailNose, side, style, bodyY - 0.075, bodyH - 0.15, bodyCol, stripeCol, accentCol, topY)
-			end
-			add(
-				"TailGlassMask",
-				Vector3.new(7.8, 6.9, 0.14),
-				CFrame.new(0, bodyY, maskZ),
-				DARK_METAL,
-				Enum.Material.SmoothPlastic
-			)
-			local tw = add(
-				"TailWindscreen",
-				Vector3.new(7.35, 2.55, 0.12),
-				CFrame.new(0, 1.05, maskZ + 0.06),
-				CFrame.new(0, 1.05, maskZ + 0.06) * flip,
-				WINDOW_GLASS,
-				Enum.Material.Glass
-			)
-			tw.Reflectance = 0.22
-			paintWindscreenGlare(tw)
-			for _, side in { -1, 1 } do
-				local tl = add(
-					"Headlamp",
-					Vector3.new(1.1, 0.4, 0.18),
-					CFrame.new(side * 2.7, -2.05, maskZ + 0.04) * flip,
-					TAIL_LAMP,
-					Enum.Material.Neon
-				)
-				tl:SetAttribute("EndSign", 1)
-			end
-			add(
-				"TailSkirt",
-				Vector3.new(8.2, 0.50, 1.8),
-				CFrame.new(0, -4.50, rearFaceZ + 0.9),
 				DARK_METAL,
 				Enum.Material.Metal
 			)
@@ -2389,7 +2225,6 @@ function RailModelKit.buildFreightLocomotive(seed: number, tier: RailModelRules.
 	end
 
 	add("CabHouse", Vector3.new(8.0, 6.4, 6.6), CFrame.new(0, 0.3, -5.4), bodyCol, Enum.Material.Metal)
-	add("CabRoof", Vector3.new(8.2, 0.4, 7.0), CFrame.new(0, 3.65, -5.4), roofCol, Enum.Material.Metal)
 	add(
 		"CabRoof",
 		Vector3.new(if t == "High" then 7.2 else 8.2, 0.4, 7.0),
@@ -2453,7 +2288,6 @@ function RailModelKit.buildFreightLocomotive(seed: number, tier: RailModelRules.
 		end
 	end
 	local wind = add("Windscreen", Vector3.new(6.8, 1.8, 0.14), CFrame.new(0, 1.8, -8.72), GLASS, Enum.Material.Glass)
-	wind.Reflectance = 0.08
 	wind.Reflectance = 0.22
 	paintWindscreenGlare(wind)
 	add("ExhaustStack", Vector3.new(1.4, 1.2, 2.2), CFrame.new(0, 3.1, 2.4), DARK_METAL, Enum.Material.Metal)
@@ -2467,9 +2301,13 @@ function RailModelKit.buildFreightLocomotive(seed: number, tier: RailModelRules.
 	)
 
 	for _, endSign in { -1, 1 } do
-		add("Bogie", Vector3.new(5.4, 0.95, 3.4), CFrame.new(0, -4.45, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
-		local bogie =
-			add("Bogie", Vector3.new(5.4, 0.95, 3.4), CFrame.new(0, -4.45, endSign * 6.0), DARK_METAL, Enum.Material.Metal)
+		local bogie = add(
+			"Bogie",
+			Vector3.new(5.4, 0.95, 3.4),
+			CFrame.new(0, -4.45, endSign * 6.0),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
 		paintBogieDetail(bogie)
 		add("Coupler", Vector3.new(1.4, 0.6, 1.8), CFrame.new(0, -4.2, endSign * 12.6), STEEL, Enum.Material.Metal)
 		local lampColor = if endSign == -1 then WARM_LAMP else TAIL_LAMP
@@ -2539,7 +2377,6 @@ function RailModelKit.buildFreightLocomotive(seed: number, tier: RailModelRules.
 				DARK_METAL,
 				Enum.Material.Metal
 			)
-			add(
 			local rad = add(
 				"RadiatorGrille",
 				Vector3.new(0.16, 1.8, 4.4),
@@ -2669,21 +2506,17 @@ function RailModelKit.buildContainerFlatcar(
 				paintRect(gui, 0, 0, 1, 0.06, shadow)
 				paintRect(gui, 0, 0.94, 1, 0.06, shadow)
 				for rib = 1, 10 do
-					paintRect(gui, rib / 11, 0.06, 0.016, 0.88, shadow)
 					paintRect(gui, rib / 11, 0.08, 0.016, 0.84, shadow)
 				end
 				local badge = Instance.new("TextLabel")
-				badge.Size = UDim2.fromScale(0.28, 0.36)
 				badge.Size = UDim2.fromScale(0.38, 0.36)
 				badge.Position = UDim2.fromScale(0.06, 0.14)
 				badge.BackgroundColor3 = DARK_METAL
-				badge.BackgroundTransparency = 0.2
 				badge.BackgroundTransparency = 0.16
 				badge.BorderSizePixel = 0
 				badge.Font = Enum.Font.GothamBold
 				badge.TextScaled = true
 				badge.TextColor3 = WARM_LAMP
-				badge.Text = code
 				badge.Text = "FREIGHT · " .. code
 				badge.Parent = gui
 			end
@@ -2703,9 +2536,13 @@ function RailModelKit.buildContainerFlatcar(
 			DARK_METAL,
 			Enum.Material.Metal
 		)
-		add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
-		local bogie =
-			add("Bogie", Vector3.new(5.2, 0.95, 3.0), CFrame.new(0, -4.45, endSign * 7.5), DARK_METAL, Enum.Material.Metal)
+		local bogie = add(
+			"Bogie",
+			Vector3.new(5.2, 0.95, 3.0),
+			CFrame.new(0, -4.45, endSign * 7.5),
+			DARK_METAL,
+			Enum.Material.Metal
+		)
 		paintBogieDetail(bogie)
 		add("Coupler", Vector3.new(1.2, 0.5, 1.6), CFrame.new(0, -4.4, endSign * 12.6), STEEL, Enum.Material.Metal)
 		if t == "Medium" or t == "High" then

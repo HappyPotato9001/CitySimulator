@@ -5,6 +5,15 @@
 	not O(buildings²).
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -27,7 +36,7 @@ end
 
 function LandValueService.init()
 	avgLandValue = Config.LAND_VALUE_BASE
-	print("[LandValueService] Ready")
+	debugLog("[LandValueService] Ready")
 end
 
 function LandValueService.getAverage(): number

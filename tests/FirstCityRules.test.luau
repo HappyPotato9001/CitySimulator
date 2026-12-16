@@ -69,3 +69,44 @@ assert(q5 == 2 and p5 == false, "New city on desktop with unset quality defaults
 local q6, p6 = rules.resolveInitialVisualQuality(nil, true, false)
 assert(q6 == 2 and p6 == false, "Existing save missing visualQuality defaults Medium without overwriting")
 print("PASS mobile default visualQuality preserves saved values and applies only to new mobile cities")
+
+local h1 = rules.nextHint({
+	roads = 0,
+	zones = 0,
+	homes = 0,
+	population = 0,
+	powerMissing = 0,
+	waterMissing = 0,
+	civicCount = 0,
+	devPointsAvailable = 0,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(h1, "Local Road", 1, true) ~= nil, "hint starts with roads")
+local h2 = rules.nextHint({
+	roads = 4,
+	zones = 2,
+	homes = 1,
+	population = 30,
+	powerMissing = 0,
+	waterMissing = 0,
+	civicCount = 0,
+	devPointsAvailable = 0,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(h2, "Clinic", 1, true) ~= nil, "hint recommends services at pop 25+")
+local h3 = rules.nextHint({
+	roads = 4,
+	zones = 2,
+	homes = 2,
+	population = 40,
+	powerMissing = 0,
+	waterMissing = 0,
+	civicCount = 1,
+	devPointsAvailable = 2,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(h3, "2 Development Point", 1, true) ~= nil, "hint surfaces unspent dev points")
+print("PASS onboarding nextHint covers starter, utility, civic, dev-point, and transit states")

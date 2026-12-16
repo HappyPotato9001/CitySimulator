@@ -4,12 +4,22 @@
 	Does not wipe the city. Transient effects; not saved.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
+local CitySeasonRules = require(ReplicatedStorage.Shared.CitySeasonRules)
+local SeasonalEventRules = require(ReplicatedStorage.Shared.SeasonalEventRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
-local Types = require(ReplicatedStorage.Shared.Types)
 
 local MapService = require(script.Parent.MapService)
 local BuildingService = require(script.Parent.BuildingService)
@@ -20,6 +30,7 @@ local DisasterService = {}
 local cooldown = 0
 local activeName: string? = nil
 local activeTicksLeft = 0
+local activeHappinessDelta = 0
 local remotes: any = nil
 local floodFolder: Folder? = nil
 local stats = {
@@ -78,18 +89,70 @@ end
 function DisasterService.init(remoteMap: any?)
 	remotes = remoteMap
 	ensureFloodFolder()
-	print("[DisasterService] Ready (optional events)")
+	debugLog("[DisasterService] Ready (optional events)")
 end
 
 function DisasterService.getActive(): string?
 	return activeName
 end
 
+function DisasterService.getActiveHappinessDelta(): number
+	return activeHappinessDelta
+end
+
 function DisasterService.getStats()
 	return table.clone(stats)
 end
 
-function DisasterService.simulationTick()
+local function spawnTremorMarkers(samples: { { x: number, z: number } })
+	local f = ensureFloodFolder()
+	for i = 1, math.min(2, #samples) do
+		local c = samples[i]
+		local p = Instance.new("Part")
+		p.Name = "TremorDust"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Slate
+		p.Color = Color3.fromRGB(145, 132, 114)
+		p.Transparency = 0.45
+		p.Size = Vector3.new(Config.GRID_SIZE * 0.92, 0.28, Config.GRID_SIZE * 0.92)
+		p.Position = GridUtil.gridToWorld(c.x, c.z, Config.MAP_HEIGHT + 0.32)
+		p.Parent = f
+	end
+end
+
+local function applySeasonalEvent(def: SeasonalEventRules.EventDef)
+	activeName = def.title
+	activeTicksLeft = def.durationTicks
+	activeHappinessDelta = def.happinessDelta
+	cooldown = ServiceConfig.DISASTER_COOLDOWN_TICKS
+	local isPositive = def.happinessDelta > 0
+	if not isPositive then
+		stats.outages += 1
+	end
+	notify(def.message, if isPositive then "success" else "warning")
+	if def.affectedShare <= 0 then
+		return
+	end
+	local tremorCells: { { x: number, z: number } } = {}
+	for _, b in BuildingService.getBuildings() do
+		if b.utilities and math.random() < def.affectedShare then
+			b.utilities.activityMultiplier = math.min(b.utilities.activityMultiplier, def.activityCap)
+			if def.id == "Blackout" then
+				b.utilities.powerSupplied = false
+			elseif def.id == "Earthquake" and #tremorCells < 2 then
+				table.insert(tremorCells, { x = b.x, z = b.z })
+			end
+		end
+	end
+	if def.id == "Earthquake" and #tremorCells > 0 then
+		spawnTremorMarkers(tremorCells)
+	end
+end
+
+function DisasterService.simulationTick(day: number?)
 	if not ServiceConfig.DISASTERS_ENABLED then
 		return
 	end
@@ -97,8 +160,12 @@ function DisasterService.simulationTick()
 	if activeTicksLeft > 0 then
 		activeTicksLeft -= 1
 		if activeTicksLeft <= 0 then
-			notify(string.format("%s has ended — services recovering", activeName or "Disaster"), "info")
+			local endMsg = if activeHappinessDelta > 0
+				then string.format("%s has concluded", activeName or "City event")
+				else string.format("%s has ended — services recovering", activeName or "Disaster")
+			notify(endMsg, "info")
 			activeName = nil
+			activeHappinessDelta = 0
 			clearFX()
 		end
 		return
@@ -106,6 +173,13 @@ function DisasterService.simulationTick()
 
 	if cooldown > 0 then
 		cooldown -= 1
+		return
+	end
+
+	local season = CitySeasonRules.resolveSeason(day or 1, nil, nil)
+	local seasonal = SeasonalEventRules.pick(season.id, math.random())
+	if seasonal then
+		applySeasonalEvent(seasonal)
 		return
 	end
 
@@ -173,6 +247,7 @@ end
 function DisasterService.clearAll()
 	activeName = nil
 	activeTicksLeft = 0
+	activeHappinessDelta = 0
 	cooldown = 0
 	clearFX()
 end

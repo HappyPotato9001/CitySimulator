@@ -13,6 +13,7 @@ local function exercise(enabled)
 				},
 				ReleaseConfig = { ENABLE_BUILDING_REMAKE = enabled },
 				FacadeStyle = style,
+				PlayerScaleRules = require("../src/shared/PlayerScaleRules"),
 			},
 		},
 		RunService = {
@@ -86,7 +87,7 @@ do
 				local model = roblox.Instance.new("Model")
 				local body = roblox.Instance.new("Part")
 				body.Size = roblox.Vector3.new(8, 5, 8)
-				body.Position = roblox.Vector3.new(10, 5, 20)
+				body.CFrame = roblox.CFrame.new(10, 5, 20)
 				body.Color = roblox.Color3.fromRGB(74, 92, 102)
 				body.CanCollide = true
 				body.Parent = model

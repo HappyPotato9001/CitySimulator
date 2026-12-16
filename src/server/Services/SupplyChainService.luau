@@ -4,6 +4,15 @@
 	No per-building inventories; city-wide resource stocks.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
@@ -37,7 +46,7 @@ function SupplyChainService.init()
 	shortageSeverity = 0
 	lastSnapshot = nil
 	tickCounter = 0
-	print("[SupplyChainService] Ready")
+	debugLog("[SupplyChainService] Ready")
 end
 
 function SupplyChainService.getStock(id: string): number

@@ -20,8 +20,10 @@ local ReleaseConfig = require(Shared:WaitForChild("ReleaseConfig"))
 local Log = require(Shared:WaitForChild("Log"))
 local Types = require(Shared:WaitForChild("Types"))
 local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
+local CityProgressionRules = require(Shared:WaitForChild("CityProgressionRules"))
 local RailModelRules = require(Shared:WaitForChild("RailModelRules"))
 local RailPlacementRules = require(Shared:WaitForChild("RailPlacementRules"))
+local ReturnToLobbyRules = require(Shared:WaitForChild("ReturnToLobbyRules"))
 
 local Services = script:WaitForChild("Services")
 
@@ -39,17 +41,36 @@ local function safeRequire(name: string): any?
 	return result
 end
 
+do
+	local LobbyQueue = require(Shared:WaitForChild("LobbyQueue"))
+	local isLobby = LobbyQueue.isLobby(
+		ReleaseConfig.ENABLE_PUBLIC_LOBBY,
+		RunService:IsStudio(),
+		ReleaseConfig.ENABLE_STUDIO_LOBBY_PREVIEW,
+		game.PrivateServerId,
+		game.PrivateServerOwnerId
+	)
+	local mode = Instance.new("StringValue")
+	mode.Name = "CityServerMode"
+	mode.Value = if isLobby then "Lobby" else "City"
+	mode.Parent = ReplicatedStorage
+	if isLobby then
+		require(Services.PublicLobbyService).start()
+		return
+	end
+end
+
 ----------------------------------------------------------------------
 -- CRITICAL: world + remotes before heavy systems
 ----------------------------------------------------------------------
 local MapService = require(Services.MapService)
 local GridService = require(Services.GridService)
 
-print("[Server] City Simulator starting (critical boot)...")
+Log.debug("[Server] City Simulator starting (critical boot)...")
 MapService.init()
 GridService.init()
 local remotes = Remotes.initServer()
-print("[Server] Map + CityRemotes ready")
+Log.debug("[Server] Map + CityRemotes ready")
 
 ----------------------------------------------------------------------
 -- Remaining services (isolated failures should not erase the map)
@@ -64,6 +85,7 @@ local DemandService = safeRequire("DemandService") :: any
 local HappinessService = safeRequire("HappinessService") :: any
 local LandValueService = safeRequire("LandValueService") :: any
 local UtilityService = safeRequire("UtilityService") :: any
+local UtilityVisualService = safeRequire("UtilityVisualService") :: any
 local RoadNetworkService = safeRequire("RoadNetworkService") :: any
 local TrafficSimulationService = safeRequire("TrafficSimulationService") :: any
 local TransitService = safeRequire("TransitService") :: any
@@ -72,6 +94,7 @@ local TextFilteringService = safeRequire("TextFilteringService") :: any
 local ProgressionService = safeRequire("ProgressionService") :: any
 local PublicServiceService = safeRequire("PublicServiceService") :: any
 local DistrictService = safeRequire("DistrictService") :: any
+local LocalEconomyService = safeRequire("LocalEconomyService") :: any
 local TerrainService = safeRequire("TerrainService") :: any
 local TrafficControlService = safeRequire("TrafficControlService") :: any
 local SupplyChainService = safeRequire("SupplyChainService") :: any
@@ -152,6 +175,11 @@ end)
 safeInit("Utility", function()
 	UtilityService.init(remotes)
 end)
+if UtilityVisualService and UtilityVisualService.init then
+	safeInit("UtilityVisual", function()
+		UtilityVisualService.init()
+	end)
+end
 safeInit("TrafficSim", function()
 	TrafficSimulationService.init()
 end)
@@ -358,7 +386,7 @@ local function rateOk(player: Player, remoteName: string): boolean
 	local refill = if remoteName == "AircraftInput"
 		then 20
 		elseif remoteName == "TrainControl" then 12
-		elseif remoteName == "RequestManualSave" then 0.1
+		elseif remoteName == "RequestManualSave" then 0.2
 		else REMOTE_BUCKET_REFILL_PER_SECOND
 	if remoteName == "EnterInterior" or remoteName == "ExitInterior" then
 		local rules = require(ReplicatedStorage.Shared.InteriorRules)
@@ -377,6 +405,9 @@ end
 
 Players.PlayerRemoving:Connect(function(player)
 	remoteBuckets[player.UserId] = nil
+	if ReleaseConfig.ENABLE_LOCAL_ECONOMY and DistrictService then
+		DistrictService.setActiveDistrict(nil, player.UserId)
+	end
 end)
 
 local function worldGate(): Types.ActionResult?
@@ -455,6 +486,7 @@ local READ_ONLY_AFTER_HOST_LEAVE: { [string]: boolean } = {
 	ExitVehicle = true,
 	ExitInterior = true,
 	SetGameplayMode = true,
+	ReturnToLobby = true,
 }
 
 -- Read-only city queries and player-local activities are safe for guests.
@@ -483,6 +515,7 @@ local GUEST_PLAYER_ACTIONS: { [string]: boolean } = {
 	ExitVehicle = true,
 	EnterInterior = true,
 	ExitInterior = true,
+	ReturnToLobby = true,
 }
 
 local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
@@ -499,8 +532,10 @@ local GUEST_BUILD_ACTIONS: { [string]: boolean } = {
 	CreateBusRoute = true,
 	DeleteBusRoute = true,
 	PlaceCivic = true,
+	UpgradeCivic = true,
 	CreateDistrict = true,
 	PaintDistrict = true,
+	SetActiveDistrict = ReleaseConfig.ENABLE_LOCAL_ECONOMY,
 	PlaceAttraction = true,
 	PlaceRegionalGate = true,
 	PlaceMegaProject = true,
@@ -525,6 +560,7 @@ local PRE_READY_ALLOWED: { [string]: boolean } = {
 	ExitVehicle = true,
 	ExitInterior = true,
 	SetGameplayMode = true,
+	ReturnToLobby = true,
 }
 
 local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ...any) -> any)
@@ -607,6 +643,7 @@ bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, en
 	local result = RoadService.placeRoad(player, startX, startZ, endX, endZ, rType, pts)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 		if ReleaseAnalytics and ReleaseAnalytics.record then
 			ReleaseAnalytics.record(player, "FirstRoad", true)
 		end
@@ -625,6 +662,7 @@ bindRF(remotes.UpgradeRoad, "UpgradeRoad", function(player, x, z, toType)
 	local result = RoadService.upgradeRoad(player, x, z, toType)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 	end
 	return result
 end)
@@ -650,6 +688,10 @@ bindRF(remotes.PlaceTrafficControl, "PlaceTrafficControl", function(player, kind
 	local result = TrafficControlService.place(player, kind, x, z)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
+		if result.turnRuleChanged then
+			TransitService.onRoadChanged()
+		end
 	end
 	return result
 end)
@@ -674,7 +716,7 @@ bindRF(remotes.ModifyTerrain, "ModifyTerrain", function(player, mode, x, z, radi
 	return result
 end)
 
-bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, zoneType)
+bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, zoneType, density)
 	local gate = worldGate()
 	if gate then
 		return gate
@@ -688,7 +730,7 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 	then
 		return { ok = false, message = "Invalid zone arguments" }
 	end
-	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType)
+	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType, density)
 	if result and result.ok then
 		afterMutate()
 		if ReleaseAnalytics and ReleaseAnalytics.record then
@@ -714,6 +756,7 @@ bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z)
 	end
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 	end
 	return result
 end)
@@ -791,6 +834,7 @@ bindRF(remotes.CreateBusRoute, "CreateBusRoute", function(player, stopIds, name)
 	local result = TransitService.createRoute(player, stopIds, filteredName)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 	end
 	return result
 end)
@@ -806,6 +850,7 @@ bindRF(remotes.DeleteBusRoute, "DeleteBusRoute", function(player, routeId)
 	local result = TransitService.deleteRoute(player, routeId)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 	end
 	return result
 end)
@@ -1143,18 +1188,26 @@ bindRF(remotes.CreateDistrict, "CreateDistrict", function(player, name)
 			return { ok = false, message = filterError }
 		end
 	end
-	local result = DistrictService.createDistrict(filteredName)
+	local result =
+		DistrictService.createDistrict(filteredName, if ReleaseConfig.ENABLE_LOCAL_ECONOMY then player.UserId else nil)
 	if result and result.ok then
 		afterMutate()
+		if ReleaseConfig.ENABLE_LOCAL_ECONOMY then
+			SimulationService.forceBroadcast()
+		end
 	end
 	return result
 end)
 
-bindRF(remotes.PaintDistrict, "PaintDistrict", function(_player, cells, erase)
+bindRF(remotes.PaintDistrict, "PaintDistrict", function(player, cells, erase)
 	if typeof(cells) ~= "table" or (erase ~= nil and typeof(erase) ~= "boolean") then
 		return { ok = false, message = "Invalid district paint arguments" }
 	end
-	local result = DistrictService.paintCells(cells, erase == true)
+	local result = DistrictService.paintCells(
+		cells,
+		erase == true,
+		if ReleaseConfig.ENABLE_LOCAL_ECONOMY then player.UserId else nil
+	)
 	if result and result.ok then
 		afterMutate()
 	end
@@ -1165,9 +1218,24 @@ bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, dis
 	if typeof(districtId) ~= "string" or typeof(policies) ~= "table" then
 		return { ok = false, message = "Invalid district policies" }
 	end
+	local district = DistrictService.getDistrict(districtId)
+	local oldCurb = district and district.policies.ClearCurbParking == true
+	local oldHours = district and district.policies.DaytimeDeliveries == true
 	local result = DistrictService.setPolicies(districtId, policies)
 	if result and result.ok then
 		afterMutate()
+		if
+			ReleaseConfig.ENABLE_LOCAL_ECONOMY
+			and LocalEconomyService
+			and district
+			and (
+				oldCurb ~= (district.policies.ClearCurbParking == true)
+				or oldHours ~= (district.policies.DaytimeDeliveries == true)
+			)
+		then
+			LocalEconomyService.markChange(districtId)
+			SimulationService.forceBroadcast()
+		end
 	end
 	return result
 end)
@@ -1201,12 +1269,12 @@ bindRF(remotes.DeleteDistrict, "DeleteDistrict", function(_player, districtId)
 	return result
 end)
 
-bindRF(remotes.SetActiveDistrict, "SetActiveDistrict", function(_player, districtId)
+bindRF(remotes.SetActiveDistrict, "SetActiveDistrict", function(player, districtId)
 	if districtId ~= nil and typeof(districtId) ~= "string" then
 		return { ok = false, message = "Invalid district" }
 	end
 	local id = if typeof(districtId) == "string" then districtId else nil
-	return DistrictService.setActiveDistrict(id)
+	return DistrictService.setActiveDistrict(id, if ReleaseConfig.ENABLE_LOCAL_ECONOMY then player.UserId else nil)
 end)
 
 bindRF(remotes.PlaceAttraction, "PlaceAttraction", function(player, kind, x, z)
@@ -1263,6 +1331,68 @@ bindRF(remotes.SetAutoTrade, "SetAutoTrade", function(player, enabled)
 	TradeService.setAutoTrade(enabled)
 	afterMutate()
 	return { ok = true, message = if enabled then "Auto-trade on" else "Auto-trade off", autoTrade = enabled }
+end)
+
+bindRF(remotes.UpgradeCivic, "UpgradeCivic", function(player, civicId, upgradeId)
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if
+		typeof(civicId) ~= "string"
+		or #civicId < 1
+		or #civicId > 64
+		or typeof(upgradeId) ~= "string"
+		or #upgradeId < 1
+		or #upgradeId > 64
+	then
+		return { ok = false, message = "Invalid service upgrade arguments" }
+	end
+	local result = PublicServiceService.upgradeCivic(player, civicId, upgradeId)
+	if result and result.ok then
+		afterMutate()
+		SimulationService.forceBroadcast()
+	end
+	return result
+end)
+
+bindRF(remotes.ToggleCityPolicy, "ToggleCityPolicy", function(player, policyId)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can toggle city policies" }
+	end
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if typeof(policyId) ~= "string" or #policyId < 1 or #policyId > 64 then
+		return { ok = false, message = "Invalid policy id" }
+	end
+	local result = EconomicPolicyService.togglePolicy(policyId)
+	if result and result.ok then
+		afterMutate()
+		SimulationService.forceBroadcast()
+	end
+	return result
+end)
+
+bindRF(remotes.UnlockDevelopmentNode, "UnlockDevelopmentNode", function(player, nodeId)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the host can unlock development nodes" }
+	end
+	local gate = worldGate()
+	if gate then
+		return gate
+	end
+	if typeof(nodeId) ~= "string" or #nodeId < 1 or #nodeId > 64 then
+		return { ok = false, message = "Invalid development node" }
+	end
+	local level = SimulationService.getCurrentCityLevel()
+	local result = EconomicPolicyService.unlockDevelopmentNode(nodeId, level)
+	if result and result.ok then
+		afterMutate()
+		SimulationService.forceBroadcast()
+	end
+	return result
 end)
 
 bindRF(remotes.SetWeather, "SetWeather", function(player, weatherId)
@@ -1621,12 +1751,13 @@ bindRF(
 		end
 		if result and result.ok then
 			afterMutate()
+			SimulationService.markStreetChange()
 		end
 		return result
 	end
 )
 
-bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z)
+bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z, kind)
 	local gate = worldGate()
 	if gate then
 		return gate
@@ -1634,9 +1765,10 @@ bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z)
 	if typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid tree arguments" }
 	end
-	local result = LandscapingService.placeTree(player, x, z)
+	local result = LandscapingService.placeTree(player, x, z, kind)
 	if result and result.ok then
 		afterMutate()
+		SimulationService.markStreetChange()
 	end
 	return result
 end)
@@ -1645,8 +1777,7 @@ bindRF(remotes.DismissCityEvent, "DismissCityEvent", function(_player, eventId)
 	if typeof(eventId) ~= "string" then
 		return { ok = false, message = "Invalid event id" }
 	end
-	local CityEventService = require(Services.CityEventService)
-	if CityEventService.dismiss(eventId) then
+	if CityEventService and CityEventService.dismiss(eventId) then
 		return { ok = true, message = "Alert dismissed" }
 	end
 	return { ok = false, message = "Event not found" }
@@ -1669,13 +1800,199 @@ end)
 
 bindRF(remotes.RequestEventCenter, "RequestEventCenter", function(_player)
 	local state = SimulationService.getState()
-	local CityEventService = require(Services.CityEventService)
 	return {
 		ok = true,
-		eventCenter = CityEventService.buildEventCenter(state),
+		eventCenter = if CityEventService then CityEventService.buildEventCenter(state) else {},
 		goals = GoalService.getSnapshot(),
 		cityStage = GoalService.getCityStage(),
 	}
+end)
+
+do
+	type LobbyReturnAttempt = { id: number, saved: boolean, failed: boolean }
+	local returningToLobby: { [number]: LobbyReturnAttempt } = {}
+	local nextReturnAttempt = 0
+	local TeleportService = game:GetService("TeleportService")
+
+	local function reportReturnFailure(player: Player, attempt: LobbyReturnAttempt)
+		if returningToLobby[player.UserId] ~= attempt then
+			return
+		end
+		attempt.failed = true
+		returningToLobby[player.UserId] = nil
+		player:SetAttribute("CityLobbyReturnError", ReturnToLobbyRules.transferFailureMessage(attempt.saved))
+	end
+
+	if ReleaseConfig.ENABLE_PUBLIC_LOBBY then
+		Players.PlayerRemoving:Connect(function(player)
+			returningToLobby[player.UserId] = nil
+		end)
+		TeleportService.TeleportInitFailed:Connect(function(player, result, _message, placeId, options)
+			local attempt = returningToLobby[player.UserId]
+			if
+				attempt
+				and placeId == game.PlaceId
+				and options
+				and result ~= Enum.TeleportResult.IsTeleporting
+				and ReturnToLobbyRules.matchesAttempt(options:GetTeleportData(), attempt.id)
+			then
+				reportReturnFailure(player, attempt)
+			end
+		end)
+	end
+
+	bindRF(remotes.ReturnToLobby, "ReturnToLobby", function(player)
+		local uid = player.UserId
+		if returningToLobby[uid] then
+			return { ok = false, saved = false, message = "Already saving and returning to lobby…" }
+		end
+		nextReturnAttempt += 1
+		local attempt: LobbyReturnAttempt = { id = nextReturnAttempt, saved = false, failed = false }
+		returningToLobby[uid] = attempt
+		player:SetAttribute("CityLobbyReturnError", nil)
+		local okExec, result = pcall(function()
+			local status = if SaveDataService and SaveDataService.getStatusFor
+				then SaveDataService.getStatusFor(player)
+				else nil
+			return ReturnToLobbyRules.execute({
+				enabled = ReleaseConfig.ENABLE_PUBLIC_LOBBY,
+				isStudio = RunService:IsStudio(),
+				isOwner = SaveDataService ~= nil and SaveDataService.isOwner ~= nil and SaveDataService.isOwner(player),
+				isReady = SaveDataService ~= nil and SaveDataService.isReady ~= nil and SaveDataService.isReady(),
+				isLoading = status ~= nil and status.loading == true,
+				isSaving = function()
+					local s = if SaveDataService and SaveDataService.getStatusFor
+						then SaveDataService.getStatusFor(player)
+						else nil
+					return s ~= nil and s.saving == true
+				end,
+				waitStep = function()
+					task.wait(0.2)
+				end,
+				maxWaitSteps = 30,
+				saveCity = function()
+					if not SaveDataService or not SaveDataService.saveNow then
+						return false, "Save service unavailable"
+					end
+					local okSave, saved = pcall(function()
+						return SaveDataService.saveNow("manual")
+					end)
+					if okSave and saved == true then
+						attempt.saved = true
+						return true, nil
+					end
+					local st = if SaveDataService.getStatusFor then SaveDataService.getStatusFor(player) else nil
+					local msg = if st and typeof(st.message) == "string" and st.message ~= "" then st.message else nil
+					return false, msg
+				end,
+				teleport = function()
+					if returningToLobby[uid] ~= attempt or player.Parent ~= Players then
+						return false
+					end
+					task.delay(ReturnToLobbyRules.TRANSFER_TIMEOUT, function()
+						reportReturnFailure(player, attempt)
+					end)
+					local okTp, errTp = pcall(function()
+						local options = Instance.new("TeleportOptions")
+						options:SetTeleportData({ cityLobbyReturnAttempt = attempt.id })
+						TeleportService:TeleportAsync(game.PlaceId, { player }, options)
+					end)
+					if not okTp then
+						Log.debug("[Server] Lobby return transfer failed:", errTp)
+					end
+					return okTp and not attempt.failed
+				end,
+			})
+		end)
+		if (not okExec or not result.ok) and returningToLobby[uid] == attempt then
+			returningToLobby[uid] = nil
+		end
+		if not okExec then
+			warn("[Server] ReturnToLobby error:", result)
+			return { ok = false, saved = false, message = "Could not return to lobby right now. Please try again." }
+		end
+		return result
+	end)
+end
+
+local function ensureLeaderstats(player: Player)
+	if player:FindFirstChild("leaderstats") then
+		return
+	end
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local pop = Instance.new("IntValue")
+	pop.Name = "Population"
+	pop.Value = 0
+	pop.Parent = stats
+	local cash = Instance.new("IntValue")
+	cash.Name = "Cash"
+	cash.Value = 0
+	cash.Parent = stats
+	local rank = Instance.new("StringValue")
+	rank.Name = "Rank"
+	rank.Value = "Lv.1 Tiny Village"
+	rank.Parent = stats
+	stats.Parent = player
+end
+
+for _, plr in Players:GetPlayers() do
+	ensureLeaderstats(plr)
+end
+Players.PlayerAdded:Connect(ensureLeaderstats)
+
+task.spawn(function()
+	while true do
+		task.wait(2)
+		local okCash, cashVal = pcall(function()
+			return math.floor(EconomyService.getMoney())
+		end)
+		local okPop, aggVal = pcall(function()
+			return BuildingService.computeAggregates()
+		end)
+		local okRoads, roadVal = pcall(function()
+			return RoadService.getRoadCount()
+		end)
+		local okHappy, happyVal = pcall(function()
+			return HappinessService.get()
+		end)
+		local popNum = if okPop and typeof(aggVal) == "table" then math.floor(aggVal.population or 0) else 0
+		local bldNum = if okPop and typeof(aggVal) == "table" then math.floor(aggVal.buildingCount or 0) else 0
+		local roadNum = if okRoads and typeof(roadVal) == "number" then roadVal else 0
+		local happyNum = if okHappy and typeof(happyVal) == "number" then happyVal else 55
+		local trainNum = if ReleaseConfig.ENABLE_TRAINS
+				and RailSimulationService
+				and RailSimulationService.getActiveCount
+			then RailSimulationService.getActiveCount()
+			else 0
+		local xp = CityProgressionRules.computeXp({
+			population = popNum,
+			roadCount = roadNum,
+			buildingCount = bldNum,
+			happiness = happyNum,
+			activeTrains = trainNum,
+		})
+		local lvl = CityProgressionRules.resolveLevel(xp)
+		local cashNum = if okCash and typeof(cashVal) == "number" then cashVal else 0
+		local rankStr = string.format("Lv.%d %s", lvl.level, lvl.title)
+		for _, plr in Players:GetPlayers() do
+			local ls = plr:FindFirstChild("leaderstats")
+			if ls then
+				local pVal = ls:FindFirstChild("Population")
+				local cVal = ls:FindFirstChild("Cash")
+				local rVal = ls:FindFirstChild("Rank")
+				if pVal and pVal:IsA("IntValue") then
+					pVal.Value = popNum
+				end
+				if cVal and cVal:IsA("IntValue") then
+					cVal.Value = cashNum
+				end
+				if rVal and rVal:IsA("StringValue") then
+					rVal.Value = rankStr
+				end
+			end
+		end
+	end
 end)
 
 Log.debug("[Server] City Simulator ready — map, remotes, and core systems online.")

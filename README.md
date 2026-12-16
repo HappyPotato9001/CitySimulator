@@ -1,7 +1,7 @@
-# CitySimulator (Working Title: City Foundry — `v0.2.0` Release Candidate)
+# CitySimulator (Working Title: City Foundry — `v1.0.0` Release Candidate)
 
-> **Current Status:** All automated code, build, security, formatting, and pure-logic tests pass on branch `rc/closeout`.
-> **Launch Verdict:** **NOT ready for public release yet.** You must run the 9 manual Roblox Studio tests below in a **private test experience** first before opening the game to the public.
+> **Current Status:** Production `ReleaseConfig` defaults are locked; local compile/test/Rojo gates are the publish gate for uploading a **private test** place.
+> **Launch Verdict:** **Ready to publish to a private test experience.** Keep the experience Private until the 9 manual Roblox Studio tests below pass — then open public access.
 
 ---
 
@@ -139,7 +139,7 @@ Get-ChildItem tests\*.test.luau | ForEach-Object { .tools/lune.exe run $_.FullNa
 - [QUALITY_SCORECARD.md](QUALITY_SCORECARD.md) — Verified RC scores, known issues, blockers
 - [REMOTE_AUDIT.md](REMOTE_AUDIT.md) — Full security audit of all 69 remotes and server caps
 - [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) — 3 options for broke-with-no-income recovery
-- [RELEASE_NOTES.md](RELEASE_NOTES.md) — Complete `0.2.0` Release Candidate changelog
+- [RELEASE_NOTES.md](RELEASE_NOTES.md) — Complete `1.0.0` Release Candidate changelog
 - [PHASE18.md](PHASE18.md) / [FIRST_CITY.md](FIRST_CITY.md) / [ASSETS_NEEDED.md](ASSETS_NEEDED.md)
 
 ### Project phases

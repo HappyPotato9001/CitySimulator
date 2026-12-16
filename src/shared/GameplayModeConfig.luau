@@ -29,7 +29,7 @@ GameplayModeConfig.RUNWAY_LENGTH_CELLS = 16
 
 GameplayModeConfig.MAX_CARS_PER_CITY = 6
 GameplayModeConfig.MAX_PERSONAL_CARS = 2 -- per player (purchased)
-GameplayModeConfig.CITIZEN_SPAWN_HEIGHT = 4
+GameplayModeConfig.CITIZEN_SPAWN_HEIGHT = 2.8
 GameplayModeConfig.SAFE_EXIT_OFFSET = 6
 
 -- Economy (city treasury — host city shared; validated server-side)
@@ -45,7 +45,7 @@ GameplayModeConfig.CAR = {
 	maxSpeed = 65,
 	torque = 12000,
 	turnSpeed = 2.4,
-	size = Vector3.new(5.8, 1.8, 11.5),
+	size = Vector3.new(3.3, 1.85, 8.2),
 	colors = {
 		Color3.fromRGB(210, 70, 70),
 		Color3.fromRGB(55, 100, 180),

@@ -3,8 +3,19 @@
 	Phase 9 — city specialization + mild economic event modifiers.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CityDevelopmentRules = require(ReplicatedStorage.Shared.CityDevelopmentRules)
+local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -25,6 +36,10 @@ type ActiveEvent = {
 
 local specialization = "Balanced"
 local activeEvents: { ActiveEvent } = {}
+local activePolicies: { [string]: boolean } = {}
+local unlockedNodes: { [string]: boolean } = {}
+local grantedRank = 1
+local currentCityLevel = 1
 local nextEventId = 1
 local remotes: any = nil
 
@@ -36,8 +51,66 @@ function EconomicPolicyService.init(remoteMap: any?)
 	remotes = remoteMap
 	specialization = "Balanced"
 	activeEvents = {}
+	activePolicies = {}
+	unlockedNodes = {}
+	grantedRank = 1
+	currentCityLevel = 1
 	nextEventId = 1
-	print("[EconomicPolicyService] Ready")
+	debugLog("[EconomicPolicyService] Ready")
+end
+
+function EconomicPolicyService.setCurrentCityLevel(level: number)
+	currentCityLevel = math.clamp(math.floor(level), 1, #CityProgressionRules.LEVELS)
+end
+
+function EconomicPolicyService.getDevEffects(): CityDevelopmentRules.AggregatedEffects
+	return CityDevelopmentRules.aggregateEffects(unlockedNodes, activePolicies)
+end
+
+function EconomicPolicyService.togglePolicy(policyId: string): Types.ActionResult
+	local def = CityDevelopmentRules.getPolicy(policyId)
+	if not def then
+		return { ok = false, message = "Unknown city policy" }
+	end
+	local enabled = not (activePolicies[policyId] == true)
+	activePolicies[policyId] = if enabled then true else nil
+	return {
+		ok = true,
+		message = def.title .. (if enabled then " enabled" else " disabled"),
+	}
+end
+
+function EconomicPolicyService.unlockDevelopmentNode(nodeId: string, cityLevel: number): Types.ActionResult
+	local lvl = math.max(currentCityLevel, cityLevel)
+	currentCityLevel = math.clamp(math.floor(lvl), 1, #CityProgressionRules.LEVELS)
+	local ok, reason = CityDevelopmentRules.canUnlock(nodeId, currentCityLevel, unlockedNodes)
+	if not ok then
+		return { ok = false, message = reason or "Cannot unlock development node" }
+	end
+	local def = CityDevelopmentRules.getNode(nodeId)
+	unlockedNodes[nodeId] = true
+	return {
+		ok = true,
+		message = "Unlocked " .. (if def then def.title else nodeId),
+	}
+end
+
+function EconomicPolicyService.checkRankUpGrant(
+	cityLevel: number,
+	onGrant: (rank: number, amount: number, title: string) -> ()
+)
+	local lvl = math.clamp(math.floor(cityLevel), 1, #CityProgressionRules.LEVELS)
+	currentCityLevel = lvl
+	if lvl <= grantedRank then
+		return
+	end
+	for rank = grantedRank + 1, lvl do
+		local def = CityProgressionRules.LEVELS[rank]
+		if def and def.grantMoney > 0 then
+			onGrant(rank, def.grantMoney, def.title)
+		end
+	end
+	grantedRank = lvl
 end
 
 function EconomicPolicyService.setSpecialization(id: string): Types.ActionResult
@@ -97,6 +170,10 @@ function EconomicPolicyService.getModifiers(): {
 			m.consumeMult *= ev.consumeMult
 		end
 	end
+	local dev = EconomicPolicyService.getDevEffects()
+	m.indProdMult *= dev.indProdMult
+	m.comTaxMult *= dev.comTaxMult
+	m.tradeCapacityMult *= dev.tradeCapMult
 	return m
 end
 
@@ -118,7 +195,7 @@ local function pickEventKind(): string?
 	return nil
 end
 
-function EconomicPolicyService.tickEvents(day: number)
+function EconomicPolicyService.tickEvents(_day: number)
 	-- Expire
 	for i = #activeEvents, 1, -1 do
 		activeEvents[i].ticksLeft -= 1
@@ -191,26 +268,107 @@ end
 
 function EconomicPolicyService.getSnapshot(): Types.EconomyPolicySnapshot
 	local spec = getSpec()
+	local unlockedList = {}
+	for id, active in unlockedNodes do
+		if active then
+			table.insert(unlockedList, id)
+		end
+	end
+	table.sort(unlockedList)
+	local policiesCopy: { [string]: boolean } = {}
+	for id, active in activePolicies do
+		if active then
+			policiesCopy[id] = true
+		end
+	end
+	local totalPts = CityDevelopmentRules.totalPointsForLevel(currentCityLevel)
+	local availPts = CityDevelopmentRules.availablePoints(currentCityLevel, unlockedNodes)
 	return {
 		specialization = specialization,
 		specializationName = spec.displayName,
 		specializationDescription = spec.description,
 		activeEvents = EconomicPolicyService.getActiveEvents(),
 		modifiers = EconomicPolicyService.getModifiers(),
+		cityPolicies = policiesCopy,
+		unlockedNodes = unlockedList,
+		grantedRank = grantedRank,
+		devPointsTotal = totalPts,
+		devPointsAvailable = availPts,
 	}
 end
 
-function EconomicPolicyService.exportState(): { specialization: string }
-	return { specialization = specialization }
+function EconomicPolicyService.exportState(): {
+	specialization: string,
+	cityPolicies: { [string]: boolean }?,
+	unlockedNodes: { string }?,
+	grantedRank: number?,
+}
+	local out: {
+		specialization: string,
+		cityPolicies: { [string]: boolean }?,
+		unlockedNodes: { string }?,
+		grantedRank: number?,
+	} =
+		{ specialization = specialization }
+
+	local policiesOut: { [string]: boolean } = {}
+	local hasPol = false
+	for id, active in activePolicies do
+		if active then
+			policiesOut[id] = true
+			hasPol = true
+		end
+	end
+	if hasPol then
+		out.cityPolicies = policiesOut
+	end
+
+	local nodesOut = {}
+	for id, active in unlockedNodes do
+		if active then
+			table.insert(nodesOut, id)
+		end
+	end
+	if #nodesOut > 0 then
+		table.sort(nodesOut)
+		out.unlockedNodes = nodesOut
+	end
+
+	if grantedRank > 1 then
+		out.grantedRank = grantedRank
+	end
+	return out
 end
 
 function EconomicPolicyService.restoreState(raw: any)
-	if
-		typeof(raw) == "table"
-		and typeof(raw.specialization) == "string"
-		and EconomyConfig.SPECIALIZATIONS[raw.specialization]
-	then
-		specialization = raw.specialization
+	activePolicies = {}
+	unlockedNodes = {}
+	grantedRank = 1
+	currentCityLevel = 1
+	if typeof(raw) == "table" then
+		if typeof(raw.specialization) == "string" and EconomyConfig.SPECIALIZATIONS[raw.specialization] then
+			specialization = raw.specialization
+		else
+			specialization = "Balanced"
+		end
+		if typeof(raw.cityPolicies) == "table" then
+			for id, enabled in raw.cityPolicies do
+				if typeof(id) == "string" and enabled == true and CityDevelopmentRules.getPolicy(id) then
+					activePolicies[id] = true
+				end
+			end
+		end
+		if typeof(raw.unlockedNodes) == "table" then
+			for _, id in raw.unlockedNodes do
+				if typeof(id) == "string" and CityDevelopmentRules.getNode(id) then
+					unlockedNodes[id] = true
+				end
+			end
+		end
+		if typeof(raw.grantedRank) == "number" then
+			grantedRank = math.clamp(math.floor(raw.grantedRank), 1, #CityProgressionRules.LEVELS)
+			currentCityLevel = grantedRank
+		end
 	else
 		specialization = "Balanced"
 	end

@@ -3,6 +3,15 @@
 	City demand (R/C/I) 0–100 with smoothing and short explanations.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -67,7 +76,7 @@ function DemandService.init()
 		industrial = "Industry demand steady",
 	}
 	factors = { residential = {}, commercial = {}, industrial = {} }
-	print("[DemandService] Ready")
+	debugLog("[DemandService] Ready")
 end
 
 function DemandService.get(): Types.DemandValues
@@ -118,6 +127,10 @@ function DemandService.compute(
 		shortageSeverity: number?,
 		tourismAttractiveness: number?,
 		specialization: string?,
+		policyDemandRes: number?,
+		policyDemandCom: number?,
+		avgLandValue: number?,
+		activeTransitRoutes: number?,
 	}?
 ): Types.DemandValues
 	local congestion = if extras and extras.congestion then extras.congestion else 0
@@ -136,6 +149,15 @@ function DemandService.compute(
 	local specRes = if spec == "Residential" then 8 else 0
 	local specCom = if spec == "Commercial" or spec == "Tourism" then 6 else 0
 	local specInd = if spec == "Manufacturing" or spec == "Logistics" then 8 else 0
+	local polRes = if extras and extras.policyDemandRes then extras.policyDemandRes else 0
+	local polCom = if extras and extras.policyDemandCom then extras.policyDemandCom else 0
+	local avgLandValue = if extras and extras.avgLandValue then extras.avgLandValue else 50
+	local activeTransit = if extras and extras.activeTransitRoutes then math.max(0, extras.activeTransitRoutes) else 0
+	local landValueDeltaRes = math.clamp((avgLandValue - 45) / 55, -0.5, 1) * 5
+	local landValueDeltaCom = math.clamp((avgLandValue - 45) / 55, -0.5, 1) * 6
+	local transitBonusRes = math.min(4, activeTransit * 1.0)
+	local transitBonusCom = math.min(6, activeTransit * 1.5)
+	local transitBonusInd = math.min(5, activeTransit * 1.2)
 	local eduBonusCom = (eduLevel / 100) * SimulationConfig.DEMAND_EDU_COM_BONUS
 	local eduBonusInd = (eduLevel / 100) * SimulationConfig.DEMAND_EDU_IND_BONUS
 	local cleanPenalty = math.max(0, (50 - cleanliness) / 50) * 10
@@ -167,6 +189,9 @@ function DemandService.compute(
 		- cleanPenalty * 0.6
 		- crimePenalty
 		+ specRes
+		+ polRes
+		+ landValueDeltaRes
+		+ transitBonusRes
 
 	local resFactors: { Types.DemandFactor } = {}
 	pushFactor(resFactors, "Housing pressure", housingPressure)
@@ -177,7 +202,10 @@ function DemandService.compute(
 	pushFactor(resFactors, "Road access", -roadPenalty)
 	pushFactor(resFactors, "Unemployment", -unempResPenalty)
 	pushFactor(resFactors, "Crime", -crimePenalty)
+	pushFactor(resFactors, "Land value", landValueDeltaRes)
+	pushFactor(resFactors, "Public transit", transitBonusRes)
 	pushFactor(resFactors, "Specialization", specRes)
+	pushFactor(resFactors, "City policies & tech", polRes)
 	factors.residential = resFactors
 
 	if vacancyPenalty > housingPressure + 5 then
@@ -219,6 +247,9 @@ function DemandService.compute(
 		- shortagePenalty
 		+ tourBonusCom
 		+ specCom
+		+ polCom
+		+ landValueDeltaCom
+		+ transitBonusCom
 
 	local comFactors: { Types.DemandFactor } = {}
 	pushFactor(comFactors, "Customer pressure", popPressure)
@@ -229,7 +260,10 @@ function DemandService.compute(
 	pushFactor(comFactors, "Education", eduBonusCom)
 	pushFactor(comFactors, "Goods shortage", -shortagePenalty)
 	pushFactor(comFactors, "Tourism", tourBonusCom)
+	pushFactor(comFactors, "Land value", landValueDeltaCom)
+	pushFactor(comFactors, "Public transit", transitBonusCom)
 	pushFactor(comFactors, "Specialization", specCom)
+	pushFactor(comFactors, "City policies & tech", polCom)
 	factors.commercial = comFactors
 
 	if shortagePenalty > 4 then
@@ -271,6 +305,7 @@ function DemandService.compute(
 		+ eduBonusInd
 		- cleanPenalty * 0.4
 		+ specInd
+		+ transitBonusInd
 
 	local indFactors: { Types.DemandFactor } = {}
 	pushFactor(indFactors, "Job need", jobNeedScore)
@@ -279,6 +314,7 @@ function DemandService.compute(
 	pushFactor(indFactors, "Utilities", -utilPenalty * 0.7)
 	pushFactor(indFactors, "Road access", -roadPenalty * 0.5)
 	pushFactor(indFactors, "Education", eduBonusInd)
+	pushFactor(indFactors, "Public transit", transitBonusInd)
 	pushFactor(indFactors, "Specialization", specInd)
 	factors.industrial = indFactors
 

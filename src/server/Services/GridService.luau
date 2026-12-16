@@ -3,6 +3,15 @@
 	Per-cell occupancy: road, zone, building, utility conduits & facilities.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -18,6 +27,7 @@ export type Occupancy = {
 	utilityConduit: Types.UtilityNetworkKind?,
 	utilityFacilityId: string?,
 	busStopId: string?,
+	parking: boolean?,
 }
 
 local cells: { [Types.CellKey]: Occupancy } = {}
@@ -40,7 +50,7 @@ end
 
 function GridService.init()
 	table.clear(cells)
-	print(string.format("[GridService] Ready (%d x %d)", Config.MAP_CELLS, Config.MAP_CELLS))
+	debugLog(string.format("[GridService] Ready (%d x %d)", Config.MAP_CELLS, Config.MAP_CELLS))
 end
 
 function GridService.inBounds(x: number, z: number): boolean
@@ -88,6 +98,10 @@ end
 function GridService.setBusStop(x: number, z: number, busStopId: string?)
 	assert(GridUtil.inBounds(x, z), "setBusStop out of bounds")
 	getOrCreate(GridUtil.cellKey(x, z)).busStopId = busStopId
+end
+
+function GridService.setParking(x: number, z: number, present: boolean)
+	getOrCreate(GridUtil.cellKey(x, z)).parking = if present then true else nil
 end
 
 function GridService.hasRoad(x: number, z: number): boolean
@@ -141,6 +155,9 @@ function GridService.canPlaceRoad(x: number, z: number): (boolean, string?)
 		return false, "Out of map bounds"
 	end
 	local occ = GridService.get(x, z)
+	if occ.parking then
+		return false, "Parking lot occupies cell"
+	end
 	if occ.hasRoad then
 		return false, "Road already exists"
 	end
@@ -161,6 +178,9 @@ function GridService.canPlaceZone(x: number, z: number): (boolean, string?)
 		return false, "Out of map bounds"
 	end
 	local occ = GridService.get(x, z)
+	if occ.parking then
+		return false, "Parking lot occupies cell"
+	end
 	if occ.hasRoad then
 		return false, "Cannot zone over road"
 	end
@@ -181,6 +201,9 @@ function GridService.canPlaceUtility(x: number, z: number): (boolean, string?)
 		return false, "Out of map bounds"
 	end
 	local occ = GridService.get(x, z)
+	if occ.parking then
+		return false, "Parking lot occupies cell"
+	end
 	if occ.hasRoad then
 		return false, "Cannot place utility on road"
 	end
@@ -204,6 +227,9 @@ function GridService.canPlaceBusStop(x: number, z: number): (boolean, string?)
 		return false, "Out of map bounds"
 	end
 	local occ = GridService.get(x, z)
+	if occ.parking then
+		return false, "Parking lot occupies cell"
+	end
 	if occ.hasRoad then
 		return false, "Place bus stop beside the road, not on it"
 	end

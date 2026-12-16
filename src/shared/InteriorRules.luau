@@ -45,8 +45,27 @@ function InteriorRules.variant(seed: number): number
 	return math.floor(math.abs(seed)) % 5 + 1
 end
 
-function InteriorRules.onExitMat(x: number, y: number, z: number): boolean
-	return math.abs(x) <= 2.5 and y >= 0 and y <= 5.5 and z >= -11.9 and z <= -8.9
+InteriorRules.FLOOR_TOP = 0.5
+InteriorRules.EXIT_MAT_WIDTH = 3.8
+InteriorRules.EXIT_MAT_DEPTH = 1.3
+
+function InteriorRules.exitMatCenter(depth: number): number
+	return -depth / 2 + 1.02
+end
+
+function InteriorRules.onExitMat(x: number, y: number, z: number, depth: number): boolean
+	return math.abs(x) <= InteriorRules.EXIT_MAT_WIDTH / 2
+		and y >= 0
+		and y <= 5.5
+		and math.abs(z - InteriorRules.exitMatCenter(depth)) <= InteriorRules.EXIT_MAT_DEPTH / 2
+end
+
+function InteriorRules.spawnOffset(slot: number, depth: number): (number, number)
+	if slot <= 2 then
+		return if slot == 1 then -2.9 else 2.9, -depth / 2 + 1.65
+	end
+	local row = math.floor((slot - 3) / 3) + 1
+	return ((slot - 3) % 3 - 1) * 2.9, -depth / 2 + 1.65 + row * 2.9
 end
 
 return InteriorRules

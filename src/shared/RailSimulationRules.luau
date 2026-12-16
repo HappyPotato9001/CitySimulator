@@ -25,8 +25,10 @@ RailSimulationRules.DOOR_CLOSE_WARN_TIME = 2.0
 RailSimulationRules.DEPART_CONFIRM_TIME = 0.5
 RailSimulationRules.TURNAROUND_PAUSE = 2.0
 RailSimulationRules.EXPRESS_PASS_SPEED = 8
-RailSimulationRules.MAX_TRAINS_NORMAL = 2
-RailSimulationRules.MAX_TRAINS_LOW = 1
+RailSimulationRules.MAX_TRAINS_NORMAL = 6
+RailSimulationRules.MAX_TRAINS_LOW = 2
+RailSimulationRules.BLOCK_CELL_SIZE = 32
+RailSimulationRules.SAFE_HEADWAY_GAP = 42
 RailSimulationRules.MAX_CARS_PER_TRAIN = 4
 RailSimulationRules.DOOR_SLIDE_DURATION = 0.6
 RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN = 0.25
@@ -48,12 +50,17 @@ export type TrainProfile = {
 	accel: number,
 	brake: number,
 }
+export type Point3 = {
+	x: number,
+	y: number,
+	z: number,
+}
 
 RailSimulationRules.TRAIN_PROFILES = {
-	Commuter = { cruiseSpeed = 32, curveSpeed = 22, accel = 7.0, brake = 9.5 },
-	Express = { cruiseSpeed = 52, curveSpeed = 34, accel = 10.5, brake = 13.0 },
-	Subway = { cruiseSpeed = 24, curveSpeed = 18, accel = 9.0, brake = 11.5 },
-	Freight = { cruiseSpeed = 14, curveSpeed = 11, accel = 2.8, brake = 5.5 },
+	Commuter = { cruiseSpeed = 40, curveSpeed = 28, accel = 11.5, brake = 15.0 },
+	Express = { cruiseSpeed = 76, curveSpeed = 52, accel = 15.5, brake = 24.0 },
+	Subway = { cruiseSpeed = 34, curveSpeed = 24, accel = 13.0, brake = 16.0 },
+	Freight = { cruiseSpeed = 24, curveSpeed = 18, accel = 5.5, brake = 10.0 },
 } :: { [TrainType]: TrainProfile }
 
 function RailSimulationRules.stoppingDistance(speed: number, brakeRate: number?): number
@@ -400,7 +407,7 @@ function RailSimulationRules.smoothVisualDistance(
 	if typeof(serverDist) ~= "number" or serverDist ~= serverDist then
 		return visualDist
 	end
-	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 24 then
+	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 32 then
 		return serverDist
 	end
 	local clampedDt = math.clamp(dt, 0, 0.25)
@@ -432,6 +439,60 @@ function RailSimulationRules.crossingState(trainApproaching: boolean, crossingOc
 		return "Draining"
 	end
 	return "Closed"
+end
+
+function RailSimulationRules.spatialBlockId(x: number, y: number, z: number): string
+	if
+		typeof(x) ~= "number"
+		or typeof(y) ~= "number"
+		or typeof(z) ~= "number"
+		or x ~= x
+		or y ~= y
+		or z ~= z
+		or math.abs(x) == math.huge
+		or math.abs(y) == math.huge
+		or math.abs(z) == math.huge
+	then
+		return "b:0,0,0"
+	end
+	return string.format(
+		"b:%d,%d,%d",
+		math.floor(x / RailSimulationRules.BLOCK_CELL_SIZE),
+		math.floor(y / 10),
+		math.floor(z / RailSimulationRules.BLOCK_CELL_SIZE)
+	)
+end
+
+function RailSimulationRules.computeSeparationDistance(
+	leadPos: Point3,
+	leadForward: Point3,
+	otherPositions: { Point3 }
+): number
+	local mag = math.sqrt(leadForward.x * leadForward.x + leadForward.z * leadForward.z)
+	if mag < 1e-4 then
+		return math.huge
+	end
+	local fx = leadForward.x / mag
+	local fz = leadForward.z / mag
+	local rx = -fz
+	local rz = fx
+	local minGap = math.huge
+	for _, p in otherPositions do
+		local dy = p.y - leadPos.y
+		if math.abs(dy) <= 7 then
+			local dx = p.x - leadPos.x
+			local dz = p.z - leadPos.z
+			local ahead = dx * fx + dz * fz
+			local lat = math.abs(dx * rx + dz * rz)
+			if ahead >= -6 and ahead <= 200 and lat <= 9.5 then
+				local gap = math.max(0, ahead - 28)
+				if gap < minGap then
+					minGap = gap
+				end
+			end
+		end
+	end
+	return minGap
 end
 
 return RailSimulationRules

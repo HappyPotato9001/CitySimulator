@@ -4,15 +4,26 @@
 	Client EnvironmentController applies Lighting / particles.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local CitySeasonRules = require(ReplicatedStorage.Shared.CitySeasonRules)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local EnvironmentService = {}
 
 local dayPhase = 0.35 -- start mid-morning
+local currentDay = 1
 local weatherId = "Clear"
 local weatherTicksLeft = 8
 local manualOverride: string? = nil
@@ -26,13 +37,14 @@ local function pickWeather(): string
 	if manualOverride and VisualConfig.WEATHER[manualOverride] then
 		return manualOverride
 	end
+	local season = CitySeasonRules.resolveSeason(currentDay, dayPhase, weatherId)
 	local total = 0
-	for _, def in VisualConfig.WEATHER do
-		total += def.weight
+	for id, def in VisualConfig.WEATHER do
+		total += def.weight * CitySeasonRules.weatherWeightMultiplier(season.id, id)
 	end
 	local r = math.random() * total
 	for id, def in VisualConfig.WEATHER do
-		r -= def.weight
+		r -= def.weight * CitySeasonRules.weatherWeightMultiplier(season.id, id)
 		if r <= 0 then
 			return id
 		end
@@ -54,6 +66,7 @@ end
 function EnvironmentService.init(remoteMap: any?)
 	remotes = remoteMap
 	dayPhase = 0.35
+	currentDay = 1
 	weatherId = "Clear"
 	weatherTicksLeft = 8
 	manualOverride = nil
@@ -77,7 +90,7 @@ function EnvironmentService.init(remoteMap: any?)
 			broadcast()
 		end
 	end)
-	print("[EnvironmentService] Day/night + weather ready")
+	debugLog("[EnvironmentService] Day/night + weather ready")
 end
 
 function EnvironmentService.setPaused(p: boolean)
@@ -111,7 +124,8 @@ end
 --- Multiplier for tourism arrivals (1 = neutral).
 function EnvironmentService.getTourismMult(): number
 	local def = VisualConfig.WEATHER[weatherId] or VisualConfig.WEATHER.Clear
-	return def.tourismMult or 1
+	local season = CitySeasonRules.resolveSeason(currentDay, dayPhase, weatherId)
+	return (def.tourismMult or 1) * season.tourismMult
 end
 
 --- Small happiness target adjustment from weather (points).
@@ -156,7 +170,10 @@ function EnvironmentService.setManualWeather(id: string?): Types.ActionResult
 end
 
 --- Called once per city sim tick for weather duration / rolls.
-function EnvironmentService.simulationTick(simSpeed: number)
+function EnvironmentService.simulationTick(simSpeed: number, day: number?)
+	if typeof(day) == "number" then
+		currentDay = math.max(1, math.floor(day))
+	end
 	cycleSpeed = math.max(0.25, simSpeed)
 	if manualOverride then
 		weatherId = manualOverride
@@ -179,6 +196,7 @@ end
 
 function EnvironmentService.getSnapshot(): Types.EnvironmentSnapshot
 	local def = VisualConfig.WEATHER[weatherId] or VisualConfig.WEATHER.Clear
+	local season = CitySeasonRules.resolveSeason(currentDay, dayPhase, weatherId)
 	return {
 		dayPhase = math.floor(dayPhase * 1000) / 1000,
 		isNight = EnvironmentService.isNight(),
@@ -195,6 +213,10 @@ function EnvironmentService.getSnapshot(): Types.EnvironmentSnapshot
 		outdoorAmbient = { def.outdoorAmbient.R, def.outdoorAmbient.G, def.outdoorAmbient.B },
 		ticksLeft = weatherTicksLeft,
 		manualOverride = manualOverride ~= nil,
+		seasonId = season.id,
+		seasonName = season.name,
+		temperatureC = season.temperatureC,
+		snowPrecip = season.snowPrecip,
 	}
 end
 

@@ -3,6 +3,15 @@
 	Phase 11 — client mode state machine: Manager / Citizen / Drive / Fly.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
@@ -15,6 +24,7 @@ local StarterGui = game:GetService("StarterGui")
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 
 local CameraController = require(script.Parent.CameraController)
 local InteriorController = require(script.Parent.InteriorController)
@@ -27,7 +37,7 @@ local GameplayModeController = {}
 local player = Players.LocalPlayer
 local remotes: Remotes.RemoteMap
 local mode = "Manager"
-local characterHidden = true
+local sprinting = false
 local aircraftConn: RBXScriptConnection? = nil
 local keys: { [Enum.KeyCode]: boolean } = {}
 local firstPerson = false
@@ -40,15 +50,28 @@ local flightLabel: TextLabel? = nil
 local garagePanel: Frame? = nil
 local citizenPanel: Frame? = nil
 local citizenBody: TextLabel? = nil
+local inspectedCitizenId: string? = nil
 local modeListeners: { (string) -> () } = {}
 local shownCitizenTip = false
+
+local function syncCitizenSpeed()
+	local character = player.Character
+	local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if not hum then
+		return
+	end
+	if mode == "Citizen" and player:GetAttribute("RidingTrainId") == nil and sprinting then
+		hum.WalkSpeed = PlayerScaleRules.PLAYER_SPRINT_SPEED
+	else
+		hum.WalkSpeed = PlayerScaleRules.PLAYER_WALK_SPEED
+	end
+end
 
 local function setCharacterVisible(visible: boolean)
 	local character = player.Character
 	if not character then
 		return
 	end
-	characterHidden = not visible
 	for _, desc in character:GetDescendants() do
 		if desc:IsA("BasePart") then
 			desc.LocalTransparencyModifier = if visible then 0 else 1
@@ -163,16 +186,19 @@ local function updateHud()
 		if ridingTrain or mode == "Manager" then
 			promptLabel.Text = ""
 		elseif mode == "Citizen" then
-			promptLabel.Text = "WASD walk · "
+			promptLabel.Text = "WASD walk · Shift sprint · "
 				.. Keybinds.label("interact")
 				.. " interact · "
 				.. Keybinds.label("mode")
 				.. " Manager"
 		elseif mode == "Drive" then
-			promptLabel.Text = "WASD drive · Space brake · " .. Keybinds.label("interact") .. " exit"
+			promptLabel.Text = "WASD drive · Space handbrake · " .. Keybinds.label("interact") .. " exit"
 		elseif mode == "Fly" then
-			promptLabel.Text = Keybinds.label("throttle") .. " throttle · " .. Keybinds.label("interact") .. " exit"
+			promptLabel.Text = "W/S throttle · A/D yaw · Q/E bank/strafe · I/K pitch · Space/C climb · "
+				.. Keybinds.label("interact")
+				.. " exit"
 		end
+		promptLabel.Visible = promptLabel.Text ~= ""
 	end
 	local bar = if modeHud then modeHud:FindFirstChild("ModeBar") else nil
 	if bar and bar:IsA("GuiObject") then
@@ -231,13 +257,15 @@ function GameplayModeController.inspectNearestCitizen()
 		end)
 		if ok and result and result.ok and result.citizen then
 			local c = result.citizen
+			inspectedCitizenId = c.id
 			if citizenPanel and citizenBody then
 				citizenPanel.Visible = true
 				citizenBody.Text =
 					string.format("%s\nPurpose: %s\nMood: %d / 100\n\n%s", c.displayName, c.purpose, c.mood, c.note)
 			end
-			Notify.push(c.displayName .. " — " .. c.purpose, "info")
+			Notify.push(c.displayName .. " - " .. c.purpose, "info")
 		else
+			inspectedCitizenId = nil
 			Notify.push((result and result.message) or "No citizen nearby", "warning")
 		end
 	end)
@@ -295,7 +323,7 @@ local function buildModeHud()
 
 	modeLabel = Instance.new("TextLabel")
 	modeLabel.Size = UDim2.fromOffset(160, 22)
-	modeLabel.Position = UDim2.new(0, Theme.Space.md, 0, Theme.Layout.topBarHeight + Theme.Space.md)
+	modeLabel.Position = UDim2.fromOffset(Theme.Space.md, Theme.Layout.topBarHeight + Theme.Space.md)
 	modeLabel.BackgroundTransparency = 1
 	modeLabel.TextColor3 = Theme.Colors.accent
 	modeLabel.Font = Theme.Font.bold
@@ -305,13 +333,22 @@ local function buildModeHud()
 	modeLabel.Parent = gui
 
 	promptLabel = Instance.new("TextLabel")
-	promptLabel.Size = UDim2.new(0.5, 0, 0, 20)
-	promptLabel.Position = UDim2.new(0.25, 0, 1, -160)
-	promptLabel.BackgroundTransparency = 1
-	promptLabel.TextColor3 = Theme.Colors.textDim
-	promptLabel.Font = Theme.Font.regular
+	promptLabel.AnchorPoint = Vector2.new(0.5, 1)
+	promptLabel.Size = UDim2.fromOffset(0, 28)
+	promptLabel.AutomaticSize = Enum.AutomaticSize.X
+	promptLabel.Position = UDim2.new(0.5, 0, 1, -78)
+	promptLabel.BackgroundColor3 = Theme.Colors.bgElevated
+	promptLabel.BackgroundTransparency = 0.25
+	promptLabel.TextColor3 = Theme.Colors.text
+	promptLabel.Font = Theme.Font.medium
 	promptLabel.TextSize = Theme.TextSize.sm
 	promptLabel.Text = ""
+	promptLabel.Visible = false
+	Theme.applyCorner(promptLabel, Theme.Radius.sm)
+	local pPad = Instance.new("UIPadding")
+	pPad.PaddingLeft = UDim.new(0, 12)
+	pPad.PaddingRight = UDim.new(0, 12)
+	pPad.Parent = promptLabel
 	promptLabel.Parent = gui
 
 	vehicleHud = Instance.new("Frame")
@@ -378,24 +415,44 @@ local function buildModeHud()
 	gb.Parent = garagePanel
 	local function garageAction(label: string, y: number, fn: () -> ())
 		local b = Components.button(garagePanel, label, label, UDim2.new(1, -16, 0, Theme.Target.minTouch))
-		b.Position = UDim2.new(0, 8, 0, y)
+		b.Position = UDim2.fromOffset(8, y)
 		b.Activated:Connect(fn)
 	end
 	garageAction("Buy personal car", 148, function()
 		task.spawn(function()
-			local r = remotes.PurchaseVehicle:InvokeServer()
+			local ok, r = pcall(function()
+				return remotes.PurchaseVehicle:InvokeServer()
+			end)
+			if not ok then
+				Notify.push("Could not reach server; please try again", "error")
+				return
+			end
 			Notify.push((r and r.message) or "Purchase", if r and r.ok then "success" else "error")
 			refreshGaragePanel()
 			if r and r.ok and r.vehicleId then
-				remotes.EnterVehicle:InvokeServer(r.vehicleId)
-				mode = "Drive"
-				updateHud()
+				local okEnter, enterRes = pcall(function()
+					return remotes.EnterVehicle:InvokeServer(r.vehicleId)
+				end)
+				if okEnter and enterRes and enterRes.ok then
+					mode = "Drive"
+					updateHud()
+				elseif not okEnter then
+					Notify.push("Could not reach server; please try again", "error")
+				elseif enterRes and enterRes.message then
+					Notify.push(enterRes.message, "error")
+				end
 			end
 		end)
 	end)
 	garageAction("Recover vehicle", 198, function()
 		task.spawn(function()
-			local r = remotes.RecoverVehicle:InvokeServer(nil)
+			local ok, r = pcall(function()
+				return remotes.RecoverVehicle:InvokeServer(nil)
+			end)
+			if not ok then
+				Notify.push("Could not reach server; please try again", "error")
+				return
+			end
 			Notify.push((r and r.message) or "Recover", if r and r.ok then "success" else "error")
 			refreshGaragePanel()
 		end)
@@ -434,6 +491,7 @@ local function buildModeHud()
 	local closeC = Components.button(citizenPanel, "CloseCitizen", "Close", UDim2.fromOffset(64, Theme.Target.minTouch))
 	closeC.Position = UDim2.new(1, -72, 1, -52)
 	closeC.Activated:Connect(function()
+		inspectedCitizenId = nil
 		if citizenPanel then
 			citizenPanel.Visible = false
 		end
@@ -441,11 +499,32 @@ local function buildModeHud()
 
 	modeHud = gui
 	updateHud()
+	-- Live-refresh tracked citizen routine status while the inspector panel is open.
+	task.spawn(function()
+		while gui.Parent do
+			task.wait(0.6)
+			if citizenPanel and citizenPanel.Visible and inspectedCitizenId and mode ~= "Manager" then
+				local target = inspectedCitizenId
+				local ok, result = pcall(function()
+					return remotes.QueryCitizen:InvokeServer(target)
+				end)
+				if ok and result and result.ok and result.citizen and citizenBody and inspectedCitizenId == target then
+					local c = result.citizen
+					citizenBody.Text =
+						string.format("%s\nPurpose: %s\nMood: %d / 100\n\n%s", c.displayName, c.purpose, c.mood, c.note)
+				end
+			end
+		end
+	end)
 end
 
 function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y: number, z: number }?)
 	mode = newMode
+	if newMode ~= "Citizen" then
+		sprinting = false
+	end
 	stopAircraftInput()
+	syncCitizenSpeed()
 
 	if newMode == "Manager" then
 		setCharacterVisible(false)
@@ -480,6 +559,7 @@ function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y
 		Notify.push("Citizen mode: walk up to a door or vehicle to interact.", "info")
 	end
 	if citizenPanel and newMode == "Manager" then
+		inspectedCitizenId = nil
 		citizenPanel.Visible = false
 	end
 
@@ -651,7 +731,10 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		end
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			keys[input.KeyCode] = true
-			if Keybinds.matches("mode", input.KeyCode) then
+			if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+				sprinting = true
+				syncCitizenSpeed()
+			elseif Keybinds.matches("mode", input.KeyCode) then
 				if mode == "Manager" then
 					GameplayModeController.requestMode("Citizen")
 				else
@@ -673,6 +756,10 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 	UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			keys[input.KeyCode] = false
+			if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+				sprinting = false
+				syncCitizenSpeed()
+			end
 		end
 	end)
 
@@ -707,18 +794,43 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 
-	-- Speed HUD
+	-- Speed & Flight HUD
 	RunService.RenderStepped:Connect(function()
 		if not speedLabel or mode == "Manager" or mode == "Citizen" then
 			return
 		end
 		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		local seat = if humanoid then humanoid.SeatPart else nil
+		local seatModel = if seat and seat.Parent and seat.Parent:IsA("Model") then seat.Parent else nil
+		if seatModel and seatModel:GetAttribute("VehicleKind") ~= nil then
+			local kind = seatModel:GetAttribute("VehicleKind")
+			local kmhAttr = seatModel:GetAttribute("SpeedKmh")
+			local kmh = if typeof(kmhAttr) == "number" then kmhAttr else 0
+			if kind == "Car" then
+				local gearAttr = seatModel:GetAttribute("Gear")
+				local gear = if typeof(gearAttr) == "string" then gearAttr else "N"
+				speedLabel.Text = string.format("%d km/h · %s", kmh, gear)
+				if flightLabel then
+					flightLabel.Text = ""
+				end
+			else
+				speedLabel.Text = string.format("%d km/h", kmh)
+				if flightLabel then
+					local readout = seatModel:GetAttribute("AircraftReadout")
+					flightLabel.Text = if typeof(readout) == "string" then readout else ""
+				end
+			end
+			return
+		end
 		local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
 		if hrp and hrp:IsA("BasePart") then
-			local spd = hrp.AssemblyLinearVelocity.Magnitude
-			speedLabel.Text = string.format("%.0f studs/s", spd)
+			local spd = math.floor(hrp.AssemblyLinearVelocity.Magnitude * 1.65 + 0.5)
+			speedLabel.Text = string.format("%d km/h", spd)
 			if flightLabel then
-				flightLabel.Text = string.format("Alt %.0f", hrp.Position.Y)
+				flightLabel.Text = if mode == "Fly"
+					then string.format("Alt %d ft", math.floor(hrp.Position.Y * 3.28))
+					else ""
 			end
 		end
 	end)
@@ -728,7 +840,7 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
 	end)
 
-	print("[GameplayModeController] Mode loop ready (M / F / mode bar)")
+	debugLog("[GameplayModeController] Mode loop ready (M / F / mode bar)")
 end
 
 return GameplayModeController

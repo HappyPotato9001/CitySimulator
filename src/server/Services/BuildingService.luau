@@ -4,8 +4,18 @@
 	Phase 2: gradual population/jobs, demand-gated growth, levels 1–5.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CityLotRules = require(ReplicatedStorage.Shared.CityLotRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -38,11 +48,6 @@ local utilityStressTicks: { [string]: number } = {}
 
 local function buildingsFolder(): Folder
 	return MapService.getFolder(Config.FOLDER_BUILDINGS)
-end
-
-local function levelCapacity(level: number): number
-	local info = Config.BUILDING_LEVELS[level]
-	return if info then info.capacity else 0
 end
 
 local function demandFor(zoneType: Types.ZoneType): number
@@ -94,9 +99,6 @@ local function updateLotIndicator(x: number, z: number, status: Types.BuildingSt
 		existing:Destroy()
 		lotIndicators[key] = nil
 	end
-	if not status or status == "Ok" then
-		return
-	end
 
 	local zonesFolder = MapService.getFolder(Config.FOLDER_ZONES)
 	local zonePart: Instance? = nil
@@ -106,14 +108,54 @@ local function updateLotIndicator(x: number, z: number, status: Types.BuildingSt
 			break
 		end
 	end
-	if not zonePart or not zonePart:IsA("BasePart") then
+	if zonePart and zonePart:IsA("BasePart") then
+		local oldHatch = zonePart:FindFirstChild("GrowthHatch")
+		if oldHatch then
+			oldHatch:Destroy()
+		end
+		if not status then
+			zonePart.Transparency = Config.ZONE_TRANSPARENCY
+			zonePart:SetAttribute("GrowthReady", false)
+			return
+		elseif status == "Ok" then
+			-- Grow-ready empty lot: brighter pad + thin hatch (CS2 "waiting to develop")
+			zonePart.Transparency = math.max(0.28, Config.ZONE_TRANSPARENCY - 0.22)
+			zonePart:SetAttribute("GrowthReady", true)
+			local hatch = Instance.new("Part")
+			hatch.Name = "GrowthHatch"
+			hatch.Anchored = true
+			hatch.CanCollide = false
+			hatch.CanQuery = false
+			hatch.CastShadow = false
+			hatch.Material = Enum.Material.SmoothPlastic
+			hatch.Color = zonePart.Color:Lerp(Color3.new(1, 1, 1), 0.35)
+			hatch.Transparency = 0.4
+			hatch.Size = Vector3.new(Config.GRID_SIZE * 0.22, 0.08, Config.GRID_SIZE * 0.72)
+			hatch.CFrame = zonePart.CFrame * CFrame.new(0, 0.08, 0) * CFrame.Angles(0, math.rad(28), 0)
+			hatch.Parent = zonePart
+			return
+		elseif status == "NoDemand" then
+			-- Dim pad only — no [D] billboard (matches suppressed building NoDemand chrome)
+			zonePart.Transparency = math.min(0.78, Config.ZONE_TRANSPARENCY + 0.18)
+			zonePart:SetAttribute("GrowthReady", false)
+			return
+		else
+			zonePart.Transparency = Config.ZONE_TRANSPARENCY
+			zonePart:SetAttribute("GrowthReady", false)
+		end
+	elseif not status or status == "Ok" then
+		return
+	end
+
+	if not zonePart or not zonePart:IsA("BasePart") or status == "Ok" or status == "NoDemand" then
 		return
 	end
 
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "LotStatus"
-	bb.Size = Config.STATUS_INDICATOR_SIZE
-	bb.StudsOffset = Vector3.new(0, 3, 0)
+	bb.MaxDistance = 95
+	bb.Size = UDim2.fromOffset(22, 22)
+	bb.StudsOffset = Vector3.new(0, 2.5, 0)
 	bb.AlwaysOnTop = true
 	bb.Adornee = zonePart
 	bb.Parent = zonePart
@@ -121,7 +163,7 @@ local function updateLotIndicator(x: number, z: number, status: Types.BuildingSt
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundColor3 = Config.STATUS_COLORS[status] or Color3.new(1, 0, 0)
-	label.BackgroundTransparency = 0.1
+	label.BackgroundTransparency = 0.08
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.Font = Enum.Font.GothamBold
 	label.TextScaled = true
@@ -129,8 +171,12 @@ local function updateLotIndicator(x: number, z: number, status: Types.BuildingSt
 	label.Text = statusLabel(status)
 
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.2, 0)
+	corner.CornerRadius = UDim.new(0.28, 0)
 	corner.Parent = label
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(16, 20, 26)
+	stroke.Thickness = 1.5
+	stroke.Parent = label
 	label.Parent = bb
 	lotIndicators[key] = bb
 end
@@ -193,7 +239,7 @@ function BuildingService.init()
 		industrial = Config.DEMAND_BASE,
 	}
 	cachedHappiness = Config.HAPPINESS_BASE
-	print("[BuildingService] Ready")
+	debugLog("[BuildingService] Ready")
 end
 
 function BuildingService.getNextId(): number
@@ -251,7 +297,9 @@ end
 
 --- Aggregate city stats from the building registry (no Workspace scan).
 function BuildingService.computeAggregates(): Types.CityAggregates
+	local issues: { [string]: CityLotRules.ServiceIssue } = {}
 	local agg: Types.CityAggregates = {
+		serviceIssues = issues,
 		population = 0,
 		residentialCapacity = 0,
 		residentialOccupied = 0,
@@ -290,6 +338,20 @@ function BuildingService.computeAggregates(): Types.CityAggregates
 		end
 		if hasBuildingRoadAccess(data) then
 			roadOk += 1
+		else
+			CityLotRules.recordIssue(issues, "Road", data.x, data.z, data.occupied, false)
+		end
+		local utility = data.utilities
+		if utility then
+			if utility.powerDemand > 0 and not utility.powerSupplied then
+				CityLotRules.recordIssue(issues, "Power", data.x, data.z, data.occupied, utility.powerConnected)
+			end
+			if utility.waterDemand > 0 and not utility.waterSupplied then
+				CityLotRules.recordIssue(issues, "Water", data.x, data.z, data.occupied, utility.waterConnected)
+			end
+			if utility.sewageOutput > 0 and not utility.sewageCollected then
+				CityLotRules.recordIssue(issues, "Sewage", data.x, data.z, data.occupied, utility.sewageConnected)
+			end
 		end
 
 		if data.zoneType == "Residential" then
@@ -569,6 +631,7 @@ function BuildingService.placeOfficeTower(_player: Player, x: number, z: number,
 	end
 	model.Parent = buildingsFolder()
 	buildingModels[id] = model
+	BuildingVisualFactory.updateStatus(model, data)
 	recountToEconomy()
 	return {
 		ok = true,
@@ -576,6 +639,17 @@ function BuildingService.placeOfficeTower(_player: Player, x: number, z: number,
 		cost = cost,
 		money = EconomyService.getMoney(),
 	}
+end
+
+function BuildingService.describeEmptyLot(x: number, z: number, zoneType: Types.ZoneType): string
+	local status = computeStatus(x, z, zoneType, nil)
+	if status == "NoRoad" then
+		return "Needs road access. Build a side street next to this lot."
+	end
+	if status == "NoDemand" then
+		return "Demand is low. Check the Demand panel before zoning more of this type."
+	end
+	return "Eligible to grow. Keep the simulation running."
 end
 
 function BuildingService.spawnBuilding(
@@ -643,11 +717,23 @@ function BuildingService.spawnBuilding(
 	ZoningService.setBuildingId(x, z, id)
 	updateLotIndicator(x, z, nil)
 	rebuildVisual(data)
+	local model = buildingModels[id]
+	if model then
+		BuildingVisualFactory.playBirthEffect(model)
+	end
 	recountToEconomy()
 	return data
 end
 
 function BuildingService.tryUpgrade(data: Types.BuildingData): boolean
+	if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT and data.zoneType == "Residential" then
+		local zoning = require(script.Parent.ZoningService)
+		local lot = zoning.getZone(data.x, data.z)
+		local limit = CityLotRules.levelLimit(if lot then lot.density else nil, true)
+		if limit and data.level >= limit then
+			return false
+		end
+	end
 	if data.level >= Config.BUILDING_MAX_LEVEL then
 		return false
 	end
@@ -940,14 +1026,15 @@ function BuildingService.growthTick()
 			updateLotIndicator(lot.x, lot.z, "NoDemand")
 			continue
 		end
-		updateLotIndicator(lot.x, lot.z, nil)
+		updateLotIndicator(lot.x, lot.z, "Ok")
 
 		local chance = Config.GROW_BASE_CHANCE * (d / 100)
 		if
 			FirstCityRules.firstHome(lot.zoneType == "Residential", homes, d, Config.FIRST_HOME_MIN_DEMAND)
 			or math.random() <= chance
 		then
-			if BuildingService.spawnBuilding(lot.x, lot.z, lot.zoneType, 1) then
+			local level = CityLotRules.initialLevel(lot.density, ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT)
+			if BuildingService.spawnBuilding(lot.x, lot.z, lot.zoneType, level) then
 				grown += 1
 				if lot.zoneType == "Residential" then
 					homes += 1

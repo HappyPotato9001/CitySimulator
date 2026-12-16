@@ -4,6 +4,15 @@
 	Uses only Phase 2-available factors (no fake police/power/water).
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -34,7 +43,7 @@ function HappinessService.init()
 	happiness = Config.HAPPINESS_BASE
 	reasons = {}
 	lastFactors = {}
-	print("[HappinessService] Ready")
+	debugLog("[HappinessService] Ready")
 end
 
 function HappinessService.get(): number
@@ -65,6 +74,9 @@ function HappinessService.compute(
 		weatherHappinessDelta: number?,
 		cleanliness: number?,
 		crimeRisk: number?,
+		policyHappinessDelta: number?,
+		educationLevel: number?,
+		activeEvent: string?,
 	}?
 ): number
 	local newReasons: { string } = {}
@@ -164,6 +176,24 @@ function HappinessService.compute(
 		table.insert(newReasons, "Severe weather lowering mood")
 	elseif weatherDelta < 0 then
 		table.insert(newReasons, "Poor weather slightly reducing satisfaction")
+	elseif weatherDelta >= 3 then
+		local activeEvent = if extras and typeof(extras.activeEvent) == "string" then extras.activeEvent else ""
+		if activeEvent ~= "" then
+			table.insert(newReasons, activeEvent .. " boosting city morale")
+		else
+			table.insert(newReasons, "Pleasant weather lifting citizen spirits")
+		end
+	end
+
+	local eduDelta = 0
+	if extras and typeof(extras.educationLevel) == "number" then
+		local edu = math.clamp(extras.educationLevel, 0, 100)
+		eduDelta = math.clamp((edu - 35) / 65, -0.5, 1) * 4
+		if edu >= 70 then
+			table.insert(newReasons, "Strong schools lifting family optimism")
+		elseif edu < 25 and agg.population > 15 then
+			table.insert(newReasons, "Low education access holding families back")
+		end
 	end
 
 	local envBonus = 0
@@ -180,6 +210,8 @@ function HappinessService.compute(
 		end
 	end
 
+	local policyBonus = if extras and extras.policyHappinessDelta then extras.policyHappinessDelta else 0
+
 	table.insert(factors, { label = "Employment", delta = employmentScore })
 	table.insert(factors, { label = "Housing", delta = housingScore })
 	table.insert(factors, { label = "Taxes", delta = taxScore })
@@ -188,7 +220,11 @@ function HappinessService.compute(
 	table.insert(factors, { label = "Transit", delta = transitBonus })
 	table.insert(factors, { label = "Tourism pride", delta = tourBonus })
 	table.insert(factors, { label = "Environment", delta = envBonus })
+	if math.abs(eduDelta) >= 0.3 then
+		table.insert(factors, { label = "Education", delta = eduDelta })
+	end
 	table.insert(factors, { label = "Weather", delta = weatherDelta })
+	table.insert(factors, { label = "Policies & development", delta = policyBonus })
 	table.insert(factors, { label = "Utilities", delta = -utilPen })
 	table.insert(factors, { label = "Congestion", delta = -congPenalty })
 	table.insert(factors, { label = "Services", delta = -servicePen })
@@ -202,7 +238,9 @@ function HappinessService.compute(
 		+ transitBonus
 		+ tourBonus
 		+ envBonus
+		+ eduDelta
 		+ weatherDelta
+		+ policyBonus
 		- utilPen
 		- congPenalty
 		- servicePen

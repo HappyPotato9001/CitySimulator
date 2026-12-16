@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local GridService = require(script.Parent.GridService)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local FacadeStyle = require(ReplicatedStorage.Shared.FacadeStyle)
 
 local Architecture = {}
@@ -19,7 +20,7 @@ local entrances: { [string]: PublicEntrance } = {}
 local beforeRemove: ((string) -> ())? = nil
 local directions = { Vector3.zAxis, Vector3.xAxis, -Vector3.zAxis, -Vector3.xAxis }
 
-local function roadDirection(x: number, z: number, footprint: number): Vector3
+function Architecture.roadDirection(x: number, z: number, footprint: number): Vector3
 	for distance = 1, 4 do
 		for _, direction in directions do
 			for edge = 0, footprint - 1 do
@@ -38,6 +39,10 @@ local function roadDirection(x: number, z: number, footprint: number): Vector3
 		end
 	end
 	return directions[1]
+end
+
+local function roadDirection(x: number, z: number, footprint: number): Vector3
+	return Architecture.roadDirection(x, z, footprint)
 end
 
 function Architecture.getEntrance(id: string): PublicEntrance?
@@ -79,11 +84,13 @@ function Architecture.addEntrance(
 	end
 	local direction = roadDirection(x, z, 1)
 	local depth = if direction.X == 0 then body.Size.Z else body.Size.X
-	local height = math.min(body.Size.Y * 0.62, 2.8)
-	local center = body.Position + direction * (depth / 2 + 0.12) + Vector3.new(0, (height - body.Size.Y) / 2, 0)
+	local span = if direction.X == 0 then body.Size.X else body.Size.Z
+	local height = math.min(body.Size.Y - 0.5, PlayerScaleRules.PUBLIC_DOOR_HEIGHT)
+	local doorW = math.min(span - 0.8, PlayerScaleRules.PUBLIC_DOOR_WIDTH)
+	local center = body.CFrame.Position + direction * (depth / 2 + 0.12) + Vector3.new(0, (height - body.Size.Y) / 2, 0)
 	local leaf = Instance.new("Part")
 	leaf.Name = "Entrance"
-	leaf.Size = Vector3.new(1.8, height, 0.18)
+	leaf.Size = Vector3.new(doorW, height, 0.18)
 	leaf.CFrame = CFrame.lookAlong(center, direction)
 	leaf.Color = Color3.fromRGB(53, 85, 92)
 	leaf.Material = Enum.Material.Metal
@@ -93,8 +100,8 @@ function Architecture.addEntrance(
 	leaf.CanTouch = false
 	local frame = leaf:Clone()
 	frame.Name = "Entrance frame"
-	frame.Size = leaf.Size + Vector3.new(0.26, 0.15, 0)
-	frame.CFrame = leaf.CFrame * CFrame.new(0, 0.075, 0.045)
+	frame.Size = leaf.Size + Vector3.new(0.42, 0.24, 0)
+	frame.CFrame = leaf.CFrame * CFrame.new(0, 0.12, 0.045)
 	frame.Color = Color3.fromRGB(192, 181, 151)
 	frame.Parent = model
 	leaf.Parent = model
@@ -153,7 +160,8 @@ function Architecture.decorate(
 		return
 	end
 	local direction = facing or roadDirection(x, z, footprint)
-	local front = CFrame.lookAlong(body.Position, direction)
+	local bodyPosition = body.CFrame.Position
+	local front = CFrame.lookAlong(bodyPosition, direction)
 	local width = if direction.X == 0 then body.Size.X else body.Size.Z
 	local depth = if direction.X == 0 then body.Size.Z else body.Size.X
 	local height = body.Size.Y
@@ -190,19 +198,21 @@ function Architecture.decorate(
 	)
 	if category ~= "Park" then
 		local entrance = model:FindFirstChild("Entrance")
-		local entryHeight = if entrance and entrance:IsA("BasePart")
-			then entrance.Size.Y
-			else math.min(2.4, height * 0.5)
+		local doorTop = if entrance and entrance:IsA("BasePart")
+			then entrance.CFrame.Position.Y - bodyPosition.Y + entrance.Size.Y / 2
+			else -height / 2 + math.min(height - 0.8, PlayerScaleRules.DOOR_HEIGHT)
 		local porch = category == "Residential" and level <= 2
 		local awning = category == "Commercial"
-		local canopy = CFrame.new(0, -height / 2 + entryHeight + 0.45, facadeZ - 0.24)
-		detail(
-			"Canopy",
-			Vector3.new(width * (if awning then 0.58 else 0.32), 0.16, 0.72),
-			canopy * CFrame.Angles(if porch or awning then math.rad(-12) else 0, 0, 0),
-			if porch then dark else accent,
-			if porch then Enum.Material.Slate elseif awning then Enum.Material.Fabric else Enum.Material.Metal
-		)
+		local canopy = CFrame.new(0, doorTop + 0.58, facadeZ - 0.24)
+		if not model:FindFirstChild("Awning") then
+			detail(
+				"Canopy",
+				Vector3.new(width * (if awning then 0.58 else 0.36), 0.16, 0.62),
+				canopy * CFrame.Angles(if porch or awning then math.rad(-12) else 0, 0, 0),
+				if porch then dark else accent,
+				if porch then Enum.Material.Slate elseif awning then Enum.Material.Fabric else Enum.Material.Metal
+			)
+		end
 		if category == "Industrial" then
 			for bay = -1, 1 do
 				detail(
@@ -222,12 +232,33 @@ function Architecture.decorate(
 				Enum.Material.Metal
 			)
 		end
+		local public = model:GetAttribute("PublicEntranceId") ~= nil
+		local groundHeight = model:GetAttribute("InteriorGroundHeight")
+		local storeys = model:GetAttribute("Storeys")
+		if public and typeof(groundHeight) == "number" and typeof(storeys) == "number" and storeys > 1 then
+			local upperHeight = (height - groundHeight) / (storeys - 1)
+			for floor = 1, storeys - 1 do
+				local bay = detail(
+					"Upper glazing",
+					Vector3.new(width * 0.62, 2.35, 0.12),
+					CFrame.new(0, -height / 2 + groundHeight + (floor - 0.48) * upperHeight, facadeZ),
+					accent,
+					Enum.Material.Glass
+				)
+				bay:SetAttribute("WindowGlow", true)
+				bay:AddTag("CityWindowGlow")
+			end
+		end
 		if (quality or 2) > 1 then
 			for _, side in { -1, 1 } do
 				local bay = detail(
 					"Glazed bay",
 					Vector3.new(width * 0.16, math.min(height * 0.24, 1.5), 0.11),
-					CFrame.new(side * width * 0.34, height * 0.12, facadeZ - 0.07),
+					CFrame.new(
+						side * width * 0.34,
+						if public then -height / 2 + 3.65 else height * 0.12,
+						facadeZ - 0.07
+					),
 					accent,
 					Enum.Material.Glass
 				)
@@ -236,10 +267,11 @@ function Architecture.decorate(
 			end
 		end
 		if category ~= "Residential" then
+			local plaqueY = if public then doorTop + 1.14 else math.max(height / 2 - 0.5, doorTop + 1.45)
 			local plaque = detail(
 				"Street sign",
-				Vector3.new(width * 0.42, 0.4, 0.08),
-				CFrame.new(0, height / 2 - 0.48, facadeZ - 0.14),
+				Vector3.new(width * 0.42, 0.42, 0.08),
+				CFrame.new(0, plaqueY, facadeZ - 0.14),
 				dark,
 				Enum.Material.Metal
 			)

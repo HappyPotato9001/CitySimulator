@@ -16,6 +16,7 @@ local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
+local StreetPlanningRules = require(ReplicatedStorage.Shared.StreetPlanningRules)
 local MegaProjectConfig = require(ReplicatedStorage.Shared.MegaProjectConfig)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 
@@ -65,22 +66,15 @@ local CATEGORY_ORDER: { CategoryId } = {
 	"Select",
 	"Roads",
 	"Zoning",
-	"Buildings",
 	"Electricity",
 	"Water",
 	"Services",
 	"Transit",
 	"Landscaping",
 	"Districts",
-	"Demolish",
+	"Buildings",
 	"Terrain",
-}
-
-local QUICK_CATEGORIES: { [CategoryId]: boolean } = {
-	Select = true,
-	Roads = true,
-	Zoning = true,
-	Buildings = true,
+	"Demolish",
 }
 
 local function buildCatalog(): { [CategoryId]: { ToolEntry } }
@@ -94,7 +88,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = def.costPerCell,
 				hint = "Drag to place · $/cell",
 				swatch = def.color,
-				glyph = "═",
+				glyph = "RD",
 				roadType = id,
 			})
 		end
@@ -105,7 +99,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		cost = nil,
 		hint = "Click existing road",
 		swatch = Theme.Colors.accent,
-		glyph = "↑",
+		glyph = "UP",
 	})
 	table.insert(roads, {
 		tool = "TrafficLight",
@@ -113,7 +107,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		cost = RoadCatalog.TRAFFIC_LIGHT_COST,
 		hint = "Place at intersection",
 		swatch = Theme.Colors.toolTrafficLight,
-		glyph = "●",
+		glyph = "TL",
 	})
 	table.insert(roads, {
 		tool = "StopSign",
@@ -121,7 +115,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		cost = RoadCatalog.STOP_SIGN_COST,
 		hint = "Place at intersection",
 		swatch = Theme.Colors.toolStopSign,
-		glyph = "■",
+		glyph = "SS",
 	})
 
 	local buildings: { ToolEntry } = {}
@@ -134,7 +128,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = def.cost,
 				hint = "Attraction",
 				swatch = def.color,
-				glyph = "⌂",
+				glyph = "AT",
 			})
 		end
 	end
@@ -144,7 +138,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		cost = EconomyConfig.CONNECTION_COST,
 		hint = "Trade connection",
 		swatch = Theme.Colors.toolRegionalGate,
-		glyph = "⇄",
+		glyph = "GT",
 	})
 	local megaMap = {
 		{ tool = "MegaCentralPark", kind = "CentralPark" },
@@ -162,18 +156,18 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = def.cost,
 				hint = "Mega-project",
 				swatch = def.color,
-				glyph = "★",
+				glyph = "MG",
 			})
 		end
 	end
 	if ReleaseConfig.ENABLE_LARGE_BUILDINGS then
 		table.insert(buildings, {
 			tool = "OfficeTower2x2",
-			title = "Office Tower (2×2)",
+			title = "Office Tower (2x2)",
 			cost = Config.ZONE_COST_PER_CELL * 4,
 			hint = "Commercial zoning · road frontage · [ ] rotate",
 			swatch = Theme.Colors.toolOfficeTower,
-			glyph = "▥",
+			glyph = "TW",
 		})
 	end
 
@@ -184,7 +178,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = TrafficConfig.BUS_STOP_COST,
 			hint = "Place on road edge",
 			swatch = TrafficConfig.BUS_STOP_COLOR,
-			glyph = "B",
+			glyph = "BS",
 		},
 		{
 			tool = "BusRoute",
@@ -192,7 +186,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = TrafficConfig.ROUTE_CREATE_COST,
 			hint = "Click stops, then Create",
 			swatch = TrafficConfig.BUS_STOP_COLOR,
-			glyph = "⇄",
+			glyph = "BR",
 		},
 	}
 	if ReleaseConfig.ENABLE_TRAINS then
@@ -202,7 +196,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 0,
 			hint = "3-cell track · [ ] rotate",
 			swatch = Color3.fromRGB(17, 111, 113),
-			glyph = "═",
+			glyph = "TK",
 		})
 		table.insert(transit, {
 			tool = "RailCurveLeft",
@@ -210,7 +204,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 0,
 			hint = "Left curve · [ ] rotate",
 			swatch = Color3.fromRGB(17, 111, 113),
-			glyph = "╔",
+			glyph = "CL",
 		})
 		table.insert(transit, {
 			tool = "RailCurveRight",
@@ -218,21 +212,21 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 0,
 			hint = "Right curve · [ ] rotate",
 			swatch = Color3.fromRGB(17, 111, 113),
-			glyph = "╗",
+			glyph = "CR",
 		})
 		table.insert(transit, {
 			tool = "RailStation",
 			title = "Train Halt",
 			cost = 0,
-			hint = "5×14 station · [ ] rotate",
+			hint = "5x14 station · [ ] rotate",
 			swatch = Color3.fromRGB(245, 178, 56),
-			glyph = "T",
+			glyph = "ST",
 		})
 		table.insert(transit, {
 			tool = "RailThroughStation",
 			title = "Through Station",
 			cost = 0,
-			hint = "7×14 dual station · [ ] rotate",
+			hint = "7x14 dual station · [ ] rotate",
 			swatch = Color3.fromRGB(245, 178, 56),
 			glyph = "TT",
 		})
@@ -240,17 +234,17 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "RailTerminal",
 			title = "Train Terminal",
 			cost = 0,
-			hint = "7×14 terminus · [ ] rotate",
+			hint = "7x14 terminus · [ ] rotate",
 			swatch = Color3.fromRGB(215, 118, 42),
-			glyph = "⛉",
+			glyph = "TM",
 		})
 		table.insert(transit, {
 			tool = "RailDepot",
 			title = "Train Depot",
 			cost = 0,
-			hint = "7×14 yard & shed · [ ] rotate",
+			hint = "7x14 yard & shed · [ ] rotate",
 			swatch = Color3.fromRGB(168, 128, 72),
-			glyph = "⛍",
+			glyph = "DP",
 		})
 		table.insert(transit, {
 			tool = "RailCrossing",
@@ -258,7 +252,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 0,
 			hint = "Road-rail crossing · [ ] rotate",
 			swatch = Color3.fromRGB(215, 48, 42),
-			glyph = "✕",
+			glyph = "XN",
 		})
 		table.insert(transit, {
 			tool = "RailSpawnTrain",
@@ -266,7 +260,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 0,
 			hint = "Click placed station or track",
 			swatch = Theme.Colors.accent,
-			glyph = "▶",
+			glyph = "GO",
 		})
 	end
 
@@ -277,9 +271,20 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			cost = 75,
 			hint = "Decorative tree",
 			swatch = Theme.Colors.toolTree,
-			glyph = "♣",
+			glyph = "TR",
 		},
 	}
+
+	if ReleaseConfig.ENABLE_STREETS_PILOT then
+		table.insert(roads, {
+			tool = "ParkingLot",
+			title = "Parking Lot",
+			cost = StreetPlanningRules.LOT_PRICE,
+			hint = string.format("%d spaces · place beside a street", StreetPlanningRules.LOT_SPACES),
+			swatch = Theme.Colors.accent,
+			glyph = "P",
+		})
+	end
 
 	local services: { ToolEntry } = {}
 	for _, kind in ServiceConfig.PLACEABLE_ORDER do
@@ -296,6 +301,44 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 		end
 	end
 
+	local zoning: { ToolEntry } = {
+		{
+			tool = "ZoneResidential",
+			title = if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT then "Detached homes" else "Residential",
+			cost = Config.ZONE_COST_PER_CELL,
+			hint = "Drag to zone · $/cell",
+			swatch = Theme.Colors.zoneRes,
+			glyph = "R",
+		},
+		{
+			tool = "ZoneCommercial",
+			title = "Commercial",
+			cost = Config.ZONE_COST_PER_CELL,
+			hint = "Drag to zone · $/cell",
+			swatch = Theme.Colors.zoneCom,
+			glyph = "C",
+		},
+		{
+			tool = "ZoneIndustrial",
+			title = "Industrial",
+			cost = Config.ZONE_COST_PER_CELL,
+			hint = "Drag to zone · $/cell",
+			swatch = Theme.Colors.zoneInd,
+			glyph = "I",
+		},
+	}
+
+	if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT then
+		table.insert(zoning, 2, {
+			tool = "ZoneApartments",
+			title = "Apartments",
+			cost = Config.ZONE_COST_PER_CELL,
+			hint = "Medium density · more residents",
+			swatch = Theme.Colors.zoneRes,
+			glyph = "A",
+		})
+	end
+
 	return {
 		Select = {
 			{
@@ -304,36 +347,11 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Click tiles to inspect",
 				swatch = Theme.Colors.accentMuted,
-				glyph = "◇",
+				glyph = "IN",
 			},
 		},
 		Roads = roads,
-		Zoning = {
-			{
-				tool = "ZoneResidential",
-				title = "Residential",
-				cost = Config.ZONE_COST_PER_CELL,
-				hint = "Drag to zone · $/cell",
-				swatch = Theme.Colors.zoneRes,
-				glyph = "R",
-			},
-			{
-				tool = "ZoneCommercial",
-				title = "Commercial",
-				cost = Config.ZONE_COST_PER_CELL,
-				hint = "Drag to zone · $/cell",
-				swatch = Theme.Colors.zoneCom,
-				glyph = "C",
-			},
-			{
-				tool = "ZoneIndustrial",
-				title = "Industrial",
-				cost = Config.ZONE_COST_PER_CELL,
-				hint = "Drag to zone · $/cell",
-				swatch = Theme.Colors.zoneInd,
-				glyph = "I",
-			},
-		},
+		Zoning = zoning,
 		Buildings = buildings,
 		Transit = transit,
 		Landscaping = landscaping,
@@ -344,7 +362,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = UtilityConfig.POWER_LINE_COST,
 				hint = "Drag conduit · $/cell",
 				swatch = UtilityConfig.POWER_LINE_COLOR,
-				glyph = "⚡",
+				glyph = "PW",
 			},
 			{
 				tool = "SmallPowerPlant",
@@ -352,7 +370,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = UtilityConfig.FACILITIES.SmallPowerPlant.cost,
 				hint = "Power plant",
 				swatch = UtilityConfig.FACILITIES.SmallPowerPlant.color,
-				glyph = "P",
+				glyph = "P1",
 			},
 			{
 				tool = "LargePowerPlant",
@@ -360,7 +378,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = UtilityConfig.FACILITIES.LargePowerPlant.cost,
 				hint = "Power plant",
 				swatch = UtilityConfig.FACILITIES.LargePowerPlant.color,
-				glyph = "P",
+				glyph = "P2",
 			},
 			{
 				tool = "Substation",
@@ -368,7 +386,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = UtilityConfig.FACILITIES.Substation.cost,
 				hint = "Distribution",
 				swatch = UtilityConfig.FACILITIES.Substation.color,
-				glyph = "S",
+				glyph = "SB",
 			},
 		},
 		Water = {
@@ -418,7 +436,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = UtilityConfig.FACILITIES.SewagePlant.cost,
 				hint = "Treatment",
 				swatch = UtilityConfig.FACILITIES.SewagePlant.color,
-				glyph = "P",
+				glyph = "SP",
 			},
 		},
 		Services = services,
@@ -429,7 +447,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Paint cells",
 				swatch = Theme.Colors.accent,
-				glyph = "▣",
+				glyph = "DS",
 			},
 			{
 				tool = "DistrictErase",
@@ -437,7 +455,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Remove paint",
 				swatch = Theme.Colors.textMuted,
-				glyph = "⌫",
+				glyph = "ER",
 			},
 		},
 		Demolish = {
@@ -447,7 +465,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Click to remove",
 				swatch = Theme.Colors.danger,
-				glyph = "✕",
+				glyph = "DM",
 			},
 		},
 		Terrain = {
@@ -457,7 +475,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Brush terrain",
 				swatch = Theme.Colors.toolTerrainRaise,
-				glyph = "▲",
+				glyph = "UP",
 			},
 			{
 				tool = "TerrainLower",
@@ -465,7 +483,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Brush terrain",
 				swatch = Theme.Colors.toolTerrainLower,
-				glyph = "▼",
+				glyph = "DN",
 			},
 			{
 				tool = "TerrainFlatten",
@@ -473,7 +491,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Level brush",
 				swatch = Theme.Colors.toolTerrainFlatten,
-				glyph = "▬",
+				glyph = "FL",
 			},
 			{
 				tool = "TerrainSmooth",
@@ -481,7 +499,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				cost = nil,
 				hint = "Average brush",
 				swatch = Theme.Colors.toolTerrainSmooth,
-				glyph = "~",
+				glyph = "SM",
 			},
 		},
 	}
@@ -506,7 +524,11 @@ function ConstructionDock.mount(
 	opts: {
 		onBusRouteCreate: (() -> ())?,
 		onDistrictCreate: (() -> ())?,
+		onDistrictOverview: (() -> ())?,
 		onRailLinesToggle: (() -> ())?,
+		onUndo: (() -> ())?,
+		onRedo: (() -> ())?,
+		onCitizenMode: (() -> ())?,
 	}?
 ): DockApi
 	local catalog = buildCatalog()
@@ -538,7 +560,7 @@ function ConstructionDock.mount(
 	dock.Position = UDim2.fromScale(0.5, 0)
 	local dockSize = dock:FindFirstChildOfClass("UISizeConstraint")
 	if dockSize then
-		dockSize.MaxSize = Vector2.new(420, Theme.Layout.toolbarHeight)
+		dockSize.MaxSize = Vector2.new(1040, Theme.Layout.toolbarHeight)
 	end
 	dock.ClipsDescendants = true
 	local categoryScroll = Instance.new("ScrollingFrame")
@@ -552,10 +574,14 @@ function ConstructionDock.mount(
 	categoryScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
 	categoryScroll.CanvasSize = UDim2.new()
 	categoryScroll.Parent = dock
+	local scrollPad = Instance.new("UIPadding")
+	scrollPad.PaddingLeft = UDim.new(0, 6)
+	scrollPad.PaddingRight = UDim.new(0, 6)
+	scrollPad.Parent = categoryScroll
 	local dockLayout = Instance.new("UIListLayout")
 	dockLayout.FillDirection = Enum.FillDirection.Horizontal
 	dockLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	dockLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	dockLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	dockLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	dockLayout.Padding = UDim.new(0, Theme.Space.xs)
 	dockLayout.Parent = categoryScroll
@@ -564,9 +590,14 @@ function ConstructionDock.mount(
 		root,
 		"ContextPanel",
 		UDim2.new(1, 0, 0, Theme.Layout.contextPanelHeight),
-		UDim2.fromOffset(0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
+		UDim2.new(0.5, 0, 0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
 		true
 	)
+	context.AnchorPoint = Vector2.new(0.5, 0)
+	local contextBounds = Instance.new("UISizeConstraint")
+	contextBounds.MaxSize = Vector2.new(880, Theme.Layout.contextPanelHeight)
+	contextBounds.MinSize = Vector2.new(260, Theme.Layout.contextPanelHeight)
+	contextBounds.Parent = context
 	context.Visible = false
 	Theme.applyPadding(context, Theme.Space.sm)
 
@@ -578,18 +609,53 @@ function ConstructionDock.mount(
 
 	local helpWidth = Theme.Target.minTouch + Theme.Space.lg
 	local closeWidth = Theme.Target.minTouch + Theme.Space.xl
-	local headerActionsWidth = helpWidth + closeWidth + Theme.Space.sm
-	local contextTitle = Components.label(contextHeader, "Title", "Tools", UDim2.new(1, -headerActionsWidth, 1, 0))
+	local contextTitle = Components.label(contextHeader, "Title", "Tools", UDim2.fromScale(1, 1))
 	contextTitle.Font = Theme.Font.bold
 	contextTitle.TextSize = Theme.TextSize.lg
 	contextTitle.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local cancelBtn =
 		Components.button(contextHeader, "Cancel", "Close", UDim2.fromOffset(closeWidth, Theme.Target.minTouch))
-	cancelBtn.Position = UDim2.new(1, -closeWidth, 0, 0)
 	local help =
 		Components.button(contextHeader, "ToolHelp", "Help", UDim2.fromOffset(helpWidth, Theme.Target.minTouch))
-	help.Position = UDim2.new(1, -headerActionsWidth, 0, 0)
+	local headerActions = { { button = cancelBtn, width = closeWidth }, { button = help, width = helpWidth } }
+	if opts and opts.onCitizenMode then
+		local walkBtn =
+			Components.button(contextHeader, "CitizenModeBtn", "Walk (M)", UDim2.fromOffset(70, Theme.Target.minTouch))
+		walkBtn.TextSize = Theme.TextSize.xs
+		walkBtn.Activated:Connect(opts.onCitizenMode)
+		table.insert(headerActions, { button = walkBtn, width = 70 })
+	end
+	if opts and opts.onRedo then
+		local redoBtn = Components.button(contextHeader, "RedoBtn", "Redo", UDim2.fromOffset(52, Theme.Target.minTouch))
+		redoBtn.TextSize = Theme.TextSize.xs
+		redoBtn.Activated:Connect(opts.onRedo)
+		table.insert(headerActions, { button = redoBtn, width = 52 })
+	end
+	if opts and opts.onUndo then
+		local undoBtn = Components.button(contextHeader, "UndoBtn", "Undo", UDim2.fromOffset(52, Theme.Target.minTouch))
+		undoBtn.TextSize = Theme.TextSize.xs
+		undoBtn.Activated:Connect(opts.onUndo)
+		table.insert(headerActions, { button = undoBtn, width = 52 })
+	end
+	local function fitContextHeader()
+		local compact = contextHeader.AbsoluteSize.X < 430
+		local used = 0
+		for _, action in headerActions do
+			local width = if compact then Theme.Target.minTouch else action.width
+			action.button.Size = UDim2.fromOffset(width, Theme.Target.minTouch)
+			action.button.Position = UDim2.new(1, -used - width, 0, 0)
+			used += width + Theme.Space.xs
+		end
+		local walk = contextHeader:FindFirstChild("CitizenModeBtn")
+		if walk and walk:IsA("TextButton") then
+			walk.Text = if compact then "Walk" else "Walk (M)"
+		end
+		contextTitle.TextSize = if compact then Theme.TextSize.sm else Theme.TextSize.lg
+		contextTitle.Size = UDim2.new(1, -used - Theme.Space.xs, 1, 0)
+	end
+	contextHeader:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitContextHeader)
+	fitContextHeader()
 	help.Activated:Connect(function()
 		local entries = activeCategory and catalog[activeCategory]
 		if not entries then
@@ -627,6 +693,9 @@ function ConstructionDock.mount(
 
 	local function syncToolSelection(tool: Types.ToolId)
 		local roadType = PlacementController.getRoadType()
+		local matchedTitle: string? = nil
+		local matchedCost: number? = nil
+		local matchedHint: string? = nil
 		for _, tile in toolTiles do
 			local selected = tile:GetAttribute("Tool") == tool
 			local tileRoadType = tile:GetAttribute("RoadType")
@@ -636,6 +705,38 @@ function ConstructionDock.mount(
 			if (tile:GetAttribute("Selected") == true) ~= selected then
 				Components.setSelected(tile, selected)
 			end
+			if selected then
+				local titleLbl = tile:FindFirstChild("Title")
+				if titleLbl and titleLbl:IsA("TextLabel") then
+					matchedTitle = titleLbl.Text
+				end
+				local costAmt = tile:GetAttribute("CostAmount")
+				if typeof(costAmt) == "number" then
+					matchedCost = costAmt
+				end
+			end
+		end
+		if activeCategory and catalog[activeCategory] then
+			for _, entry in catalog[activeCategory] do
+				if entry.tool == tool and (not entry.roadType or entry.roadType == roadType) then
+					matchedTitle = entry.title
+					matchedCost = entry.cost
+					matchedHint = entry.hint
+					break
+				end
+			end
+		end
+		if matchedTitle then
+			local bits = { matchedTitle }
+			if matchedCost then
+				table.insert(bits, FormatUtil.money(matchedCost))
+			end
+			if matchedHint and #matchedHint <= 28 then
+				table.insert(bits, matchedHint)
+			end
+			contextTitle.Text = table.concat(bits, " · ")
+		elseif activeCategory then
+			contextTitle.Text = IconConfig.getCategory(activeCategory).label or activeCategory
 		end
 	end
 
@@ -687,6 +788,8 @@ function ConstructionDock.mount(
 						PlacementController.setRoadType(entry.roadType)
 					end
 					PlacementController.setTool(entry.tool)
+					-- Keep tray open for repeat paint (CS2-style tool sticky)
+					syncToolSelection(entry.tool)
 				end,
 			})
 			tile.LayoutOrder = order
@@ -705,7 +808,11 @@ function ConstructionDock.mount(
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
 			create.TextColor3 = Theme.Colors.success
-			create.MouseButton1Click:Connect(opts.onBusRouteCreate)
+			create.MouseButton1Click:Connect(function()
+				context.Visible = false
+				notifyCategory(nil)
+				opts.onBusRouteCreate()
+			end)
 			table.insert(toolTiles, create)
 		end
 		if cat == "Transit" and ReleaseConfig.ENABLE_TRAINS and opts and opts.onRailLinesToggle then
@@ -715,7 +822,11 @@ function ConstructionDock.mount(
 			railBtn.TextWrapped = true
 			railBtn.TextSize = Theme.TextSize.xs
 			railBtn.TextColor3 = Theme.Colors.accent
-			railBtn.MouseButton1Click:Connect(opts.onRailLinesToggle)
+			railBtn.MouseButton1Click:Connect(function()
+				context.Visible = false
+				notifyCategory(nil)
+				opts.onRailLinesToggle()
+			end)
 			table.insert(toolTiles, railBtn)
 		end
 		if cat == "Districts" and opts and opts.onDistrictCreate then
@@ -725,68 +836,32 @@ function ConstructionDock.mount(
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
 			create.TextColor3 = Theme.Colors.accent
-			create.MouseButton1Click:Connect(opts.onDistrictCreate)
+			create.MouseButton1Click:Connect(function()
+				context.Visible = false
+				notifyCategory(nil)
+				opts.onDistrictCreate()
+			end)
 			table.insert(toolTiles, create)
+		end
+		if cat == "Districts" and opts and opts.onDistrictOverview then
+			order += 1
+			local overview =
+				Components.button(scroll, "DistrictOverview", "District Overview", UDim2.fromOffset(132, 76))
+			overview.LayoutOrder = order
+			overview.TextWrapped = true
+			overview.Activated:Connect(function()
+				context.Visible = false
+				notifyCategory(nil)
+				opts.onDistrictOverview()
+			end)
+			table.insert(toolTiles, overview)
 		end
 		syncToolSelection(PlacementController.getTool())
 	end
 
-	local MORE_CATEGORY_HINTS: { [string]: string } = {
-		Electricity = "Plants & power grid",
-		Water = "Pumps & water pipes",
-		Services = "Police, fire & health",
-		Transit = "Rail, stations & bus",
-		Landscaping = "Parks & greenery",
-		Districts = "Zones & policies",
-		Demolish = "Clear buildings & rail",
-		Terrain = "Raise & lower ground",
-	}
-	local MORE_CATEGORY_ACCENTS: { [string]: Color3 } = {
-		Electricity = Theme.Colors.warning,
-		Water = Theme.Colors.info,
-		Services = Theme.Colors.success,
-		Transit = Theme.Colors.accent,
-		Landscaping = Theme.Colors.zoneRes,
-		Districts = Theme.Colors.zoneCom,
-		Demolish = Theme.Colors.danger,
-		Terrain = Theme.Colors.zoneInd,
-	}
-
-	local picker = Instance.new("Frame")
-	picker.Name = "MoreCategories"
-	picker.BackgroundTransparency = 1
-	picker.Size = UDim2.fromScale(1, 1)
-	picker.Visible = false
-	picker.Parent = context
-	local pickerTitle = Components.label(picker, "Title", "More tools", UDim2.new(1, -34, 0, 26))
-	pickerTitle.Font = Theme.Font.bold
-	pickerTitle.TextSize = Theme.TextSize.lg
-	local closeMoreBtn = Components.button(picker, "CloseMore", "×", UDim2.fromOffset(26, 26))
-	closeMoreBtn.Position = UDim2.new(1, -26, 0, 0)
-	closeMoreBtn.TextSize = Theme.TextSize.md
-	local choices = Instance.new("Frame")
-	choices.BackgroundTransparency = 1
-	choices.Position = UDim2.fromOffset(0, 30)
-	choices.Size = UDim2.new(1, 0, 1, -30)
-	choices.Parent = picker
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(0.25, -6, 0, 47)
-	grid.CellPadding = UDim2.fromOffset(8, 6)
-	grid.SortOrder = Enum.SortOrder.LayoutOrder
-	grid.Parent = choices
-	local more = Components.iconButton(categoryScroll, {
-		name = "More",
-		glyph = "•••",
-		caption = "More tools",
-		size = UDim2.fromOffset(76, 52),
-	})
-	more.LayoutOrder = 20
-
 	local function setActiveCategory(cat: CategoryId?)
-		picker.Visible = false
 		scroll.Visible = true
 		contextHeader.Visible = true
-		Components.setSelected(more, cat ~= nil and not QUICK_CATEGORIES[cat])
 		activeCategory = cat
 		for id, btn in categoryButtons do
 			Components.setSelected(btn, id == cat)
@@ -794,7 +869,6 @@ function ConstructionDock.mount(
 		if cat then
 			context.Visible = true
 			populate(cat)
-			-- Auto-select first sensible tool for Select/Demolish
 			if cat == "Select" then
 				PlacementController.setTool("None")
 			elseif cat == "Demolish" then
@@ -807,133 +881,33 @@ function ConstructionDock.mount(
 		notifyCategory(cat)
 	end
 
-	closeMoreBtn.Activated:Connect(function()
-		setActiveCategory(nil)
-	end)
-
 	cancelBtn.Activated:Connect(function()
 		setActiveCategory(nil)
-	end)
-
-	more.Activated:Connect(function()
-		local opening = not (context.Visible and picker.Visible)
-		setActiveCategory(nil)
-		if opening then
-			scroll.Visible = false
-			contextHeader.Visible = false
-			picker.Visible = true
-			context.Visible = true
-			Components.setSelected(more, true)
-		end
 	end)
 
 	for order, catId in CATEGORY_ORDER do
 		local def = IconConfig.getCategory(catId)
 		local caption = def.label or catId
-		local btn: TextButton
-		if QUICK_CATEGORIES[catId] then
-			btn = Components.iconButton(categoryScroll, {
-				name = catId,
-				glyph = def.glyph,
-				imageId = IconConfig.resolveImage(def),
-				caption = caption,
-				size = UDim2.fromOffset(76, 52),
-				tint = def.tint,
-			})
-		else
-			local accentColor = def.tint or MORE_CATEGORY_ACCENTS[catId] or Theme.Colors.accent
-			local card = Instance.new("TextButton")
-			card.Name = catId
-			card.Text = ""
-			card.AutoButtonColor = false
-			card.BackgroundColor3 = Theme.Colors.bgAlt
-			card.BackgroundTransparency = 0.08
-			card.BorderSizePixel = 0
-			card.ClipsDescendants = true
-			Theme.applyCorner(card, Theme.Radius.md)
-			local stroke = Theme.applyStroke(card, Theme.Colors.stroke, Theme.Stroke.hairline)
-			card.Parent = choices
-
-			local strip = Instance.new("Frame")
-			strip.Name = "Accent"
-			strip.Size = UDim2.new(0, 3, 1, 0)
-			strip.BackgroundColor3 = accentColor
-			strip.BorderSizePixel = 0
-			strip.Parent = card
-
-			local badge = Instance.new("Frame")
-			badge.Name = "Badge"
-			badge.AnchorPoint = Vector2.new(0, 0.5)
-			badge.Position = UDim2.new(0, 10, 0.5, 0)
-			badge.Size = UDim2.fromOffset(30, 30)
-			badge.BackgroundColor3 = accentColor
-			badge.BackgroundTransparency = 0.82
-			badge.BorderSizePixel = 0
-			Theme.applyCorner(badge, Theme.Radius.sm)
-			badge.Parent = card
-
-			local imageId = IconConfig.resolveImage(def)
-			if imageId then
-				local img = Instance.new("ImageLabel")
-				img.Name = "Icon"
-				img.BackgroundTransparency = 1
-				img.AnchorPoint = Vector2.new(0.5, 0.5)
-				img.Position = UDim2.fromScale(0.5, 0.5)
-				img.Size = UDim2.fromOffset(18, 18)
-				img.Image = imageId
-				img.ImageColor3 = accentColor
-				img.Parent = badge
-			else
-				local glyph = Instance.new("TextLabel")
-				glyph.Name = "Glyph"
-				glyph.BackgroundTransparency = 1
-				glyph.Size = UDim2.fromScale(1, 1)
-				glyph.Font = Theme.Font.bold
-				glyph.TextSize = Theme.TextSize.md
-				glyph.TextColor3 = accentColor
-				glyph.Text = def.glyph or "•"
-				glyph.Parent = badge
-			end
-
-			local titleLbl = Instance.new("TextLabel")
-			titleLbl.Name = "Title"
-			titleLbl.BackgroundTransparency = 1
-			titleLbl.Position = UDim2.fromOffset(48, 6)
-			titleLbl.Size = UDim2.new(1, -54, 0, 18)
-			titleLbl.Font = Theme.Font.bold
-			titleLbl.TextSize = Theme.TextSize.sm
-			titleLbl.TextColor3 = Theme.Colors.textPrimary
-			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			titleLbl.Text = caption
-			titleLbl.Parent = card
-
-			local hintLbl = Instance.new("TextLabel")
-			hintLbl.Name = "Hint"
-			hintLbl.BackgroundTransparency = 1
-			hintLbl.Position = UDim2.fromOffset(48, 25)
-			hintLbl.Size = UDim2.new(1, -54, 0, 16)
-			hintLbl.Font = Theme.Font.regular
-			hintLbl.TextSize = Theme.TextSize.xs
-			hintLbl.TextColor3 = Theme.Colors.textMuted
-			hintLbl.TextXAlignment = Enum.TextXAlignment.Left
-			hintLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			hintLbl.Text = MORE_CATEGORY_HINTS[catId] or ""
-			hintLbl.Parent = card
-
-			card.MouseEnter:Connect(function()
-				card.BackgroundColor3 = Theme.Colors.bgHover
-				stroke.Color = accentColor
-			end)
-			card.MouseLeave:Connect(function()
-				card.BackgroundColor3 = Theme.Colors.bgAlt
-				stroke.Color = Theme.Colors.stroke
-			end)
-
-			btn = card
+		local btn = Components.iconButton(categoryScroll, {
+			name = catId,
+			glyph = def.glyph,
+			imageId = IconConfig.resolveImage(def),
+			caption = caption,
+			size = UDim2.fromOffset(68, 52),
+			tint = def.tint,
+		})
+		if def.tint then
+			local accentTop = Instance.new("Frame")
+			accentTop.Name = "CategoryAccent"
+			accentTop.Size = UDim2.new(0.75, 0, 0, 3)
+			accentTop.Position = UDim2.new(0.125, 0, 0, 2)
+			accentTop.BackgroundColor3 = def.tint
+			accentTop.BorderSizePixel = 0
+			Theme.applyCorner(accentTop, 2)
+			accentTop.Parent = btn
 		end
 		btn.Activated:Connect(function()
-			setActiveCategory(if activeCategory == catId then nil else catId)
+			setActiveCategory(if activeCategory == catId and context.Visible then nil else catId)
 		end)
 		btn.LayoutOrder = order
 		categoryButtons[catId] = btn
@@ -944,15 +918,6 @@ function ConstructionDock.mount(
 	dockBounds.Parent = root
 	local function updateResponsiveWidth()
 		local width = categoryScroll.AbsoluteWindowSize.X
-		if width > 0 then
-			local cell = math.min(76, math.floor((width - 4 * Theme.Space.xs - 4) / 5))
-			for cat, btn in categoryButtons do
-				if QUICK_CATEGORIES[cat] then
-					btn.Size = UDim2.fromOffset(math.max(56, cell), 52)
-				end
-			end
-			more.Size = UDim2.fromOffset(math.max(66, cell), 52)
-		end
 		local fits = dockLayout.AbsoluteContentSize.X <= width
 		dockLayout.HorizontalAlignment = if fits then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
 	end

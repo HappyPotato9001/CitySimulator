@@ -17,12 +17,16 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CityDemographicsRules = require(ReplicatedStorage.Shared.CityDemographicsRules)
+local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Log = require(ReplicatedStorage.Shared.Log)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
+local GridService = require(script.Parent.GridService)
 local BuildingService = require(script.Parent.BuildingService)
 local EconomyService = require(script.Parent.EconomyService)
 local DemandService = require(script.Parent.DemandService)
@@ -40,6 +44,7 @@ local IncidentService = require(script.Parent.IncidentService)
 local DistrictService = require(script.Parent.DistrictService)
 local DisasterService = require(script.Parent.DisasterService)
 local SupplyChainService = require(script.Parent.SupplyChainService)
+local LocalEconomyService = require(script.Parent.LocalEconomyService)
 local TradeService = require(script.Parent.TradeService)
 local TourismService = require(script.Parent.TourismService)
 local EconomicPolicyService = require(script.Parent.EconomicPolicyService)
@@ -61,8 +66,55 @@ local previousPopulation = 0
 local lastPopulationDelta = 0
 local history: { Types.SimHistorySample } = {}
 
+type StreetReading = {
+	queue: number,
+	trips: number,
+	seconds: number,
+	wait: number,
+	used: number,
+	spaces: number,
+	modes: string,
+}
+local beforeStreetChange: StreetReading? = nil
+local lastStreetReading: StreetReading? = nil
+local streetChangeTick = 0
+
+function SimulationService.markStreetChange()
+	if not ReleaseConfig.ENABLE_STREETS_PILOT then
+		return
+	end
+	beforeStreetChange = lastStreetReading
+	streetChangeTick = tickId
+	CitizenPresentationService.resetStreetTripSamples()
+	TrafficSimulationService.resetStreetWaitSamples()
+end
+
 local WORKFORCE_NOTE =
 	"Workforce ≈ population × WORKFORCE_RATIO; remaining residents are non-workers (aggregate model)."
+
+local function countActiveTrains(): number
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return 0
+	end
+	local okSim, RailSimulationService = pcall(function()
+		return require(script.Parent.RailSimulationService)
+	end)
+	if okSim and RailSimulationService and RailSimulationService.getActiveCount then
+		return RailSimulationService.getActiveCount()
+	end
+	return 0
+end
+
+local function computeCityLevel(population: number, roadCount: number, buildingCount: number, happiness: number)
+	local xp = CityProgressionRules.computeXp({
+		population = population,
+		roadCount = roadCount,
+		buildingCount = buildingCount,
+		happiness = happiness,
+		activeTrains = countActiveTrains(),
+	})
+	return CityProgressionRules.resolveLevel(xp)
+end
 
 local function buildSnapshot(): Types.CityStateSnapshot
 	local demand = DemandService.get()
@@ -77,6 +129,8 @@ local function buildSnapshot(): Types.CityStateSnapshot
 	local zoneCount, residentialZoneCount = ZoningService.getZoneCount()
 	agg.roadCount = roadCount
 	agg.zoneCount = zoneCount
+	local currentLvl = computeCityLevel(agg.population, roadCount, agg.buildingCount, HappinessService.get())
+	EconomicPolicyService.setCurrentCityLevel(currentLvl.level)
 
 	local snapshot: Types.CityStateSnapshot = {
 		money = EconomyService.getMoney(),
@@ -114,6 +168,8 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		services = PublicServiceService.getStats(),
 		incidents = IncidentService.getIncidents(),
 		districts = DistrictService.getDistricts(),
+		districtEconomy = if ReleaseConfig.ENABLE_LOCAL_ECONOMY then LocalEconomyService.getDistrictEconomy() else nil,
+		localGoodsLedger = if ReleaseConfig.ENABLE_LOCAL_ECONOMY then LocalEconomyService.getLedger() else nil,
 		activeDisaster = DisasterService.getActive(),
 		supplyChain = SupplyChainService.getLastStats(),
 		trade = TradeService.getStats(),
@@ -152,6 +208,140 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		table.insert(alerts, "No regional trade connection")
 	end
 	traffic.alerts = alerts
+	if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT then
+		local top
+		for _, segment in RoadNetworkService.getOverlayData() do
+			if segment.congestion > 0 and (not top or segment.congestion > top.congestion) then
+				top = segment
+			end
+		end
+		if top then
+			traffic.hotspot = RoadNetworkService.getSegmentStats(top.x, top.z)
+		end
+		traffic.railTrips = CitizenPresentationService.getRailDiagnostics()
+		local stations = CitizenPresentationService.getRailConnections()
+		for _, stop in TransitService.getServedStops() do
+			table.insert(stations, stop)
+		end
+		local missing: { [string]: { road: number, transit: number } } = {}
+		for _, building in BuildingService.getBuildings() do
+			if building.zoneType ~= "Residential" or building.occupied <= 0 then
+				continue
+			end
+			local district = DistrictService.getDistrictAt(building.x, building.z)
+			local name = if district then district.name else "Outside districts"
+			local counter = missing[name] or { road = 0, transit = 0 }
+			missing[name] = counter
+			if not GridService.hasRoadAccess(building.x, building.z) then
+				counter.road += 1
+			end
+			local hasTransit = false
+			do
+				for _, station in stations do
+					if math.abs(station.x - building.x) + math.abs(station.z - building.z) <= 6 then
+						hasTransit = true
+						break
+					end
+				end
+			end
+			if not hasTransit then
+				counter.transit += 1
+			end
+		end
+		local lines = {}
+		for name, counter in missing do
+			if counter.road > 0 or counter.transit > 0 then
+				table.insert(
+					lines,
+					string.format(
+						"%s · %d buildings need road access · %d lack a nearby served stop",
+						name,
+						counter.road,
+						counter.transit
+					)
+				)
+			end
+		end
+		table.sort(lines)
+		traffic.connections = { table.unpack(lines, 1, math.min(8, #lines)) }
+	end
+
+	if ReleaseConfig.ENABLE_STREETS_PILOT then
+		local sampleCount, tripSeconds, modes = CitizenPresentationService.getStreetTripStats()
+		local queues, count, wait = TrafficSimulationService.getStreetQueues()
+		local parkingUsed, spaces = require(script.Parent.LandscapingService).getParkingStats()
+		local reading: StreetReading = {
+			queue = count,
+			trips = sampleCount,
+			seconds = tripSeconds,
+			wait = wait,
+			used = parkingUsed,
+			spaces = spaces,
+			modes = table.concat(modes, ", "),
+		}
+		lastStreetReading = reading
+		local report = {
+			string.format("Parking: %d/%d reserved or occupied", parkingUsed, spaces),
+			if sampleCount > 0
+				then string.format("Avg sample trip: %.0fs · %d trips · %s", tripSeconds, sampleCount, reading.modes)
+				else "Trip time: waiting for completed sample trips",
+			if wait > 0
+				then string.format("Avg junction delay for delayed vehicles: %.1fs", wait)
+				else "Junction delay: no completed delays sampled",
+		}
+		for _, label in queues do
+			table.insert(report, label)
+		end
+		if ReleaseConfig.ENABLE_JUNCTION_RULES then
+			local detours, failures = TrafficSimulationService.getTurnOutcomes()
+			if detours > 0 or failures > 0 then
+				table.insert(
+					report,
+					string.format(
+						"Turn rules since last street change · %d rerouted · %d without a legal route",
+						detours,
+						failures
+					)
+				)
+			end
+		end
+		local before = beforeStreetChange
+		if before then
+			table.insert(
+				report,
+				string.format(
+					"Before → now · queued %d → %d · parking %d/%d → %d/%d",
+					before.queue,
+					reading.queue,
+					before.used,
+					before.spaces,
+					reading.used,
+					reading.spaces
+				)
+			)
+			if before.trips > 0 and reading.trips > 0 then
+				table.insert(
+					report,
+					string.format(
+						"Mean trip %.0fs → %.0fs · samples %d → %d",
+						before.seconds,
+						reading.seconds,
+						before.trips,
+						reading.trips
+					)
+				)
+				table.insert(report, string.format("Modes: %s → %s", before.modes, reading.modes))
+			end
+			if before.wait > 0 and reading.wait > 0 then
+				table.insert(report, string.format("Avg junction delay %.1fs → %.1fs", before.wait, reading.wait))
+			end
+			if tickId <= streetChangeTick then
+				table.insert(report, "Waiting for the next simulation update.")
+			end
+		end
+		traffic.streetReport = report
+	end
+
 	snapshot.traffic = traffic
 	snapshot.busRoutes = TransitService.getRouteInfos()
 
@@ -253,13 +443,26 @@ function SimulationService.runTick()
 		EconomyService.setPopulation(agg.population)
 		EconomyService.setJobs(agg.totalJobsFilled)
 
+		-- 2b. Apply active Citywide Policies + Development Tree modifiers to tick
+		local devEffects = EconomicPolicyService.getDevEffects()
+		PublicServiceService.setPolicyModifiers(
+			devEffects.serviceRadiusBonus,
+			devEffects.wasteGenMult,
+			devEffects.educationBonus
+		)
+
 		-- 3. Utilities (power / water / sewage) — once per tick
 		local powerMaint, waterMaint, sewageMaint = UtilityService.simulationTick(BuildingService.getBuildings())
+		powerMaint *= devEffects.utilityMaintMult
+		waterMaint *= devEffects.utilityMaintMult
+		sewageMaint *= devEffects.utilityMaintMult
 		BuildingService.syncUtilityVisuals()
 		agg = BuildingService.computeAggregates() -- refresh jobs after activity multipliers
 
 		-- 3b. Transit ridership / costs, then private trip generation
 		local transitMaint, ticketRev, paxServed = TransitService.simulationTick()
+		transitMaint *= devEffects.transitMaintMult
+		ticketRev *= devEffects.ticketRevMult
 		TrafficSimulationService.generateTrips(agg, paxServed)
 		TrafficSimulationService.setPaused(simSpeed <= 0)
 		CitizenPresentationService.setPaused(simSpeed <= 0)
@@ -267,7 +470,7 @@ function SimulationService.runTick()
 		-- 3c. Incidents + disasters (before services metrics need crime/fire counts)
 		IncidentService.simulationTick()
 		if day > ServiceConfig.EARLY_DISASTER_GRACE_DAYS then
-			DisasterService.simulationTick()
+			DisasterService.simulationTick(day)
 		end
 
 		-- 3d. Public services (coverage, waste, education, healthcare)
@@ -310,10 +513,7 @@ function SimulationService.runTick()
 		local ecoMods = EconomicPolicyService.getModifiers()
 		TradeService.setModifiers(ecoMods.tradeCapacityMult, ecoMods.importCostMult)
 		TourismService.setTourismMult(ecoMods.tourismMult)
-		local okEnv, EnvironmentService = pcall(function()
-			return require(script.Parent.EnvironmentService)
-		end)
-		if okEnv and EnvironmentService and EnvironmentService.getTourismMult then
+		if EnvironmentService and EnvironmentService.getTourismMult then
 			TourismService.setWeatherMult(EnvironmentService.getTourismMult())
 		end
 
@@ -327,6 +527,14 @@ function SimulationService.runTick()
 			ecoMods.indProdMult,
 			ecoMods.consumeMult
 		)
+		if ReleaseConfig.ENABLE_LOCAL_ECONOMY then
+			local servedStops = TransitService.getServedStops()
+			for _, stop in CitizenPresentationService.getRailConnections() do
+				table.insert(servedStops, stop)
+			end
+			local localShortage = LocalEconomyService.step(BuildingService.getBuildings(), servedStops)
+			shortage += (1 - shortage) * localShortage * 0.2
+		end
 		local exportRev, importCost = TradeService.simulationTick()
 		local tradeStatsEarly = TradeService.getStats()
 		local tourismRev = TourismService.simulationTick({
@@ -351,17 +559,21 @@ function SimulationService.runTick()
 			shortageSeverity = shortage,
 			tourismAttractiveness = TourismService.getAttractiveness(),
 			specialization = EconomicPolicyService.getSpecialization(),
+			policyDemandRes = devEffects.demandResBonus,
+			policyDemandCom = devEffects.demandComBonus,
+			avgLandValue = LandValueService.getAverage(),
+			activeTransitRoutes = activeRoutes + countActiveTrains(),
 		})
 
 		-- 5. Happiness (includes utility / traffic / transit / services)
 		local utilPen, utilReasons = UtilityService.getHappinessPenalties()
 		local svcPen, svcReasons = PublicServiceService.getHappinessPenalties()
 		local wxHappy = 0
-		local okEnv2, EnvironmentService2 = pcall(function()
-			return require(script.Parent.EnvironmentService)
-		end)
-		if okEnv2 and EnvironmentService2 and EnvironmentService2.getHappinessDelta then
-			wxHappy = EnvironmentService2.getHappinessDelta()
+		if EnvironmentService and EnvironmentService.getHappinessDelta then
+			wxHappy += EnvironmentService.getHappinessDelta()
+		end
+		if DisasterService and DisasterService.getActiveHappinessDelta then
+			wxHappy += DisasterService.getActiveHappinessDelta()
 		end
 		happiness = HappinessService.compute(agg, taxRates, utilPen, utilReasons, {
 			congestion = trafficStats.overallCongestion,
@@ -374,6 +586,9 @@ function SimulationService.runTick()
 			weatherHappinessDelta = wxHappy,
 			cleanliness = PublicServiceService.getCleanliness(),
 			crimeRisk = PublicServiceService.getCrimeRisk(),
+			policyHappinessDelta = devEffects.happinessDelta,
+			educationLevel = PublicServiceService.getEducationLevel(),
+			activeEvent = if DisasterService and DisasterService.getActive then DisasterService.getActive() else nil,
 		})
 		BuildingService.setContext(demand, happiness)
 
@@ -387,9 +602,10 @@ function SimulationService.runTick()
 		agg.avgLandValue = LandValueService.getAverage()
 		BuildingService.syncUtilityVisuals()
 
-		-- 7. Budget exactly once (includes utility + transit + public services + Phase 9)
+		-- 7. Budget exactly once (includes utility + transit + public services + Phase 9 + policies)
 		local roadCount = RoadService.getRoadCount()
-		local maint = BuildingService.getMaintenanceTotal()
+		local policyUpkeep = devEffects.upkeepFlat + devEffects.upkeepPerRes * agg.residentialBuildings
+		local maint = BuildingService.getMaintenanceTotal() + policyUpkeep
 		local resFactor = activityAvg
 		EconomyService.applySimulationTick(
 			agg,
@@ -426,9 +642,25 @@ function SimulationService.runTick()
 		EconomyService.setPopulation(finalAgg.population)
 		EconomyService.setJobs(finalAgg.totalJobsFilled)
 
-		-- 9. Progression milestones (after world ready)
+		-- 9. Progression milestones + City Rank cash awards (after world ready)
 		local ProgressionService = require(script.Parent.ProgressionService)
 		ProgressionService.checkMilestones()
+		local rankState = computeCityLevel(finalAgg.population, roadCount, finalAgg.buildingCount, happiness)
+		EconomicPolicyService.setCurrentCityLevel(rankState.level)
+		if worldReady then
+			EconomicPolicyService.checkRankUpGrant(
+				rankState.level,
+				function(rank: number, amount: number, title: string)
+					EconomyService.addMoney(amount, string.format("Rank %d (%s) Grant", rank, title))
+					if remotes and remotes.Notify then
+						remotes.Notify:FireAllClients(
+							string.format("Rank %d · %s: +$%d city grant", rank, title, amount),
+							"success"
+						)
+					end
+				end
+			)
+		end
 
 		-- 9b. Pedestrian visuals (non-authoritative)
 		CitizenPresentationService.syncFromAggregates(finalAgg)
@@ -451,7 +683,7 @@ function SimulationService.runTick()
 
 		-- 10. Day + environment weather + snapshot + events + history
 		day += Config.DAYS_PER_TICK * math.max(simSpeed, 1)
-		EnvironmentService.simulationTick(simSpeed)
+		EnvironmentService.simulationTick(simSpeed, day)
 		EnvironmentService.setPaused(simSpeed <= 0)
 		StreetFurnitureService.ensureBuilt()
 		local envSnap = EnvironmentService.getSnapshot()
@@ -515,6 +747,8 @@ function SimulationService.init(remoteMap: any)
 	-- Keeping the simulation bootstrap focused avoids duplicate listeners and
 	-- duplicate background loops when each service already has its own init.
 	tickId = 0
+	beforeStreetChange = nil
+	lastStreetReading = nil
 	history = {}
 	-- Utility / RoadNetwork / Traffic / Transit init from server bootstrap.
 
@@ -572,6 +806,7 @@ function SimulationService.setSpeed(speed: number)
 	simSpeed = speed
 	TrafficSimulationService.setPaused(speed <= 0)
 	CitizenPresentationService.setPaused(speed <= 0)
+	EnvironmentService.setPaused(speed <= 0)
 	Log.debug("[SimulationService] Speed set to", simSpeed)
 	if worldReady then
 		broadcastState()
@@ -600,6 +835,13 @@ function SimulationService.getDay(): number
 	return day
 end
 
+function SimulationService.getCurrentCityLevel(): number
+	local agg = BuildingService.computeAggregates()
+	local roadCount = RoadService.getRoadCount()
+	local lvl = computeCityLevel(agg.population, roadCount, agg.buildingCount, HappinessService.get())
+	return lvl.level
+end
+
 function SimulationService.forceBroadcast()
 	broadcastState()
 end
@@ -624,9 +866,9 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		return { kind = "empty", x = x, z = z, message = "Out of bounds" }
 	end
 
-	local GridService = require(script.Parent.GridService)
 	local ZoningService = require(script.Parent.ZoningService)
 	local taxRates = EconomyService.getTaxRates()
+	local localDistrict = if ReleaseConfig.ENABLE_LOCAL_ECONOMY then DistrictService.getDistrictAt(x, z) else nil
 
 	local TransitServiceLocal = TransitService
 	local busStop = TransitServiceLocal.getStopAt(x, z)
@@ -650,23 +892,27 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 
 	local civic = PublicServiceService.getCivicAt(x, z)
 	if civic then
-		local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 		local def = ServiceConfig.CIVIC[civic.kind]
+		local effRadius = PublicServiceService.getEffectiveRadius(civic)
+		local effCapacity = PublicServiceService.getEffectiveCapacity(civic)
+		local effMaint = PublicServiceService.getEffectiveMaintenance(civic)
 		return {
 			kind = "civic",
 			x = x,
 			z = z,
 			civicKind = civic.kind,
 			civicId = civic.id,
+			civicUpgrades = if civic.upgrades then table.clone(civic.upgrades) else nil,
+			civicRadius = effRadius,
+			civicCapacity = effCapacity,
 			displayName = if def then def.displayName else civic.kind,
-			maintenancePerTick = if def
-				then def.maintenance * (PublicServiceService.getBudgets()[def.category] or 1)
-				else 0,
+			maintenancePerTick = effMaint,
 			message = string.format(
-				"%s — %s — radius %d — %s",
+				"%s — %s — radius %d · cap %d · %s",
 				if def then def.displayName else civic.kind,
 				def and def.category or "?",
-				if def then def.radius else 0,
+				effRadius,
+				effCapacity,
 				if civic.operational then "Operational" else "Offline"
 			),
 			serviceCoverage = {
@@ -729,8 +975,10 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		end
 		local BuildingDefs = require(ReplicatedStorage.Shared.BuildingDefs)
 		local seed = bld.styleSeed or (bld.x * 73856093 + bld.z * 19349663)
+		local lot = ZoningService.getZone(bld.x, bld.z)
 		local niceName = if bld.largeBuilding
 			then "Office Tower"
+			elseif lot and lot.density == "Apartments" then "Neighborhood Apartments"
 			else BuildingDefs.displayName(bld.zoneType, seed, bld.level)
 		local stage = BuildingDefs.stageLabel(bld.level, bld.status, bld.upgradeProgress)
 		local statusHelp = BuildingDefs.statusExplanation(bld.status)
@@ -760,12 +1008,36 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 				tostring(dist.policies.ArchTheme or "Traditional")
 			)
 		end
+		local wealthTier = if bld.landValue >= 70 and bld.level >= 4
+			then "Wealthy"
+			elseif bld.landValue >= 45 or bld.level >= 2 then "Comfortable"
+			else "Modest"
+		local zoneTax = if bld.zoneType == "Residential"
+			then taxRates.residential
+			elseif bld.zoneType == "Commercial" then taxRates.commercial
+			else taxRates.industrial
+		local act = if bld.utilities then bld.utilities.activityMultiplier else 1
+		local rentInfo = CityDemographicsRules.computeBuildingRentStatus(
+			bld.landValue,
+			bld.level,
+			zoneTax,
+			act,
+			bld.occupied,
+			bld.capacity
+		)
 		return {
 			kind = "building",
 			x = x,
 			z = z,
 			zoneType = bld.zoneType,
 			building = bld,
+			wealthTier = wealthTier,
+			rentLabel = rentInfo.rentLabel,
+			efficiencyPct = rentInfo.efficiencyPct,
+			upgradeHint = rentInfo.upgradeHint,
+			shopGoods = if ReleaseConfig.ENABLE_LOCAL_ECONOMY and bld.zoneType == "Commercial"
+				then LocalEconomyService.getShopGoods(bld.id)
+				else nil,
 			landValue = bld.landValue,
 			roadAccess = roadAccess,
 			occupancyPercent = occPct,
@@ -773,12 +1045,16 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			maintenancePerTick = maint,
 			displayName = niceName,
 			message = string.format(
-				"%s — %s\nStage: %s\n%s%s\nServices F:%s P:%s H:%s E:%s W:%s%s",
+				"%s — %s\nStage: %s\n%s%s\nWealth: %s · Rent: %s · Efficiency: %d%%\nNext Level: %s\nServices F:%s P:%s H:%s E:%s W:%s%s",
 				niceName,
 				bld.status,
 				stage,
 				statusHelp,
 				utilMsg,
+				wealthTier,
+				rentInfo.rentLabel,
+				rentInfo.efficiencyPct,
+				rentInfo.upgradeHint,
 				if PublicServiceService.isCovered("Fire", x, z) then "Y" else "N",
 				if PublicServiceService.isCovered("Police", x, z) then "Y" else "N",
 				if PublicServiceService.isCovered("Healthcare", x, z) then "Y" else "N",
@@ -842,6 +1118,36 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		}
 	end
 
+	if ReleaseConfig.ENABLE_STREETS_PILOT then
+		if GridService.get(x, z).parking then
+			local landscaping = require(script.Parent.LandscapingService)
+			local access = landscaping.getParkingAccess(x, z)
+			return {
+				kind = "parking",
+				x = x,
+				z = z,
+				displayName = "Parking lot",
+				message = if not access
+					then "No street access. Add a connecting local road."
+					elseif landscaping.availableParking(GridUtil.cellKey(x, z)) then "Parking spaces available."
+					else "Parking full. Add spaces or connect a bus stop.",
+			}
+		end
+		if ReleaseConfig.ENABLE_TRAINS then
+			local station, model = require(script.Parent.RailService).getStationAt(x, z)
+			if station then
+				local lines = if model then CitizenPresentationService.getRailDiagnostics(model) else {}
+				return {
+					kind = "rail_station",
+					x = x,
+					z = z,
+					displayName = station,
+					message = lines[1] or "No sampled passenger service. Connect this platform to another station.",
+				}
+			end
+		end
+	end
+
 	if GridService.hasRoad(x, z) then
 		local stats = RoadNetworkService.getSegmentStats(x, z)
 		local RoadServiceLocal = require(script.Parent.RoadService)
@@ -850,6 +1156,13 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		local def = RoadCatalog.get(rType)
 		local TrafficControlService = require(script.Parent.TrafficControlService)
 		local ctrl = TrafficControlService.getAt(x, z)
+		local turnRule: string? = nil
+		if ReleaseConfig.ENABLE_JUNCTION_RULES then
+			turnRule = TrafficControlService.getTurnRule(x, z)
+			if not turnRule and RoadNetworkService.canPostTurnRule(GridUtil.cellKey(x, z)) then
+				turnRule = "AllTurns"
+			end
+		end
 		local msg = string.format("%s — does not carry utilities", def.displayName)
 		if stats then
 			msg = string.format(
@@ -866,8 +1179,24 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		if ctrl then
 			msg ..= " · " .. ctrl.kind
 		end
+		if ReleaseConfig.ENABLE_STREETS_PILOT then
+			local queues = TrafficSimulationService.getStreetQueues(x, z)
+			if #queues > 0 then
+				msg ..= "\n" .. table.concat(queues, "\n") .. "\n" .. (if string.find(
+						table.concat(queues, " "),
+						"Downstream full",
+						1,
+						true
+					)
+					then "Check the next segment for a bottleneck."
+					else "Compare stop signs and traffic lights at this junction.")
+			end
+		end
+
 		return {
 			kind = "road",
+			districtId = if localDistrict then localDistrict.id else nil,
+			districtName = if localDistrict then localDistrict.name else nil,
 			x = x,
 			z = z,
 			roadAccess = true,
@@ -875,6 +1204,7 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			message = msg,
 			maintenancePerTick = def.maintenancePerCell,
 			roadStats = stats,
+			junctionTurnRule = turnRule,
 		}
 	end
 
@@ -885,16 +1215,24 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 		local roadAccess = GridService.hasRoadAccess(x, z)
 		return {
 			kind = "zone",
+			districtId = if localDistrict then localDistrict.id else nil,
+			districtName = if localDistrict then localDistrict.name else nil,
 			x = x,
 			z = z,
 			zoneType = zone.zoneType,
 			landValue = lv,
 			roadAccess = roadAccess,
-			displayName = string.format("%s Zone", zone.zoneType),
-			message = if roadAccess then "Waiting for development" else "No road access — cannot develop",
+			displayName = if zone.density == "Apartments"
+				then "Apartment lot"
+				elseif zone.density == "Detached" then "Detached home lot"
+				else string.format("%s Zone", zone.zoneType),
+			message = BuildingService.describeEmptyLot(x, z, zone.zoneType),
 		}
 	end
 
+	if localDistrict then
+		return { kind = "district", x = x, z = z, displayName = localDistrict.name, districtId = localDistrict.id }
+	end
 	return { kind = "empty", x = x, z = z, displayName = "Empty lot", message = "Empty lot" }
 end
 

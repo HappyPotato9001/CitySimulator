@@ -3,9 +3,19 @@
 	Phase 7 — named districts with policies affecting tax / waste / energy / transit.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -18,7 +28,7 @@ local districts: { [string]: Types.DistrictData } = {}
 local cellToDistrict: { [Types.CellKey]: string } = {}
 local nextId = 1
 local activePaintId: string? = nil -- current district being painted (session)
-local boundaryFolder: Folder? = nil
+local activePaintByUser: { [number]: string } = {}
 
 local function defaultPolicies(): Types.DistrictPolicies
 	return {
@@ -58,13 +68,20 @@ local function rebuildBoundaries()
 			plate.CastShadow = false
 			plate.Material = Enum.Material.SmoothPlastic
 			plate.Color = color
-			plate.Transparency = 0.72
+			plate.Transparency = 0.55
 			plate.Size = Vector3.new(Config.GRID_SIZE * 0.95, 0.12, Config.GRID_SIZE * 0.95)
 			plate.Position = GridUtil.gridToWorld(cell.x, cell.z, Config.MAP_HEIGHT + 0.35)
 			plate:SetAttribute("DistrictId", d.id)
 			plate:SetAttribute("GridX", cell.x)
 			plate:SetAttribute("GridZ", cell.z)
 			plate.Parent = f
+			local edge = Instance.new("SelectionBox")
+			edge.Name = "DistrictEdge"
+			edge.Adornee = plate
+			edge.Color3 = color
+			edge.LineThickness = 0.04
+			edge.SurfaceTransparency = 1
+			edge.Parent = plate
 		end
 	end
 end
@@ -76,7 +93,7 @@ function DistrictService.init()
 	end
 	initialized = true
 	folder()
-	print("[DistrictService] Ready")
+	debugLog("[DistrictService] Ready")
 end
 
 function DistrictService.getDistricts(): { Types.DistrictData }
@@ -92,11 +109,19 @@ function DistrictService.getDistrictAt(x: number, z: number): Types.DistrictData
 	return if id then districts[id] else nil
 end
 
-function DistrictService.getActivePaintId(): string?
-	return activePaintId
+function DistrictService.getDistrictIdAtKey(key: Types.CellKey): string?
+	return cellToDistrict[key]
 end
 
-function DistrictService.createDistrict(name: string?): Types.ActionResult
+function DistrictService.getDistrict(id: string): Types.DistrictData?
+	return districts[id]
+end
+
+function DistrictService.getActivePaintId(userId: number?): string?
+	return if userId then activePaintByUser[userId] else activePaintId
+end
+
+function DistrictService.createDistrict(name: string?, userId: number?): Types.ActionResult
 	local n = 0
 	for _ in districts do
 		n += 1
@@ -114,19 +139,27 @@ function DistrictService.createDistrict(name: string?): Types.ActionResult
 		policies = defaultPolicies(),
 	}
 	districts[id] = data
-	activePaintId = id
+	DistrictService.setActiveDistrict(id, userId)
 	return { ok = true, message = "Created " .. data.name }
 end
 
-function DistrictService.setActiveDistrict(id: string?): Types.ActionResult
+function DistrictService.setActiveDistrict(id: string?, userId: number?): Types.ActionResult
 	if id == nil or id == "" then
-		activePaintId = nil
+		if userId then
+			activePaintByUser[userId] = nil
+		else
+			activePaintId = nil
+		end
 		return { ok = true, message = "Paint cleared" }
 	end
 	if not districts[id] then
 		return { ok = false, message = "Unknown district" }
 	end
-	activePaintId = id
+	if userId then
+		activePaintByUser[userId] = id
+	else
+		activePaintId = id
+	end
 	return { ok = true, message = "Painting " .. districts[id].name }
 end
 
@@ -151,6 +184,23 @@ function DistrictService.setPolicies(id: string, policies: any): Types.ActionRes
 	if typeof(policies) ~= "table" then
 		return { ok = false, message = "Invalid policies" }
 	end
+	if policies.ClearCurbParking ~= nil or policies.DaytimeDeliveries ~= nil then
+		if not ReleaseConfig.ENABLE_LOCAL_ECONOMY then
+			return { ok = false, message = "Local district policies are disabled" }
+		end
+		if
+			(policies.ClearCurbParking ~= nil and typeof(policies.ClearCurbParking) ~= "boolean")
+			or (policies.DaytimeDeliveries ~= nil and typeof(policies.DaytimeDeliveries) ~= "boolean")
+		then
+			return { ok = false, message = "Invalid local district policy" }
+		end
+		if policies.ClearCurbParking ~= nil then
+			d.policies.ClearCurbParking = if policies.ClearCurbParking then true else nil
+		end
+		if policies.DaytimeDeliveries ~= nil then
+			d.policies.DaytimeDeliveries = if policies.DaytimeDeliveries then true else nil
+		end
+	end
 	d.policies.ResTaxAdj = math.clamp(
 		if typeof(policies.ResTaxAdj) == "number" then math.floor(policies.ResTaxAdj) else d.policies.ResTaxAdj,
 		ServiceConfig.TAX_POLICY_MIN,
@@ -166,9 +216,15 @@ function DistrictService.setPolicies(id: string, policies: any): Types.ActionRes
 		ServiceConfig.TAX_POLICY_MIN,
 		ServiceConfig.TAX_POLICY_MAX
 	)
-	d.policies.EnergyConservation = policies.EnergyConservation == true
-	d.policies.RecyclingPriority = policies.RecyclingPriority == true
-	d.policies.TransitPriority = policies.TransitPriority == true
+	if typeof(policies.EnergyConservation) == "boolean" then
+		d.policies.EnergyConservation = policies.EnergyConservation
+	end
+	if typeof(policies.RecyclingPriority) == "boolean" then
+		d.policies.RecyclingPriority = policies.RecyclingPriority
+	end
+	if typeof(policies.TransitPriority) == "boolean" then
+		d.policies.TransitPriority = policies.TransitPriority
+	end
 	if typeof(policies.ArchTheme) == "string" then
 		local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 		if VisualConfig.ARCH_THEMES[policies.ArchTheme] then
@@ -191,7 +247,11 @@ function DistrictService.getArchThemeAt(x: number, z: number): string
 end
 
 --- Paint or erase cells for the active district (or erase any).
-function DistrictService.paintCells(cells: { { x: number, z: number } }, erase: boolean?): Types.ActionResult
+function DistrictService.paintCells(
+	cells: { { x: number, z: number } },
+	erase: boolean?,
+	userId: number?
+): Types.ActionResult
 	if typeof(cells) ~= "table" or #cells == 0 then
 		return { ok = false, message = "No cells" }
 	end
@@ -224,7 +284,7 @@ function DistrictService.paintCells(cells: { { x: number, z: number } }, erase: 
 		return { ok = true, message = "Cells cleared" }
 	end
 
-	local id = activePaintId
+	local id = DistrictService.getActivePaintId(userId)
 	if not id or not districts[id] then
 		return { ok = false, message = "Create or select a district first" }
 	end
@@ -273,6 +333,11 @@ function DistrictService.deleteDistrict(id: string): Types.ActionResult
 	districts[id] = nil
 	if activePaintId == id then
 		activePaintId = nil
+	end
+	for userId, target in activePaintByUser do
+		if target == id then
+			activePaintByUser[userId] = nil
+		end
 	end
 	rebuildBoundaries()
 	return { ok = true, message = "District deleted" }
@@ -337,6 +402,7 @@ function DistrictService.restoreDistricts(list: { Types.DistrictData }?)
 	cellToDistrict = {}
 	nextId = 1
 	activePaintId = nil
+	table.clear(activePaintByUser)
 	if not list then
 		rebuildBoundaries()
 		return
@@ -377,6 +443,8 @@ function DistrictService.restoreDistricts(list: { Types.DistrictData }?)
 			pol.EnergyConservation = raw.policies.EnergyConservation == true
 			pol.RecyclingPriority = raw.policies.RecyclingPriority == true
 			pol.TransitPriority = raw.policies.TransitPriority == true
+			pol.ClearCurbParking = if raw.policies.ClearCurbParking == true then true else nil
+			pol.DaytimeDeliveries = if raw.policies.DaytimeDeliveries == true then true else nil
 			if typeof(raw.policies.ArchTheme) == "string" then
 				pol.ArchTheme = raw.policies.ArchTheme
 			end
@@ -401,6 +469,7 @@ function DistrictService.clearAll()
 	cellToDistrict = {}
 	nextId = 1
 	activePaintId = nil
+	table.clear(activePaintByUser)
 	rebuildBoundaries()
 end
 

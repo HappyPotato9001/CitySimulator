@@ -1,8 +1,11 @@
 --!strict
 -- Local display circuit outside the buildable map. No gameplay or collision authority.
-local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local run = game:GetService("RunService")
-if not run:IsStudio() or not require(shared.ReleaseConfig).ENABLE_EXPRESS_PREVIEW then
+if not run:IsStudio() then
+	return
+end
+local shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared", 15)
+if not shared or not require(shared.ReleaseConfig).ENABLE_EXPRESS_PREVIEW then
 	return
 end
 local circuit = require(shared.ExpressCircuit)

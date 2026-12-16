@@ -31,6 +31,8 @@ export type DistrictPolicyKey =
 	| "RecyclingPriority"
 	| "TransitPriority"
 	| "ArchTheme"
+	| "ClearCurbParking"
+	| "DaytimeDeliveries"
 
 export type DistrictPolicies = {
 	ResTaxAdj: number,
@@ -40,6 +42,8 @@ export type DistrictPolicies = {
 	RecyclingPriority: boolean,
 	TransitPriority: boolean,
 	ArchTheme: string?, -- Phase 10 architectural theme id
+	ClearCurbParking: boolean?,
+	DaytimeDeliveries: boolean?,
 }
 
 export type DistrictData = {
@@ -50,6 +54,34 @@ export type DistrictData = {
 	policies: DistrictPolicies,
 }
 
+export type GoodsReading = { stock: number, lowShops: number, waitTicks: number, curbSpaces: number? }
+
+export type ShopGoods = {
+	reading: GoodsReading,
+	before: GoodsReading?,
+	collecting: boolean?,
+	received: number,
+	sold: number,
+	incoming: number,
+	problem: string,
+}
+
+export type DistrictEconomy = {
+	occupiedHomes: number,
+	residents: number,
+	jobs: number,
+	servedHomes: number,
+	shops: number,
+	unitsSoldLastTick: number,
+	curbPotential: number,
+	reading: GoodsReading,
+	before: GoodsReading?,
+	collecting: boolean?,
+	problem: string,
+}
+
+export type LocalStock = { id: string, units: number }
+
 export type CivicBuildingData = {
 	id: string,
 	kind: CivicKind,
@@ -57,6 +89,7 @@ export type CivicBuildingData = {
 	z: number,
 	operational: boolean,
 	staffed: boolean,
+	upgrades: { string }?,
 }
 
 export type CityIncident = {
@@ -122,6 +155,7 @@ export type ToolId =
 	"None"
 	| "Road"
 	| "ZoneResidential"
+	| "ZoneApartments"
 	| "ZoneCommercial"
 	| "ZoneIndustrial"
 	| "Bulldozer"
@@ -184,6 +218,7 @@ export type ToolId =
 	| "MegaCentralPark"
 	| "OfficeTower2x2"
 	| "PlantTree"
+	| "ParkingLot"
 
 export type GridCoord = {
 	x: number,
@@ -192,7 +227,10 @@ export type GridCoord = {
 
 export type CellKey = string
 
+export type ResidentialDensity = "Detached" | "Apartments"
+
 export type ZoneCellData = {
+	density: ResidentialDensity?,
 	x: number,
 	z: number,
 	zoneType: ZoneType,
@@ -267,6 +305,8 @@ export type CongestionOverlayCell = {
 	x: number,
 	z: number,
 	congestion: number,
+	avgSpeed: number?,
+	speedLimit: number?,
 }
 
 export type BusinessOpsSnapshot = {
@@ -390,6 +430,11 @@ export type EconomyPolicySnapshot = {
 		pollutionHint: number,
 		truckTrafficHint: number,
 	},
+	cityPolicies: { [string]: boolean }?,
+	unlockedNodes: { string }?,
+	grantedRank: number?,
+	devPointsTotal: number?,
+	devPointsAvailable: number?,
 }
 
 export type RoadSegmentStats = {
@@ -417,6 +462,10 @@ export type TrafficCityStats = {
 	passengersWaiting: number,
 	transitOperatingCost: number,
 	alerts: { string },
+	hotspot: RoadSegmentStats?,
+	connections: { string }?,
+	railTrips: { string }?,
+	streetReport: { string }?,
 }
 
 export type BusRouteInfo = {
@@ -428,6 +477,7 @@ export type BusRouteInfo = {
 	status: string,
 	ridership: number,
 	waiting: number,
+	activeBuses: number?,
 }
 
 export type UtilityNetworkStats = {
@@ -452,6 +502,7 @@ export type UtilityCityStats = {
 }
 
 export type CityAggregates = {
+	serviceIssues: { [string]: { count: number, x: number, z: number, occupied: number, connected: boolean } }?,
 	population: number,
 	residentialCapacity: number,
 	residentialOccupied: number,
@@ -599,6 +650,8 @@ export type CityStateSnapshot = {
 	services: PublicServiceStats?,
 	incidents: { CityIncident }?,
 	districts: { DistrictData }?,
+	districtEconomy: { [string]: DistrictEconomy }?,
+	localGoodsLedger: { [string]: number }?,
 	activeDisaster: string?,
 	-- Phase 9
 	supplyChain: SupplyChainStats?,
@@ -635,12 +688,18 @@ export type SelectionInfo = {
 	facilityKind: UtilityFacilityKind?,
 	utilities: BuildingUtilityStatus?,
 	roadStats: RoadSegmentStats?,
+	junctionTurnRule: string?,
 	busStopId: string?,
 	busRouteId: string?,
 	civicKind: CivicKind?,
 	civicId: string?,
+	civicUpgrades: { string }?,
+	civicRadius: number?,
+	civicCapacity: number?,
+	wealthTier: string?,
 	districtId: string?,
 	districtName: string?,
+	shopGoods: ShopGoods?,
 	incident: CityIncident?,
 	serviceCoverage: {
 		fire: boolean?,
@@ -659,6 +718,8 @@ export type ActionResult = {
 	cost: number?,
 	money: number?,
 	cellsPlaced: number?,
+	turnRuleChanged: boolean?,
+	policies: DistrictPolicies?,
 }
 
 export type MilestoneProgress = {
@@ -703,6 +764,10 @@ export type EnvironmentSnapshot = {
 	outdoorAmbient: { number },
 	ticksLeft: number,
 	manualOverride: boolean,
+	seasonId: string?,
+	seasonName: string?,
+	temperatureC: number?,
+	snowPrecip: boolean?,
 }
 
 export type SaveStatusSnapshot = {
@@ -766,7 +831,7 @@ export type SaveBlobV1 = {
 			oneWayDz: number?,
 		}
 	},
-	zones: { { x: number, z: number, zoneType: ZoneType, buildingId: string? } },
+	zones: { { x: number, z: number, zoneType: ZoneType, buildingId: string?, density: ResidentialDensity? } },
 	utilities: {
 		conduits: {
 			Power: { { x: number, z: number } },
@@ -800,15 +865,21 @@ export type SaveBlobV1 = {
 	-- Phase 7 (schema ≥ 2). Optional on v1 loads — defaults applied in migration.
 	services: {
 		budgets: ServiceBudgets?,
-		civic: { { id: string, kind: CivicKind, x: number, z: number } }?,
+		civic: { { id: string, kind: CivicKind, x: number, z: number, upgrades: { string }? } }?,
 	}?,
 	districts: { DistrictData }?,
+	localGoods: { LocalStock }?,
 	wasteBacklog: number?,
 	-- Phase 8 (schema ≥ 3)
 	terrain: { { x: number, z: number, h: number } }?,
 	trafficControls: { { x: number, z: number, kind: string } }?,
 	-- Phase 9 (schema ≥ 4)
-	economyPolicy: { specialization: string }?,
+	economyPolicy: {
+		specialization: string,
+		cityPolicies: { [string]: boolean }?,
+		unlockedNodes: { string }?,
+		grantedRank: number?,
+	}?,
 	resourceStocks: { [string]: number }?,
 	tradeState: { connections: { any }, autoTrade: boolean, nextId: number }?,
 	attractions: { { id: string, kind: string, x: number, z: number } }?,
@@ -832,7 +903,7 @@ export type SaveBlobV1 = {
 		}
 	}?,
 	megaNextId: number?,
-	landscaping: { { x: number, z: number } }?,
+	landscaping: { { x: number, z: number, kind: string? } }?,
 	-- Optional rail network (schema v6; active trains remain transient)
 	rail: any?,
 }

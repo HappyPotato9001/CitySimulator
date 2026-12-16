@@ -88,7 +88,12 @@ check(
 -- Construct the procedural models using Lune's Roblox instance implementation.
 -- Counting descendants exercises the builders themselves, including optional tail cabs.
 local roblox = require("@lune/roblox")
-local shared = { Config = {}, EconomyConfig = {}, RailModelRules = Rules }
+local shared = {
+	PlayerScaleRules = require("../src/shared/PlayerScaleRules"),
+	Config = {},
+	EconomyConfig = {},
+	RailModelRules = Rules,
+}
 local env = {
 	game = {
 		GetService = function()
@@ -122,7 +127,7 @@ end
 
 local categoryMinMax: { [string]: { min: number, max: number } } = {}
 local ids = {}
-check("ten catalog designs", #Rules.TRAIN_MODELS == 10)
+check("twelve catalog designs", #Rules.TRAIN_MODELS == 12)
 check(
 	"missing and unknown IDs default to E235",
 	Rules.getTrainModel(nil).id == "E235_Yamanote" and Rules.getTrainModel("typo").id == "E235_Yamanote"

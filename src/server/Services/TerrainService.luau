@@ -4,6 +4,15 @@
 	Each cell stores an integer height level; ground/road Y offset from it.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -35,7 +44,7 @@ end
 
 function TerrainService.init()
 	folder()
-	print("[TerrainService] Grid height map ready")
+	debugLog("[TerrainService] Grid height map ready")
 end
 
 function TerrainService.getHeight(x: number, z: number): number
@@ -105,7 +114,7 @@ local function cellsInBrush(cx: number, cz: number, radius: number): { Types.Gri
 end
 
 function TerrainService.modify(
-	player: Player,
+	_player: Player,
 	mode: string,
 	cx: number,
 	cz: number,

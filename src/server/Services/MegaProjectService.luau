@@ -4,6 +4,15 @@
 	real attractions/civics after N sim ticks. Progress persists in saves.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -92,18 +101,96 @@ local function createSiteVisual(proj: MegaProject): Model
 	local cx = proj.originX + (side - 1) * 0.5
 	local cz = proj.originZ + (side - 1) * 0.5
 	local y = Config.MAP_HEIGHT + height / 2
+	local span = Config.GRID_SIZE * side * 0.92
 	local pos = GridUtil.gridToWorld(cx, cz, y)
+	local groundPos = GridUtil.gridToWorld(cx, cz, Config.MAP_HEIGHT)
 
-	local body = Instance.new("Part")
-	body.Name = "Scaffold"
-	body.Anchored = true
-	body.CanCollide = false
-	body.Material = Enum.Material.Wood
-	body.Color = color
-	body.Transparency = 0.25
-	body.Size = Vector3.new(Config.GRID_SIZE * side * 0.92, height, Config.GRID_SIZE * side * 0.92)
-	body.Position = pos
-	body.Parent = model
+	local function sitePart(
+		name: string,
+		pSize: Vector3,
+		cf: CFrame,
+		pCol: Color3,
+		mat: Enum.Material,
+		trans: number?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.Material = mat
+		p.Color = pCol
+		p.Transparency = trans or 0
+		p.Size = pSize
+		p.CFrame = cf
+		p.Parent = model
+		return p
+	end
+
+	local body = sitePart("Scaffold", Vector3.new(span, height, span), CFrame.new(pos), color, Enum.Material.Wood, 0.25)
+	sitePart(
+		"SiteSlab",
+		Vector3.new(span * 1.04, 0.35, span * 1.04),
+		CFrame.new(groundPos + Vector3.new(0, 0.175, 0)),
+		Color3.fromRGB(128, 132, 138),
+		Enum.Material.Concrete
+	)
+	local safetyYellow = Color3.fromRGB(235, 188, 48)
+	local darkSteel = Color3.fromRGB(68, 76, 86)
+	for _, bSide in { -1, 1 } do
+		sitePart(
+			"SiteBarrier",
+			Vector3.new(span, 0.85, 0.28),
+			CFrame.new(groundPos + Vector3.new(0, 0.65, bSide * (span * 0.52))),
+			safetyYellow,
+			Enum.Material.Metal
+		)
+		sitePart(
+			"SiteBarrier",
+			Vector3.new(0.28, 0.85, span),
+			CFrame.new(groundPos + Vector3.new(bSide * (span * 0.52), 0.65, 0)),
+			safetyYellow,
+			Enum.Material.Metal
+		)
+	end
+	local towerH = math.max(height + 2.5, 4.5)
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			sitePart(
+				"ScaffoldTower",
+				Vector3.new(0.45, towerH, 0.45),
+				CFrame.new(groundPos + Vector3.new(sx * (span * 0.46), towerH * 0.5, sz * (span * 0.46))),
+				darkSteel,
+				Enum.Material.Metal
+			)
+		end
+	end
+	-- Tower crane rising above the active construction site
+	local craneH = towerH + 7.5
+	local cranePos = groundPos + Vector3.new(-span * 0.28, craneH * 0.5, -span * 0.28)
+	sitePart("TowerCraneMast", Vector3.new(0.85, craneH, 0.85), CFrame.new(cranePos), safetyYellow, Enum.Material.Metal)
+	local jibY = groundPos.Y + craneH
+	sitePart(
+		"TowerCraneJib",
+		Vector3.new(span * 0.92, 0.65, 0.72),
+		CFrame.new(groundPos.X + span * 0.04, jibY, groundPos.Z - span * 0.28),
+		safetyYellow,
+		Enum.Material.Metal
+	)
+	sitePart(
+		"CraneCounterweight",
+		Vector3.new(2.2, 1.4, 1.2),
+		CFrame.new(groundPos.X - span * 0.36, jibY - 0.1, groundPos.Z - span * 0.28),
+		Color3.fromRGB(108, 112, 118),
+		Enum.Material.Concrete
+	)
+	sitePart(
+		"CraneCable",
+		Vector3.new(0.12, 4.2, 0.12),
+		CFrame.new(groundPos.X + span * 0.24, jibY - 2.3, groundPos.Z - span * 0.28),
+		darkSteel,
+		Enum.Material.Metal
+	)
 
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "Progress"
@@ -207,10 +294,10 @@ function MegaProjectService.init(remoteMap: any?)
 	folder()
 	projects = {}
 	nextId = 1
-	print("[MegaProjectService] Staged mega-projects ready")
+	debugLog("[MegaProjectService] Staged mega-projects ready")
 end
 
-function MegaProjectService.place(player: Player, kind: string, x: number, z: number): Types.ActionResult
+function MegaProjectService.place(_player: Player, kind: string, x: number, z: number): Types.ActionResult
 	x, z = math.floor(x), math.floor(z)
 	local def = MegaProjectConfig.PROJECTS[kind]
 	if not def then

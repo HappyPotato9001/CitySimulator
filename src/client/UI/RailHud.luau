@@ -6,7 +6,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
@@ -63,6 +62,7 @@ export type BoardPromptState = {
 	visible: boolean,
 	hasDriver: boolean,
 	busy: boolean,
+	trainName: string?,
 }
 
 export type PlacementBarState = {
@@ -360,7 +360,7 @@ local function buildFleetSelector(scroll: ScrollingFrame, onSelect: (string) -> 
 		local name = if modelId
 			then RailModelRules.getTrainModel(modelId).displayName
 			else RailModelRules.DISPLAY_NAMES[style]
-		toggle.Text = name .. "  ▾"
+		toggle.Text = name .. "  v"
 		for id, button in buttons do
 			Components.setSelected(button, id == (modelId or style))
 		end
@@ -369,77 +369,479 @@ end
 
 function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	----------------------------------------------------------------------
-	-- 1a. Slim Top-Center Route & Signal Pill (zero center-screen block)
+	-- 1a. Airplane-Style Windscreen Head-Up Display (Cab view speed/signal/notch)
 	----------------------------------------------------------------------
-	local routeBanner =
-		Components.panel(cityHud, "RailRouteBanner", UDim2.new(1, -240, 0, 46), UDim2.new(0.5, 0, 0, 8), true, true)
-	routeBanner.AnchorPoint = Vector2.new(0.5, 0)
-	routeBanner.BackgroundTransparency = 0.26
-	routeBanner.ZIndex = 30
-	routeBanner.Visible = false
-	applyGlassSheen(routeBanner)
-	Theme.applyPadding(routeBanner, 5)
-	local bannerBounds = routeBanner:FindFirstChildOfClass("UISizeConstraint")
-	if bannerBounds then
-		bannerBounds.MaxSize = Vector2.new(720, 46)
+	local HUD_GREEN = Color3.fromRGB(72, 255, 168)
+	local HUD_AMBER = Color3.fromRGB(255, 206, 72)
+	local HUD_RED = Color3.fromRGB(255, 92, 92)
+	local HUD_STROKE = Color3.fromRGB(6, 20, 14)
+
+	local function makeHudText(
+		parent: Instance,
+		name: string,
+		text: string,
+		size: UDim2,
+		pos: UDim2,
+		textSize: number
+	): TextLabel
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = name
+		lbl.Size = size
+		lbl.Position = pos
+		lbl.BackgroundTransparency = 1
+		lbl.BorderSizePixel = 0
+		lbl.Font = Theme.Font.mono
+		lbl.TextSize = textSize
+		lbl.TextColor3 = HUD_GREEN
+		lbl.TextStrokeColor3 = HUD_STROKE
+		lbl.TextStrokeTransparency = 0.28
+		lbl.Text = text
+		lbl.ZIndex = 29
+		lbl.Parent = parent
+		return lbl
 	end
 
-	local bannerStripe = addTopStripe(routeBanner, "LiveryStripe", TRAIN_ACCENTS.Commuter, 3)
+	local function makeHudLine(parent: Instance, name: string, size: UDim2, pos: UDim2): Frame
+		local bar = Instance.new("Frame")
+		bar.Name = name
+		bar.Size = size
+		bar.Position = pos
+		bar.BackgroundColor3 = HUD_GREEN
+		bar.BackgroundTransparency = 0.22
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 29
+		bar.Parent = parent
+		return bar
+	end
 
-	local bannerTop = Instance.new("Frame")
-	bannerTop.Name = "BannerTop"
-	bannerTop.Position = UDim2.fromOffset(0, 5)
-	bannerTop.Size = UDim2.new(1, 0, 0, 20)
-	bannerTop.BackgroundTransparency = 1
-	bannerTop.Parent = routeBanner
+	local windscreenHud = Instance.new("Frame")
+	windscreenHud.Name = "RailWindscreenHud"
+	windscreenHud.AnchorPoint = Vector2.new(0.5, 0.5)
+	windscreenHud.Position = UDim2.fromScale(0.5, 0.48)
+	windscreenHud.Size = UDim2.fromOffset(480, 240)
+	windscreenHud.BackgroundTransparency = 1
+	windscreenHud.ZIndex = 28
+	windscreenHud.Visible = false
+	windscreenHud.Parent = cityHud
 
-	local bannerLayout = Instance.new("UIListLayout")
-	bannerLayout.FillDirection = Enum.FillDirection.Horizontal
-	bannerLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	bannerLayout.Padding = UDim.new(0, Theme.Space.xs)
-	bannerLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	bannerLayout.Parent = bannerTop
+	-- Corner aviation combiner brackets
+	makeHudLine(windscreenHud, "BracketTL_H", UDim2.fromOffset(18, 2), UDim2.new())
+	makeHudLine(windscreenHud, "BracketTL_V", UDim2.fromOffset(2, 18), UDim2.new())
+	local brTR_H = makeHudLine(windscreenHud, "BracketTR_H", UDim2.fromOffset(18, 2), UDim2.new(1, -18, 0, 0))
+	local brTR_V = makeHudLine(windscreenHud, "BracketTR_V", UDim2.fromOffset(2, 18), UDim2.new(1, -2, 0, 0))
+	local brBL_H = makeHudLine(windscreenHud, "BracketBL_H", UDim2.fromOffset(18, 2), UDim2.new(0, 0, 1, -2))
+	local brBL_V = makeHudLine(windscreenHud, "BracketBL_V", UDim2.fromOffset(2, 18), UDim2.new(0, 0, 1, -18))
+	local brBR_H = makeHudLine(windscreenHud, "BracketBR_H", UDim2.fromOffset(18, 2), UDim2.new(1, -18, 1, -2))
+	local brBR_V = makeHudLine(windscreenHud, "BracketBR_V", UDim2.fromOffset(2, 18), UDim2.new(1, -2, 1, -18))
+	local _ = { brTR_H, brTR_V, brBL_H, brBL_V, brBR_H, brBR_V }
 
-	local typePill = makePill(bannerTop, "TypePill", 78, 20, Theme.Colors.bg)
-	typePill.LayoutOrder = 1
+	-- Peripheral high-speed rush lines on outer flanks (never blocking center tracks or tapes)
+	local speedStreaks: { { frame: Frame, side: number, yScale: number, phase: number } } = {}
+	for idx = 1, 6 do
+		local side = if idx <= 3 then -1 else 1
+		local slot = ((idx - 1) % 3) + 1
+		local yScale = 0.20 + (slot - 1) * 0.30
+		local streak = Instance.new("Frame")
+		streak.Name = "SpeedStreak_" .. tostring(idx)
+		streak.AnchorPoint = Vector2.new(if side < 0 then 1 else 0, 0.5)
+		streak.Position = UDim2.new(if side < 0 then 0 else 1, side * 14, yScale, 0)
+		streak.Size = UDim2.fromOffset(38, 2)
+		streak.Rotation = side * (slot - 2) * 14
+		streak.BackgroundColor3 = Color3.fromRGB(210, 255, 240)
+		streak.BackgroundTransparency = 1
+		streak.BorderSizePixel = 0
+		streak.ZIndex = 27
+		streak.Visible = false
+		streak.Parent = windscreenHud
+		table.insert(speedStreaks, { frame = streak, side = side, yScale = yScale, phase = idx * 1.15 })
+	end
+
+	-- Left Airspeed Tape
+	local speedTape = Instance.new("Frame")
+	speedTape.Name = "SpeedTape"
+	speedTape.AnchorPoint = Vector2.new(0, 0.5)
+	speedTape.Position = UDim2.new(0, 8, 0.5, 0)
+	speedTape.Size = UDim2.fromOffset(96, 196)
+	speedTape.BackgroundTransparency = 1
+	speedTape.ZIndex = 29
+	speedTape.Parent = windscreenHud
+
+	local spdHdr = makeHudText(speedTape, "SpeedHdr", "SPD KM/H", UDim2.fromOffset(92, 14), UDim2.new(), 11)
+	spdHdr.TextXAlignment = Enum.TextXAlignment.Center
+	makeHudLine(speedTape, "TapeSpine", UDim2.new(0, 2, 1, -36), UDim2.new(1, -2, 0, 18))
+
+	local speedTapeWin = Instance.new("Frame")
+	speedTapeWin.Name = "TapeWindow"
+	speedTapeWin.Position = UDim2.fromOffset(0, 18)
+	speedTapeWin.Size = UDim2.new(1, -2, 1, -36)
+	speedTapeWin.BackgroundTransparency = 1
+	speedTapeWin.ClipsDescendants = true
+	speedTapeWin.ZIndex = 29
+	speedTapeWin.Parent = speedTape
+
+	local speedTicks: { { row: Frame, label: TextLabel } } = {}
+	for idx = 1, 7 do
+		local row = Instance.new("Frame")
+		row.Name = "Tick_" .. tostring(idx)
+		row.AnchorPoint = Vector2.new(0, 0.5)
+		row.Size = UDim2.new(1, 0, 0, 16)
+		row.BackgroundTransparency = 1
+		row.ZIndex = 29
+		row.Parent = speedTapeWin
+
+		makeHudLine(row, "TickMark", UDim2.fromOffset(10, 2), UDim2.new(1, -10, 0.5, -1))
+		local tLbl = makeHudText(row, "Val", "0", UDim2.fromOffset(56, 16), UDim2.new(1, -70, 0, 0), 12)
+		tLbl.TextXAlignment = Enum.TextXAlignment.Right
+		table.insert(speedTicks, { row = row, label = tLbl })
+	end
+
+	local hudSpeedBox = Instance.new("Frame")
+	hudSpeedBox.Name = "DigitalSpeedBox"
+	hudSpeedBox.AnchorPoint = Vector2.new(0, 0.5)
+	hudSpeedBox.Position = UDim2.new(0, 2, 0.5, 0)
+	hudSpeedBox.Size = UDim2.fromOffset(74, 32)
+	hudSpeedBox.BackgroundColor3 = HUD_STROKE
+	hudSpeedBox.BackgroundTransparency = 0.45
+	hudSpeedBox.ZIndex = 30
+	Theme.applyCorner(hudSpeedBox, Theme.Radius.sm)
+	Theme.applyStroke(hudSpeedBox, HUD_GREEN, 1.5)
+	hudSpeedBox.Parent = speedTape
+
+	local hudSpeedLbl = makeHudText(hudSpeedBox, "DigitalSpeed", "000", UDim2.fromScale(1, 1), UDim2.new(), 20)
+	hudSpeedLbl.Font = Theme.Font.mono
+	hudSpeedLbl.TextXAlignment = Enum.TextXAlignment.Center
+	makeHudLine(speedTape, "SpeedPointer", UDim2.fromOffset(12, 2), UDim2.new(1, -16, 0.5, -1))
+
+	local hudLimitLbl =
+		makeHudText(speedTape, "LimitBug", "LIM 64", UDim2.new(1, -6, 0, 16), UDim2.new(0, 0, 1, -16), 11)
+	hudLimitLbl.TextXAlignment = Enum.TextXAlignment.Center
+
+	-- Center Hollow Track Reticle + Sky Callouts
+	local centerReticle = Instance.new("Frame")
+	centerReticle.Name = "CenterReticle"
+	centerReticle.AnchorPoint = Vector2.new(0.5, 0.5)
+	centerReticle.Position = UDim2.fromScale(0.5, 0.5)
+	centerReticle.Size = UDim2.fromOffset(220, 170)
+	centerReticle.BackgroundTransparency = 1
+	centerReticle.ZIndex = 29
+	centerReticle.Parent = windscreenHud
+
+	local hudSignalLbl = makeHudText(centerReticle, "SignalCallout", "CLEAR", UDim2.new(1, 0, 0, 20), UDim2.new(), 13)
+	hudSignalLbl.Font = Theme.Font.bold
+
+	makeHudLine(centerReticle, "HorizonL", UDim2.fromOffset(38, 2), UDim2.new(0.5, -56, 0.5, 0))
+	makeHudLine(centerReticle, "HorizonL_Tip", UDim2.fromOffset(2, 8), UDim2.new(0.5, -20, 0.5, 0))
+	makeHudLine(centerReticle, "HorizonR", UDim2.fromOffset(38, 2), UDim2.new(0.5, 18, 0.5, 0))
+	makeHudLine(centerReticle, "HorizonR_Tip", UDim2.fromOffset(2, 8), UDim2.new(0.5, 18, 0.5, 0))
+	local boreDot =
+		makeHudText(centerReticle, "Boresight", "v", UDim2.fromOffset(16, 16), UDim2.fromScale(0.5, 0.5), 14)
+	boreDot.AnchorPoint = Vector2.new(0.5, 0.5)
+
+	local hudBerthLbl = makeHudText(
+		centerReticle,
+		"BerthCallout",
+		"NEXT: TERMINUS",
+		UDim2.new(1, 0, 0, 20),
+		UDim2.new(0, 0, 1, -20),
+		12
+	)
+	hudBerthLbl.Font = Theme.Font.bold
+
+	-- Right Throttle / Notch & Distance Tape
+	local powerTape = Instance.new("Frame")
+	powerTape.Name = "PowerTape"
+	powerTape.AnchorPoint = Vector2.new(1, 0.5)
+	powerTape.Position = UDim2.new(1, -8, 0.5, 0)
+	powerTape.Size = UDim2.fromOffset(96, 196)
+	powerTape.BackgroundTransparency = 1
+	powerTape.ZIndex = 29
+	powerTape.Parent = windscreenHud
+
+	local pwrHdr = makeHudText(powerTape, "PowerHdr", "THR / BRK", UDim2.fromOffset(92, 14), UDim2.new(), 11)
+	pwrHdr.TextXAlignment = Enum.TextXAlignment.Center
+	makeHudLine(powerTape, "PowerSpine", UDim2.new(0, 2, 1, -36), UDim2.fromOffset(0, 18))
+
+	for _, marker in
+		{
+			{ label = "P4", y = 0.14 },
+			{ label = "P2", y = 0.28 },
+			{ label = "N", y = 0.44 },
+			{ label = "B3", y = 0.61 },
+			{ label = "B7", y = 0.77 },
+			{ label = "EB", y = 0.89 },
+		}
+	do
+		makeHudLine(powerTape, "Mark_" .. marker.label, UDim2.fromOffset(8, 2), UDim2.fromScale(0.02, marker.y))
+		local mLbl = makeHudText(
+			powerTape,
+			"Lbl_" .. marker.label,
+			marker.label,
+			UDim2.fromOffset(22, 12),
+			UDim2.fromScale(0.14, marker.y - 0.03),
+			10
+		)
+		mLbl.TextXAlignment = Enum.TextXAlignment.Left
+	end
+
+	local hudNotchCaret = makeHudLine(powerTape, "NotchCaret", UDim2.fromOffset(12, 3), UDim2.fromScale(0.04, 0.44))
+
+	local hudNotchBox = Instance.new("Frame")
+	hudNotchBox.Name = "NotchBox"
+	hudNotchBox.AnchorPoint = Vector2.new(1, 0.5)
+	hudNotchBox.Position = UDim2.new(1, -2, 0.5, 0)
+	hudNotchBox.Size = UDim2.fromOffset(66, 32)
+	hudNotchBox.BackgroundColor3 = HUD_STROKE
+	hudNotchBox.BackgroundTransparency = 0.45
+	hudNotchBox.ZIndex = 30
+	Theme.applyCorner(hudNotchBox, Theme.Radius.sm)
+	Theme.applyStroke(hudNotchBox, HUD_GREEN, 1.5)
+	hudNotchBox.Parent = powerTape
+
+	local hudNotchLbl = makeHudText(hudNotchBox, "NotchVal", "N · FWD", UDim2.fromScale(1, 1), UDim2.new(), 13)
+	hudNotchLbl.Font = Theme.Font.mono
+
+	local hudDistLbl = makeHudText(powerTape, "DistBug", "DST 0m", UDim2.new(1, -4, 0, 16), UDim2.new(0, 4, 1, -16), 11)
+	hudDistLbl.TextXAlignment = Enum.TextXAlignment.Center
+
+	----------------------------------------------------------------------
+	-- 1b. Left Cockpit Panel (Propulsion & Master Controller)
+	----------------------------------------------------------------------
+	local leftPanel =
+		Components.panel(cityHud, "RailLeftPanel", UDim2.fromOffset(156, 280), UDim2.new(0, 10, 0.48, 0), true, true)
+	leftPanel.AnchorPoint = Vector2.new(0, 0.5)
+	leftPanel.BackgroundTransparency = 0.20
+	leftPanel.ZIndex = 30
+	leftPanel.Visible = false
+	applyGlassSheen(leftPanel)
+	Theme.applyPadding(leftPanel, 6)
+	local leftBounds = leftPanel:FindFirstChildOfClass("UISizeConstraint")
+	if leftBounds then
+		leftBounds.MinSize = Vector2.new(130, 250)
+		leftBounds.MaxSize = Vector2.new(180, 320)
+	end
+
+	local leftStripe = addTopStripe(leftPanel, "LiveryStripe", TRAIN_ACCENTS.Commuter, 3)
+
+	local leftStack = Instance.new("Frame")
+	leftStack.Name = "LeftStack"
+	leftStack.Position = UDim2.fromOffset(0, 5)
+	leftStack.Size = UDim2.new(1, 0, 1, -5)
+	leftStack.BackgroundTransparency = 1
+	leftStack.Parent = leftPanel
+
+	local leftLayout = Instance.new("UIListLayout")
+	leftLayout.FillDirection = Enum.FillDirection.Vertical
+	leftLayout.Padding = UDim.new(0, 5)
+	leftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	leftLayout.Parent = leftStack
+
+	local leftIdRow = Instance.new("Frame")
+	leftIdRow.Name = "IdRow"
+	leftIdRow.LayoutOrder = 1
+	leftIdRow.Size = UDim2.new(1, 0, 0, 22)
+	leftIdRow.BackgroundTransparency = 1
+	leftIdRow.Parent = leftStack
+
+	local typePill = makePill(leftIdRow, "TypePill", 72, 22, Theme.Colors.bg)
+	typePill.Position = UDim2.new()
 	typePill.Font = Theme.Font.mono
 	typePill.TextSize = Theme.TextSize.caption
-	typePill.Text = "COMMUTER"
+	typePill.Text = "E235"
 	typePill.TextColor3 = TRAIN_ACCENTS.Commuter
 	setStrokeTint(typePill, TRAIN_ACCENTS.Commuter)
 
-	local signalPill = makePill(bannerTop, "SignalPill", 98, 20, Theme.Colors.overlayHigh)
-	signalPill.LayoutOrder = 2
-	signalPill.Text = "● CLEAR"
+	local atsBadge = makePill(leftIdRow, "AtsBadge", 56, 22, Theme.Colors.bgAlt)
+	atsBadge.Position = UDim2.new(1, -56, 0, 0)
+	atsBadge.Font = Theme.Font.mono
+	atsBadge.TextSize = Theme.TextSize.caption
+	atsBadge.TextColor3 = Theme.Colors.textMuted
+	atsBadge.Text = "STD"
 
-	local stationInfo =
-		Components.label(bannerTop, "NextStation", "Next: Terminus", UDim2.new(1, -352, 0, 20), UDim2.new())
-	stationInfo.LayoutOrder = 3
-	stationInfo.Font = Theme.Font.medium
-	stationInfo.TextSize = Theme.TextSize.xs
-	stationInfo.TextColor3 = Theme.Colors.text
-	stationInfo.TextTruncate = Enum.TextTruncate.AtEnd
+	local leftStatRow = Instance.new("Frame")
+	leftStatRow.Name = "StatRow"
+	leftStatRow.LayoutOrder = 2
+	leftStatRow.Size = UDim2.new(1, 0, 0, 20)
+	leftStatRow.BackgroundTransparency = 1
+	leftStatRow.Parent = leftStack
 
-	local berthPill = makePill(bannerTop, "BerthPill", 74, 20, Theme.Colors.success)
-	berthPill.LayoutOrder = 4
-	berthPill.Text = "✓ BERTH"
-	berthPill.Visible = false
+	local notchPill = makePill(leftStatRow, "NotchPill", 68, 20, Theme.Colors.bgAlt)
+	notchPill.Position = UDim2.new()
+	notchPill.Font = Theme.Font.mono
+	notchPill.TextSize = Theme.TextSize.xs
+	notchPill.Text = "N"
 
-	local doorSidePill = makePill(bannerTop, "DoorSidePill", 74, 20, Theme.Colors.bg)
-	doorSidePill.LayoutOrder = 5
+	local revPill = makePill(leftStatRow, "ReverserPill", 68, 20, Theme.Colors.bgAlt)
+	revPill.Position = UDim2.new(1, -68, 0, 0)
+	revPill.Font = Theme.Font.mono
+	revPill.TextSize = Theme.TextSize.caption
+	revPill.Text = "FWD"
+
+	local masconPips = Instance.new("Frame")
+	masconPips.Name = "MasconPips"
+	masconPips.LayoutOrder = 3
+	masconPips.Size = UDim2.new(1, 0, 0, 8)
+	masconPips.BackgroundTransparency = 1
+	masconPips.Parent = leftStack
+
+	local pipLayout = Instance.new("UIListLayout")
+	pipLayout.FillDirection = Enum.FillDirection.Horizontal
+	pipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	pipLayout.Padding = UDim.new(0, 2)
+	pipLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pipLayout.Parent = masconPips
+
+	local pipSteps: { { notch: number, frame: Frame } } = {}
+	for pipIdx, stepNotch in { -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4 } do
+		local pip = Instance.new("Frame")
+		pip.Name = "Pip_" .. tostring(stepNotch)
+		pip.LayoutOrder = pipIdx
+		pip.Size = UDim2.new(1 / 12, -2, 1, 0)
+		pip.BackgroundColor3 = Theme.Colors.surfaceInset
+		pip.BorderSizePixel = 0
+		Theme.applyCorner(pip, Theme.Radius.pill)
+		pip.Parent = masconPips
+		table.insert(pipSteps, { notch = stepNotch, frame = pip })
+	end
+
+	local throttleBtn = Components.button(leftStack, "Throttle", "Notch + (W)", UDim2.new(1, 0, 0, 44), "primary")
+	throttleBtn.LayoutOrder = 4
+	local coastBtn = Components.button(leftStack, "Coast", "N (Coast)", UDim2.new(1, 0, 0, 44))
+	coastBtn.LayoutOrder = 5
+	local brakeBtn = Components.button(leftStack, "Brake", "Notch - (S)", UDim2.new(1, 0, 0, 44))
+	brakeBtn.LayoutOrder = 6
+	local eStopBtn = Components.button(leftStack, "EStop", "EB · E-STOP", UDim2.new(1, 0, 0, 44))
+	eStopBtn.LayoutOrder = 7
+	eStopBtn.TextColor3 = Theme.Colors.overlayAlert
+	setStrokeTint(eStopBtn, Theme.Colors.overlayAlert)
+
+	----------------------------------------------------------------------
+	-- 1c. Right Cockpit Panel (Signal, Doors & Train Systems)
+	----------------------------------------------------------------------
+	local rightPanel =
+		Components.panel(cityHud, "RailRightPanel", UDim2.fromOffset(176, 256), UDim2.new(1, -10, 0.48, 0), true, true)
+	rightPanel.AnchorPoint = Vector2.new(1, 0.5)
+	rightPanel.BackgroundTransparency = 0.20
+	rightPanel.ZIndex = 30
+	rightPanel.Visible = false
+	applyGlassSheen(rightPanel)
+	Theme.applyPadding(rightPanel, 6)
+	local rightBounds = rightPanel:FindFirstChildOfClass("UISizeConstraint")
+	if rightBounds then
+		rightBounds.MinSize = Vector2.new(148, 240)
+		rightBounds.MaxSize = Vector2.new(200, 340)
+	end
+
+	local rightStripe = addTopStripe(rightPanel, "LiveryStripe", TRAIN_ACCENTS.Commuter, 3)
+
+	local rightStack = Instance.new("Frame")
+	rightStack.Name = "RightStack"
+	rightStack.Position = UDim2.fromOffset(0, 5)
+	rightStack.Size = UDim2.new(1, 0, 1, -5)
+	rightStack.BackgroundTransparency = 1
+	rightStack.Parent = rightPanel
+
+	local rightLayout = Instance.new("UIListLayout")
+	rightLayout.FillDirection = Enum.FillDirection.Vertical
+	rightLayout.Padding = UDim.new(0, 5)
+	rightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rightLayout.Parent = rightStack
+
+	local signalPill = makePill(rightStack, "SignalPill", 164, 24, Theme.Colors.overlayHigh)
+	signalPill.LayoutOrder = 1
+	signalPill.Size = UDim2.new(1, 0, 0, 24)
+	signalPill.Text = "CLEAR"
+
+	local rightBadgeRow = Instance.new("Frame")
+	rightBadgeRow.Name = "BadgeRow"
+	rightBadgeRow.LayoutOrder = 2
+	rightBadgeRow.Size = UDim2.new(1, 0, 0, 20)
+	rightBadgeRow.BackgroundTransparency = 1
+	rightBadgeRow.Parent = rightStack
+
+	local doorSidePill = makePill(rightBadgeRow, "DoorSidePill", 76, 20, Theme.Colors.bg)
+	doorSidePill.Position = UDim2.new()
 	doorSidePill.Font = Theme.Font.mono
 	doorSidePill.TextSize = Theme.TextSize.caption
 	doorSidePill.Text = "DOORS: L"
 
+	local berthPill = makePill(rightBadgeRow, "BerthPill", 78, 20, Theme.Colors.success)
+	berthPill.Position = UDim2.new(1, -78, 0, 0)
+	berthPill.Text = "BERTH"
+	berthPill.Visible = false
+
+	local stationInfo =
+		Components.label(rightStack, "NextStation", "Next: Terminus", UDim2.new(1, 0, 0, 30), UDim2.new())
+	stationInfo.LayoutOrder = 3
+	stationInfo.Font = Theme.Font.medium
+	stationInfo.TextSize = Theme.TextSize.xs
+	stationInfo.TextColor3 = Theme.Colors.text
+	stationInfo.TextWrapped = true
+	stationInfo.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local doorsBtn = Components.button(rightStack, "Doors", "Doors: Open", UDim2.new(1, 0, 0, 44))
+	doorsBtn.LayoutOrder = 4
+
+	local sysRow = Instance.new("Frame")
+	sysRow.Name = "SystemsRow"
+	sysRow.LayoutOrder = 5
+	sysRow.Size = UDim2.new(1, 0, 0, 44)
+	sysRow.BackgroundTransparency = 1
+	sysRow.Parent = rightStack
+
+	local lightsBtn = Components.button(sysRow, "Lights", "Lights: On", UDim2.new(0.5, -3, 0, 44))
+	lightsBtn.Position = UDim2.new()
+	lightsBtn.TextSize = Theme.TextSize.xs
+	local hornBtn = Components.button(sysRow, "Horn", "Horn (H)", UDim2.new(0.5, -3, 0, 44))
+	hornBtn.Position = UDim2.new(0.5, 3, 0, 0)
+	hornBtn.TextSize = Theme.TextSize.xs
+
+	local switchBtn = Components.button(rightStack, "Switch", "Switch: Str (Q)", UDim2.new(1, 0, 0, 44))
+	switchBtn.LayoutOrder = 6
+	switchBtn.Visible = false
+
+	local viewExitRow = Instance.new("Frame")
+	viewExitRow.Name = "ViewExitRow"
+	viewExitRow.LayoutOrder = 7
+	viewExitRow.Size = UDim2.new(1, 0, 0, 44)
+	viewExitRow.BackgroundTransparency = 1
+	viewExitRow.Parent = rightStack
+
+	local viewBtn = Components.button(viewExitRow, "View", "View: Cab", UDim2.new(0.5, -3, 0, 44))
+	viewBtn.Position = UDim2.new()
+	viewBtn.TextSize = Theme.TextSize.xs
+	local exitBtn = Components.button(viewExitRow, "Exit", "Exit (F)", UDim2.new(0.5, -3, 0, 44))
+	exitBtn.Position = UDim2.new(0.5, 3, 0, 0)
+	exitBtn.TextSize = Theme.TextSize.xs
+	exitBtn.TextColor3 = Theme.Colors.danger
+	setStrokeTint(exitBtn, Theme.Colors.danger)
+
+	----------------------------------------------------------------------
+	-- 1d. Top-Center Driver Telemetry Bar (keeps bottom 3D JR console clear)
+	----------------------------------------------------------------------
+	local driverPanel =
+		Components.panel(cityHud, "RailDriverHud", UDim2.new(1, -340, 0, 76), UDim2.new(0.5, 0, 0, 6), true, true)
+	driverPanel.AnchorPoint = Vector2.new(0.5, 0)
+	driverPanel.BackgroundTransparency = 0.20
+	driverPanel.ZIndex = 30
+	driverPanel.Visible = false
+	applyGlassSheen(driverPanel)
+	Theme.applyPadding(driverPanel, 4)
+	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
+	if driverBounds then
+		driverBounds.MinSize = Vector2.new(310, 72)
+		driverBounds.MaxSize = Vector2.new(720, 78)
+	end
+
+	local driverStripe = addTopStripe(driverPanel, "LiveryStripe", TRAIN_ACCENTS.Commuter, 2)
+
 	local routeStripRow = Instance.new("Frame")
 	routeStripRow.Name = "RouteStripRow"
-	routeStripRow.Position = UDim2.fromOffset(0, 27)
-	routeStripRow.Size = UDim2.new(1, 0, 0, 9)
+	routeStripRow.Position = UDim2.fromOffset(0, 3)
+	routeStripRow.Size = UDim2.new(1, 0, 0, 14)
 	routeStripRow.BackgroundTransparency = 1
-	routeStripRow.Parent = routeBanner
+	routeStripRow.Parent = driverPanel
 
-	local startStationLbl =
-		Components.label(routeStripRow, "StartStop", "West", UDim2.fromOffset(84, 10), UDim2.fromOffset(0, 0))
+	local startStationLbl = Components.label(routeStripRow, "StartStop", "West", UDim2.fromOffset(84, 12), UDim2.new())
 	startStationLbl.Font = Theme.Font.medium
 	startStationLbl.TextSize = 10
 	startStationLbl.TextColor3 = Theme.Colors.textMuted
@@ -447,8 +849,8 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 
 	local routeTrack = Instance.new("Frame")
 	routeTrack.Name = "RouteTrack"
-	routeTrack.Position = UDim2.fromOffset(90, 3)
-	routeTrack.Size = UDim2.new(1, -180, 0, 4)
+	routeTrack.Position = UDim2.fromOffset(88, 5)
+	routeTrack.Size = UDim2.new(1, -176, 0, 4)
 	routeTrack.BackgroundColor3 = Theme.Colors.bgAlt
 	routeTrack.BorderSizePixel = 0
 	Theme.applyCorner(routeTrack, Theme.Radius.pill)
@@ -495,163 +897,88 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	routeTrainDot.Parent = routeTrack
 
 	local endStationLbl =
-		Components.label(routeStripRow, "EndStop", "East", UDim2.fromOffset(84, 10), UDim2.new(1, -84, 0, 0))
+		Components.label(routeStripRow, "EndStop", "East", UDim2.fromOffset(84, 12), UDim2.new(1, -84, 0, 0))
 	endStationLbl.Font = Theme.Font.bold
 	endStationLbl.TextSize = 10
 	endStationLbl.TextColor3 = TRAIN_ACCENTS.Commuter
 	endStationLbl.TextXAlignment = Enum.TextXAlignment.Right
 	endStationLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	----------------------------------------------------------------------
-	-- 1b. Slim Driver Cab Console (docked flush at bottom edge)
-	----------------------------------------------------------------------
-	local driverPanel = Components.panel(
-		cityHud,
-		"RailDriverHud",
-		UDim2.new(1, -Theme.Space.xl, 0, 104),
-		UDim2.new(0.5, 0, 1, -8),
-		true,
-		true
-	)
-	driverPanel.AnchorPoint = Vector2.new(0.5, 1)
-	driverPanel.BackgroundTransparency = 0.24
-	driverPanel.ZIndex = 30
-	driverPanel.Visible = false
-	applyGlassSheen(driverPanel)
-	Theme.applyPadding(driverPanel, 6)
-	local driverBounds = driverPanel:FindFirstChildOfClass("UISizeConstraint")
-	if driverBounds then
-		driverBounds.MaxSize = Vector2.new(840, 104)
-	end
+	local consoleRow = Instance.new("Frame")
+	consoleRow.Name = "ConsoleDeck"
+	consoleRow.Position = UDim2.fromOffset(0, 19)
+	consoleRow.Size = UDim2.new(1, 0, 0, 48)
+	consoleRow.BackgroundTransparency = 1
+	consoleRow.Parent = driverPanel
 
-	local driverStripe = addTopStripe(driverPanel, "LiveryStripe", TRAIN_ACCENTS.Commuter, 2)
-
-	local topRow = Instance.new("Frame")
-	topRow.Name = "TelemetryRow"
-	topRow.Position = UDim2.fromOffset(0, 5)
-	topRow.Size = UDim2.new(1, 0, 0, 38)
-	topRow.BackgroundTransparency = 1
-	topRow.Parent = driverPanel
-
-	local topLayout = Instance.new("UIListLayout")
-	topLayout.FillDirection = Enum.FillDirection.Horizontal
-	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	topLayout.Padding = UDim.new(0, Theme.Space.xs)
-	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	topLayout.Parent = topRow
-
-	-- Speedometer block
+	-- Left Console Bay: Speedometer
 	local speedBox = Instance.new("Frame")
 	speedBox.Name = "SpeedBox"
-	speedBox.Size = UDim2.fromOffset(172, 38)
+	speedBox.Position = UDim2.fromOffset(0, 1)
+	speedBox.Size = UDim2.fromOffset(158, 46)
 	speedBox.BackgroundColor3 = Theme.Colors.bg
-	speedBox.BackgroundTransparency = 0.16
-	speedBox.LayoutOrder = 1
+	speedBox.BackgroundTransparency = 0.14
 	Theme.applyCorner(speedBox, Theme.Radius.sm)
 	Theme.applyStroke(speedBox, Theme.Colors.stroke, Theme.Stroke.hairline)
 	Theme.applyPadding(speedBox, 4)
-	speedBox.Parent = topRow
+	speedBox.Parent = consoleRow
 
-	local speedText = Components.label(speedBox, "SpeedText", "00", UDim2.fromOffset(48, 22), UDim2.fromOffset(2, 0))
+	local speedText = Components.label(speedBox, "SpeedText", "000", UDim2.fromOffset(50, 22), UDim2.fromOffset(2, 1))
 	speedText.Font = Theme.Font.mono
 	speedText.TextSize = 20
 
-	local speedUnit = Components.label(speedBox, "SpeedUnit", "km/h", UDim2.fromOffset(38, 16), UDim2.fromOffset(50, 4))
+	local speedUnit = Components.label(speedBox, "SpeedUnit", "km/h", UDim2.fromOffset(36, 16), UDim2.fromOffset(52, 6))
 	speedUnit.Font = Theme.Font.mono
 	speedUnit.TextSize = Theme.TextSize.caption
 	speedUnit.TextColor3 = Theme.Colors.textDim
 
 	local limitText =
-		Components.label(speedBox, "LimitText", "LIM 64", UDim2.fromOffset(68, 16), UDim2.new(1, -70, 0, 4))
+		Components.label(speedBox, "LimitText", "LIM 64", UDim2.fromOffset(60, 16), UDim2.new(1, -62, 0, 6))
 	limitText.Font = Theme.Font.mono
 	limitText.TextSize = Theme.TextSize.caption
 	limitText.TextColor3 = Theme.Colors.textMuted
 	limitText.TextXAlignment = Enum.TextXAlignment.Right
 
 	local speedBar = Components.progressBar(speedBox, "SpeedBar", 0, TRAIN_ACCENTS.Commuter)
-	speedBar.Position = UDim2.fromOffset(2, 23)
+	speedBar.Position = UDim2.fromOffset(2, 29)
 	speedBar.Size = UDim2.new(1, -4, 0, 5)
 	local speedFill = speedBar:FindFirstChild("Fill") :: Frame?
 
-	-- Master Controller cluster (Notch badge + Reverser + ATS + 12-step Mascon pips)
-	local notchCluster = Instance.new("Frame")
-	notchCluster.Name = "NotchCluster"
-	notchCluster.Size = UDim2.fromOffset(178, 38)
-	notchCluster.BackgroundColor3 = Theme.Colors.bg
-	notchCluster.BackgroundTransparency = 0.16
-	notchCluster.LayoutOrder = 2
-	Theme.applyCorner(notchCluster, Theme.Radius.sm)
-	Theme.applyStroke(notchCluster, Theme.Colors.stroke, Theme.Stroke.hairline)
-	Theme.applyPadding(notchCluster, 4)
-	notchCluster.Parent = topRow
+	-- Center Console Bay: Berth Stop Gauge or Line Telemetry Screen
+	local centerBay = Instance.new("Frame")
+	centerBay.Name = "CenterBay"
+	centerBay.Position = UDim2.fromOffset(164, 1)
+	centerBay.Size = UDim2.new(1, -334, 0, 46)
+	centerBay.BackgroundColor3 = Theme.Colors.bg
+	centerBay.BackgroundTransparency = 0.14
+	Theme.applyCorner(centerBay, Theme.Radius.sm)
+	Theme.applyStroke(centerBay, Theme.Colors.stroke, Theme.Stroke.hairline)
+	Theme.applyPadding(centerBay, 4)
+	centerBay.Parent = consoleRow
 
-	local notchPill = makePill(notchCluster, "NotchPill", 52, 18, Theme.Colors.bgAlt)
-	notchPill.Position = UDim2.fromOffset(0, 0)
-	notchPill.Font = Theme.Font.mono
-	notchPill.TextSize = Theme.TextSize.xs
-	notchPill.Text = "N"
+	local cruiseTelemetryLbl =
+		Components.label(centerBay, "CruiseTelemetry", "SYSTEM READY", UDim2.fromScale(1, 1), UDim2.new())
+	cruiseTelemetryLbl.Font = Theme.Font.mono
+	cruiseTelemetryLbl.TextSize = Theme.TextSize.xs
+	cruiseTelemetryLbl.TextColor3 = Theme.Colors.text
+	cruiseTelemetryLbl.TextXAlignment = Enum.TextXAlignment.Center
+	cruiseTelemetryLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local revPill = makePill(notchCluster, "ReverserPill", 52, 18, Theme.Colors.bgAlt)
-	revPill.Position = UDim2.fromOffset(56, 0)
-	revPill.Font = Theme.Font.mono
-	revPill.TextSize = Theme.TextSize.caption
-	revPill.Text = "FWD"
-
-	local atsBadge = makePill(notchCluster, "AtsBadge", 56, 18, Theme.Colors.bgAlt)
-	atsBadge.Position = UDim2.fromOffset(112, 0)
-	atsBadge.Font = Theme.Font.mono
-	atsBadge.TextSize = Theme.TextSize.caption
-	atsBadge.TextColor3 = Theme.Colors.textMuted
-	atsBadge.Text = "STD"
-
-	local masconPips = Instance.new("Frame")
-	masconPips.Name = "MasconPips"
-	masconPips.Position = UDim2.fromOffset(0, 22)
-	masconPips.Size = UDim2.new(1, 0, 0, 7)
-	masconPips.BackgroundTransparency = 1
-	masconPips.Parent = notchCluster
-
-	local pipLayout = Instance.new("UIListLayout")
-	pipLayout.FillDirection = Enum.FillDirection.Horizontal
-	pipLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	pipLayout.Padding = UDim.new(0, 2)
-	pipLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	pipLayout.Parent = masconPips
-
-	local pipSteps: { { notch: number, frame: Frame } } = {}
-	for pipIdx, stepNotch in { -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4 } do
-		local pip = Instance.new("Frame")
-		pip.Name = "Pip_" .. tostring(stepNotch)
-		pip.LayoutOrder = pipIdx
-		pip.Size = UDim2.new(1 / 12, -2, 1, 0)
-		pip.BackgroundColor3 = Theme.Colors.surfaceInset
-		pip.BorderSizePixel = 0
-		Theme.applyCorner(pip, Theme.Radius.pill)
-		pip.Parent = masconPips
-		table.insert(pipSteps, { notch = stepNotch, frame = pip })
-	end
-
-	-- Precision Stop Position Gauge (inline in topRow when approaching berth)
 	local stopGaugeRow = Instance.new("Frame")
 	stopGaugeRow.Name = "StopGaugeRow"
-	stopGaugeRow.LayoutOrder = 3
-	stopGaugeRow.Size = UDim2.new(1, -362, 0, 32)
-	stopGaugeRow.BackgroundColor3 = Theme.Colors.bg
-	stopGaugeRow.BackgroundTransparency = 0.25
+	stopGaugeRow.Size = UDim2.fromScale(1, 1)
+	stopGaugeRow.BackgroundTransparency = 1
 	stopGaugeRow.Visible = false
-	Theme.applyCorner(stopGaugeRow, Theme.Radius.sm)
-	Theme.applyStroke(stopGaugeRow, Theme.Colors.stroke, Theme.Stroke.hairline)
-	Theme.applyPadding(stopGaugeRow, 4)
-	stopGaugeRow.Parent = topRow
+	stopGaugeRow.Parent = centerBay
 
-	local stopPrefix = Components.label(stopGaugeRow, "StopPrefix", "STOP", UDim2.fromOffset(38, 22), UDim2.new())
+	local stopPrefix = Components.label(stopGaugeRow, "StopPrefix", "STOP", UDim2.fromOffset(38, 36), UDim2.new())
 	stopPrefix.Font = Theme.Font.mono
 	stopPrefix.TextSize = Theme.TextSize.caption
 	stopPrefix.TextColor3 = Theme.Colors.textDim
 
 	local stopTrack = Instance.new("Frame")
 	stopTrack.Name = "StopTrack"
-	stopTrack.Position = UDim2.fromOffset(40, 8)
+	stopTrack.Position = UDim2.fromOffset(40, 14)
 	stopTrack.Size = UDim2.new(1, -100, 0, 8)
 	stopTrack.BackgroundColor3 = Theme.Colors.surfaceInset
 	stopTrack.BorderSizePixel = 0
@@ -690,10 +1017,30 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	stopMarker.Parent = stopTrack
 
 	local stopDistText =
-		Components.label(stopGaugeRow, "StopDist", "0.0m", UDim2.fromOffset(56, 22), UDim2.new(1, -56, 0, 0))
+		Components.label(stopGaugeRow, "StopDist", "0.0m", UDim2.fromOffset(56, 36), UDim2.new(1, -56, 0, 0))
 	stopDistText.Font = Theme.Font.mono
 	stopDistText.TextSize = Theme.TextSize.xs
 	stopDistText.TextXAlignment = Enum.TextXAlignment.Right
+
+	-- Right Console Bay: Reverser & Control Mode Rockers
+	local switchBay = Instance.new("Frame")
+	switchBay.Name = "SwitchBay"
+	switchBay.Position = UDim2.new(1, -164, 0, 1)
+	switchBay.Size = UDim2.fromOffset(164, 46)
+	switchBay.BackgroundColor3 = Theme.Colors.bg
+	switchBay.BackgroundTransparency = 0.14
+	Theme.applyCorner(switchBay, Theme.Radius.sm)
+	Theme.applyStroke(switchBay, Theme.Colors.stroke, Theme.Stroke.hairline)
+	Theme.applyPadding(switchBay, 1)
+	switchBay.Parent = consoleRow
+
+	local revBtn = Components.button(switchBay, "Reverser", "Front Cab (R)", UDim2.fromOffset(100, 44))
+	revBtn.Position = UDim2.new()
+	revBtn.TextSize = Theme.TextSize.xs
+
+	local invertBtn = Components.button(switchBay, "MasconMode", "Std", UDim2.fromOffset(58, 44))
+	invertBtn.Position = UDim2.fromOffset(102, 0)
+	invertBtn.TextSize = Theme.TextSize.xs
 
 	local function bindCenteredScroll(scroll: ScrollingFrame, layout: UIListLayout, container: GuiObject?)
 		local function syncAlign()
@@ -710,55 +1057,43 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 		syncAlign()
 	end
 
-	-- Bottom Action Row (scrollable horizontally so narrow screens never clip)
-	local actionScroll = Components.scrollArea(driverPanel, "Actions", UDim2.new(1, 0, 0, 46))
-	actionScroll.Position = UDim2.fromOffset(0, 46)
-	actionScroll.ScrollingDirection = Enum.ScrollingDirection.X
-	actionScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
-	actionScroll.ScrollBarThickness = 2
-
-	local actionLayout = Instance.new("UIListLayout")
-	actionLayout.FillDirection = Enum.FillDirection.Horizontal
-	actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	actionLayout.Padding = UDim.new(0, Theme.Space.xs)
-	actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	actionLayout.Parent = actionScroll
-	bindCenteredScroll(actionScroll, actionLayout, driverPanel)
-
-	local brakeBtn = Components.button(actionScroll, "Brake", "Notch -", UDim2.fromOffset(70, 44))
-	brakeBtn.LayoutOrder = 1
-	local coastBtn = Components.button(actionScroll, "Coast", "N (Coast)", UDim2.fromOffset(74, 44))
-	coastBtn.LayoutOrder = 2
-	local throttleBtn = Components.button(actionScroll, "Throttle", "Notch +", UDim2.fromOffset(74, 44), "primary")
-	throttleBtn.LayoutOrder = 3
-	local eStopBtn = Components.button(actionScroll, "EStop", "EB", UDim2.fromOffset(48, 44))
-	eStopBtn.LayoutOrder = 4
-	eStopBtn.TextColor3 = Theme.Colors.overlayAlert
-	setStrokeTint(eStopBtn, Theme.Colors.overlayAlert)
-	local invertBtn = Components.button(actionScroll, "MasconMode", "Std", UDim2.fromOffset(52, 44))
-	invertBtn.LayoutOrder = 5
-	local revBtn = Components.button(actionScroll, "Reverser", "Rev: FWD", UDim2.fromOffset(76, 44))
-	revBtn.LayoutOrder = 6
-
-	local sep1 = Components.separator(actionScroll, 7)
-	sep1.Parent = actionScroll
-
-	local doorsBtn = Components.button(actionScroll, "Doors", "Doors: Open", UDim2.fromOffset(96, 44))
-	doorsBtn.LayoutOrder = 8
-	local hornBtn = Components.button(actionScroll, "Horn", "Horn (H)", UDim2.fromOffset(68, 44))
-	hornBtn.LayoutOrder = 9
-	local lightsBtn = Components.button(actionScroll, "Lights", "Lights (L)", UDim2.fromOffset(78, 44))
-	lightsBtn.LayoutOrder = 10
-	local switchBtn = Components.button(actionScroll, "Switch", "Switch: Str (Q)", UDim2.fromOffset(102, 44))
-	switchBtn.LayoutOrder = 11
-	switchBtn.Visible = false
-	local viewBtn = Components.button(actionScroll, "View", "View: Cab", UDim2.fromOffset(88, 44))
-	viewBtn.LayoutOrder = 12
-	local exitBtn = Components.button(actionScroll, "Exit", "Exit (F)", UDim2.fromOffset(68, 44))
-	exitBtn.LayoutOrder = 13
-	exitBtn.TextColor3 = Theme.Colors.danger
-	setStrokeTint(exitBtn, Theme.Colors.danger)
+	local function syncDriverResponsive()
+		local cam = Workspace.CurrentCamera
+		local vp = if cam then cam.ViewportSize else Vector2.new(1280, 720)
+		local compact = vp.X < 960 or vp.Y < 500
+		local sideW = if compact then 134 else 156
+		local rightW = if compact then 148 else 176
+		leftPanel.Size = UDim2.fromOffset(sideW, 280)
+		local rightH = if switchBtn.Visible then 306 else 256
+		rightPanel.Size = UDim2.fromOffset(rightW, rightH)
+		driverPanel.Size = UDim2.new(1, -(sideW + rightW + 32), 0, 76)
+		if compact then
+			windscreenHud.Size =
+				UDim2.fromOffset(math.clamp(vp.X - sideW - rightW - 24, 290, 480), math.clamp(vp.Y - 170, 140, 230))
+			speedBox.Size = UDim2.fromOffset(124, 46)
+			switchBay.Size = UDim2.fromOffset(142, 46)
+			switchBay.Position = UDim2.new(1, -142, 0, 1)
+			revBtn.Size = UDim2.fromOffset(86, 44)
+			invertBtn.Size = UDim2.fromOffset(52, 44)
+			invertBtn.Position = UDim2.fromOffset(88, 0)
+			centerBay.Position = UDim2.fromOffset(128, 1)
+			centerBay.Size = UDim2.new(1, -274, 0, 46)
+		else
+			windscreenHud.Size = UDim2.fromOffset(480, 240)
+			speedBox.Size = UDim2.fromOffset(158, 46)
+			switchBay.Size = UDim2.fromOffset(164, 46)
+			switchBay.Position = UDim2.new(1, -164, 0, 1)
+			revBtn.Size = UDim2.fromOffset(100, 44)
+			invertBtn.Size = UDim2.fromOffset(58, 44)
+			invertBtn.Position = UDim2.fromOffset(102, 0)
+			centerBay.Position = UDim2.fromOffset(164, 1)
+			centerBay.Size = UDim2.new(1, -334, 0, 46)
+		end
+	end
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(syncDriverResponsive)
+	end
+	syncDriverResponsive()
 
 	revBtn.Activated:Connect(cb.onCycleReverser)
 	coastBtn.Activated:Connect(cb.onCoastNeutral)
@@ -785,11 +1120,12 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	-- 2. Citizen Boarding Prompt & Compact Passenger Bar
 	----------------------------------------------------------------------
 	local boardBtn =
-		Components.button(cityHud, "DriveTrainPromptBtn", "Drive Train", UDim2.fromOffset(196, 48), "primary")
+		Components.button(cityHud, "DriveTrainPromptBtn", "Drive Train", UDim2.fromOffset(224, 48), "primary")
 	boardBtn.AnchorPoint = Vector2.new(0.5, 1)
 	boardBtn.Position = UDim2.new(0.5, 0, 1, -76)
 	boardBtn.Visible = false
 	boardBtn.ZIndex = 32
+	boardBtn.TextTruncate = Enum.TextTruncate.AtEnd
 	applyGlassSheen(boardBtn)
 	setStrokeTint(boardBtn, Theme.Colors.focus)
 	boardBtn.Activated:Connect(cb.onBoardTrain)
@@ -850,23 +1186,18 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	----------------------------------------------------------------------
 	-- 3. Track Placement Helper Strip (Manager mode while rail tool active)
 	----------------------------------------------------------------------
-	local placeBar = Components.panel(
-		cityHud,
-		"RailPlacementBar",
-		UDim2.new(1, -Theme.Space.xl, 0, 60),
-		UDim2.new(0.5, 0, 1, -86),
-		true,
-		true
-	)
+	local placeBar =
+		Components.panel(cityHud, "RailPlacementBar", UDim2.fromOffset(320, 54), UDim2.new(0.5, 0, 1, -76), true, true)
 	placeBar.AnchorPoint = Vector2.new(0.5, 1)
-	placeBar.BackgroundTransparency = 0.22
+	placeBar.BackgroundTransparency = 0.20
 	placeBar.ZIndex = 24
 	placeBar.Visible = false
 	applyGlassSheen(placeBar)
 	Theme.applyPadding(placeBar, Theme.Space.xs)
 	local placeBounds = placeBar:FindFirstChildOfClass("UISizeConstraint")
 	if placeBounds then
-		placeBounds.MaxSize = Vector2.new(760, 60)
+		placeBounds.MinSize = Vector2.new(240, 54)
+		placeBounds.MaxSize = Vector2.new(680, 54)
 	end
 
 	addTopStripe(placeBar, "AccentStripe", Theme.Colors.accent, 2)
@@ -935,8 +1266,6 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	touchConfirmBtn.Visible = false
 	touchConfirmBtn.Activated:Connect(cb.onConfirmRailTouch)
 
-	local currentPlaceBottomOffset = -86
-
 	----------------------------------------------------------------------
 	-- 4. Rail Lines & Spawn Drawer (Top-right, safe inside CoreUISafeInsets)
 	----------------------------------------------------------------------
@@ -984,8 +1313,8 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	drawerTitle.Font = Theme.Font.bold
 	drawerTitle.TextSize = Theme.TextSize.md
 
-	local refreshDrawerBtn = Components.button(drawerHeader, "Refresh", "↻", UDim2.fromOffset(44, 44))
-	refreshDrawerBtn.Position = UDim2.new(1, -92, 0, 0)
+	local refreshDrawerBtn = Components.button(drawerHeader, "Refresh", "Sync", UDim2.fromOffset(54, 44))
+	refreshDrawerBtn.Position = UDim2.new(1, -102, 0, 0)
 	refreshDrawerBtn.Activated:Connect(cb.onRefreshOverview)
 
 	local closeDrawerBtn = Components.button(drawerHeader, "Close", "×", UDim2.fromOffset(44, 44))
@@ -1085,8 +1414,10 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	----------------------------------------------------------------------
 	local handle: RailHudHandle = {
 		updateDriver = function(st: DriverState)
+			leftPanel.Visible = st.visible
+			rightPanel.Visible = st.visible
 			driverPanel.Visible = st.visible
-			routeBanner.Visible = st.visible
+			windscreenHud.Visible = st.visible and st.camMode == "Cab"
 			if not st.visible then
 				return
 			end
@@ -1094,7 +1425,8 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			local accent = if model
 				then Color3.fromRGB(model.stripePrimary[1], model.stripePrimary[2], model.stripePrimary[3])
 				else accentForTrainType(st.trainType)
-			bannerStripe.BackgroundColor3 = accent
+			leftStripe.BackgroundColor3 = accent
+			rightStripe.BackgroundColor3 = accent
 			driverStripe.BackgroundColor3 = accent
 			routeProgressFill.BackgroundColor3 = accent
 			endDot.BackgroundColor3 = accent
@@ -1102,7 +1434,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			typePill.TextColor3 = accent
 			setStrokeTint(typePill, accent)
 
-			speedText.Text = string.format("%02d", st.kmh)
+			speedText.Text = string.format("%03d", st.kmh)
 			limitText.Text = string.format("LIM %d", st.limitKmh)
 			if speedFill then
 				speedFill.Size = UDim2.fromScale(math.clamp(st.speedRatio, 0, 1), 1)
@@ -1111,6 +1443,39 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 					elseif st.speedRatio > 0.9 then Theme.Colors.warning
 					else accent
 			end
+
+			-- Update aviation windscreen HUD
+			hudSpeedLbl.Text = string.format("%03d", st.kmh)
+			local hudBugCol = if st.atpActive then HUD_RED elseif st.speedRatio > 0.9 then HUD_AMBER else HUD_GREEN
+			hudLimitLbl.Text = string.format("LIM %d", st.limitKmh)
+			hudLimitLbl.TextColor3 = hudBugCol
+			local stepBase = math.floor(st.kmh / 20) * 20
+			for idx, tick in speedTicks do
+				local tickKmh = stepBase + (idx - 4) * 20
+				if tickKmh < 0 then
+					tick.row.Visible = false
+				else
+					tick.row.Visible = true
+					local yAlpha = 0.5 - ((tickKmh - st.kmh) / 20) * 0.24
+					tick.row.Position = UDim2.fromScale(0, yAlpha)
+					tick.label.Text = tostring(tickKmh)
+				end
+			end
+			if windscreenHud.Visible and not Theme.isReducedMotion() and st.kmh >= 110 then
+				local rushAlpha = math.clamp((st.kmh - 110) / 180, 0, 1)
+				local now = os.clock()
+				for _, s in speedStreaks do
+					local pulse = 0.5 + 0.5 * math.sin(now * (8 + rushAlpha * 10) + s.phase)
+					s.frame.Visible = true
+					s.frame.Size = UDim2.fromOffset(math.round(28 + rushAlpha * 42 + pulse * 18), 2)
+					s.frame.BackgroundTransparency = 1 - rushAlpha * (0.28 + pulse * 0.34)
+				end
+			else
+				for _, s in speedStreaks do
+					s.frame.Visible = false
+				end
+			end
+
 			local isEB = st.emergencyLatched or st.notchLabel == "EB"
 			local isPower = st.notchValue > 0 and not isEB
 			local isBrake = st.notchValue < 0 and not isEB
@@ -1119,7 +1484,8 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 				elseif isBrake then Theme.Colors.overlayMid
 				elseif isPower then Theme.Colors.overlayHigh
 				else Theme.Colors.bgAlt
-			notchPill.Text = if isEB then "EB" else st.notchLabel
+			local notchShort = if isEB then "EB" else st.notchLabel
+			notchPill.Text = notchShort
 			notchPill.BackgroundColor3 = notchColor
 			setStrokeTint(notchPill, if isEB or isBrake or isPower then notchColor else Theme.Colors.stroke)
 			for _, step in pipSteps do
@@ -1147,8 +1513,19 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 				step.frame.BackgroundColor3 = pipColor
 				step.frame.BackgroundTransparency = if active then 0 else 0.45
 			end
-			revPill.Text = st.reverserLabel
-			revBtn.Text = "Rev: " .. st.reverserLabel
+			local isRearCab = st.reverserLabel == "REV"
+			revPill.Text = if isRearCab then "REAR·REV" else "FRONT·FWD"
+			revPill.BackgroundColor3 = if isRearCab then Theme.Colors.accentSoft else Theme.Colors.bgAlt
+			setStrokeTint(revPill, if isRearCab then accent else Theme.Colors.stroke)
+			revBtn.Text = if isRearCab then "Rear Cab (R)" else "Front Cab (R)"
+			Components.setSelected(revBtn, isRearCab)
+			hudNotchLbl.Text = string.format("%s · %s", notchShort, st.reverserLabel)
+			hudNotchLbl.TextColor3 = if isEB then HUD_RED elseif isBrake then HUD_AMBER else HUD_GREEN
+			local caretY = if isEB then 0.89 else math.clamp(0.44 - st.notchValue * 0.08, 0.14, 0.82)
+			hudNotchCaret.Position = UDim2.fromScale(0.04, caretY)
+			hudNotchCaret.BackgroundColor3 = hudNotchLbl.TextColor3
+			hudDistLbl.Text = string.format("DST %.0fm", st.nextDistance)
+
 			if st.atpActive then
 				atsBadge.Text = "ATS"
 				atsBadge.BackgroundColor3 = Theme.Colors.danger
@@ -1165,31 +1542,38 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			if st.deadmanWarn then
 				signalPill.Text = "! VIGILANCE"
 				signalPill.BackgroundColor3 = Theme.Colors.danger
+				hudSignalLbl.TextColor3 = HUD_RED
 			elseif st.signalAspect == "RED" or st.signalAspect == "STOP" then
-				signalPill.Text = if st.atpActive then "■ STOP·ATS" else "■ STOP"
+				signalPill.Text = if st.atpActive then "STOP · ATS" else "STOP"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayAlert
+				hudSignalLbl.TextColor3 = HUD_RED
 			elseif st.signalAspect == "YELLOW" or st.signalAspect == "CAUTION" then
-				signalPill.Text = if st.atpActive then "▲ CAUT·ATS" else "▲ CAUTION"
+				signalPill.Text = if st.atpActive then "CAUT · ATS" else "CAUTION"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayMid
+				hudSignalLbl.TextColor3 = HUD_AMBER
 			elseif st.signalAspect == "REDUCED" then
-				signalPill.Text = if st.atpActive then "◆ RED·ATS" else "◆ REDUCED"
+				signalPill.Text = if st.atpActive then "RED · ATS" else "REDUCED"
 				signalPill.BackgroundColor3 = Theme.Colors.accent
+				hudSignalLbl.TextColor3 = HUD_AMBER
 			else
-				signalPill.Text = "● CLEAR"
+				signalPill.Text = "CLEAR"
 				signalPill.BackgroundColor3 = Theme.Colors.overlayHigh
+				hudSignalLbl.TextColor3 = HUD_GREEN
 			end
+			hudSignalLbl.Text = signalPill.Text
 			setStrokeTint(signalPill, signalPill.BackgroundColor3)
 			stationInfo.Text = if st.stopStatus ~= ""
 				then st.stopStatus
 				else string.format("Next: %s · %.0fm", st.nextStation, st.nextDistance)
 			berthPill.Visible = st.atBerth
-			berthPill.Text = if st.stopGrade == "Perfect" then "✓ PERFECT" else "✓ BERTH"
+			berthPill.Text = if st.stopGrade == "Perfect" then "PERFECT" else "BERTH"
 			berthPill.BackgroundColor3 = if st.stopGrade == "Perfect"
 				then Theme.Colors.overlayHigh
 				else Theme.Colors.success
 
 			local showStopGauge = st.nextDistance <= 40 or (st.stopGrade ~= "" and st.stopGrade ~= "Away")
 			stopGaugeRow.Visible = showStopGauge
+			cruiseTelemetryLbl.Visible = not showStopGauge
 			if showStopGauge then
 				local gaugeOff = if st.kmh == 0 and st.stopGrade ~= "" then st.stopOffset else -st.nextDistance
 				local alpha = math.clamp((40 + gaugeOff) / 60, 0, 1)
@@ -1199,6 +1583,21 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 					elseif st.stopGrade == "Overshot" then Theme.Colors.overlayAlert
 					else accent
 				stopDistText.Text = string.format("%+.1fm", gaugeOff)
+				hudBerthLbl.Text = if st.atBerth
+					then string.format("%s · %+.1fm", berthPill.Text, gaugeOff)
+					else string.format("STOP %+.1fm", gaugeOff)
+				hudBerthLbl.TextColor3 = if st.stopGrade == "Overshot"
+					then HUD_RED
+					elseif st.stopGrade == "Perfect" or st.atBerth then HUD_GREEN
+					else HUD_AMBER
+			else
+				local modelShort = if st.trainModelId
+					then string.split(st.trainModelId, "_")[1]
+					else (RailModelRules.DISPLAY_NAMES[st.trainType] or st.trainType)
+				cruiseTelemetryLbl.Text =
+					string.format("%s · %s -> %s", modelShort, st.nextStation, string.format("%.0fm", st.nextDistance))
+				hudBerthLbl.Text = string.format("NEXT: %s · %.0fm", string.upper(st.nextStation), st.nextDistance)
+				hudBerthLbl.TextColor3 = HUD_GREEN
 			end
 
 			doorsBtn.Text = if st.doorsOpen
@@ -1210,6 +1609,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			switchBtn.Visible = st.junctionAhead
 			switchBtn.Text = "Switch: " .. st.junctionBranch .. " (Q)"
 			Components.setSelected(switchBtn, st.junctionBranch == "Branch")
+			syncDriverResponsive()
 			typePill.Text = if st.trainModelId
 				then string.split(st.trainModelId, "_")[1]
 				else (RailModelRules.DISPLAY_NAMES[st.trainType] or st.trainType)
@@ -1243,12 +1643,17 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 				return
 			end
 			boardBtn.Active = not st.busy
-			boardBtn.Text = if st.busy then "Boarding…" elseif st.hasDriver then "Board Train" else "Drive Train"
+			local labelName = if st.trainName and st.trainName ~= "" then st.trainName else "Train"
+			boardBtn.Text = if st.busy
+				then "Boarding…"
+				elseif st.hasDriver then ("Board " .. labelName)
+				else ("Drive " .. labelName)
 		end,
 
 		updatePlacement = function(st: PlacementBarState)
-			placeBar.Visible = st.active
-			if not st.active then
+			local visible = st.active and not st.dockContextOpen
+			placeBar.Visible = visible
+			if not visible then
 				return
 			end
 			pieceTitle.Text = st.label
@@ -1285,17 +1690,25 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			touchCancelBtn.Visible = st.touchDraft
 			touchConfirmBtn.Visible = st.touchDraft
 
-			local desiredOffset = if st.dockContextOpen then -242 else -86
+			local itemCount = 3
+			local contentW = 112 + 80 + 58
+			if rotBtn.Visible then
+				contentW += 48 + 66
+				itemCount += 2
+			end
+			if isSeg then
+				contentW += 86 + 72 + 72
+				itemCount += 3
+			end
+			if st.touchDraft then
+				contentW += 66 + 72
+				itemCount += 2
+			end
 			local cam = Workspace.CurrentCamera
-			if cam and cam.ViewportSize.Y > 0 then
-				local maxUp = -(cam.ViewportSize.Y - Theme.Layout.topBarHeight - 66)
-				desiredOffset = math.max(desiredOffset, math.min(-86, maxUp))
-			end
-			if desiredOffset ~= currentPlaceBottomOffset then
-				currentPlaceBottomOffset = desiredOffset
-				local targetPos = UDim2.new(0.5, 0, 1, desiredOffset)
-				TweenService:Create(placeBar, Theme.getTween("fast"), { Position = targetPos }):Play()
-			end
+			local maxW = if cam and cam.ViewportSize.X > 0 then math.min(680, cam.ViewportSize.X - 24) else 680
+			local barW = math.clamp(contentW + (itemCount - 1) * Theme.Space.xs + 20, 240, math.max(240, maxW))
+			placeBar.Size = UDim2.fromOffset(barW, 54)
+			placeBar.Position = UDim2.new(0.5, 0, 1, -76)
 		end,
 
 		updateDrawer = function(st: DrawerState)
@@ -1364,7 +1777,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 					local rowBtn = Components.button(
 						drawerScroll,
 						"Station_" .. key,
-						(if isSel then "✓ " else "+ ") .. stn.label,
+						(if isSel then "[x] " else "+ ") .. stn.label,
 						UDim2.new(1, 0, 0, Theme.Target.minTouch)
 					)
 					rowBtn.LayoutOrder = order
@@ -1385,7 +1798,7 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 							table.insert(selectedOrder, key)
 						end
 						Components.setSelected(rowBtn, selectedStops[key] ~= nil)
-						rowBtn.Text = (if selectedStops[key] ~= nil then "✓ " else "+ ") .. stn.label
+						rowBtn.Text = (if selectedStops[key] ~= nil then "[x] " else "+ ") .. stn.label
 					end)
 					table.insert(drawerItems, rowBtn)
 				end

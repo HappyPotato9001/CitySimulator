@@ -3,8 +3,19 @@
 	Zoning storage and visuals. Zones are separate from building instances.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CityLotRules = require(ReplicatedStorage.Shared.CityLotRules)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -28,7 +39,12 @@ local function zonesFolder(): Folder
 	return MapService.getFolder(Config.FOLDER_ZONES)
 end
 
-local function createZonePart(x: number, z: number, zoneType: Types.ZoneType): BasePart
+local function createZonePart(
+	x: number,
+	z: number,
+	zoneType: Types.ZoneType,
+	density: Types.ResidentialDensity?
+): BasePart
 	local part = Instance.new("Part")
 	part.Name = string.format("Zone_%s_%d_%d", zoneType, x, z)
 	part.Anchored = true
@@ -45,6 +61,7 @@ local function createZonePart(x: number, z: number, zoneType: Types.ZoneType): B
 	part:SetAttribute("GridX", x)
 	part:SetAttribute("GridZ", z)
 	part:SetAttribute("ZoneType", zoneType)
+	part:SetAttribute("ZoneDensity", density)
 	part:SetAttribute("IsZone", true)
 
 	-- Subtle border for top-down readability
@@ -63,7 +80,7 @@ end
 function ZoningService.init()
 	table.clear(zoneParts)
 	table.clear(zoneData)
-	print("[ZoningService] Ready")
+	debugLog("[ZoningService] Ready")
 end
 
 function ZoningService.getZone(x: number, z: number): Types.ZoneCellData?
@@ -126,7 +143,8 @@ function ZoningService.placeZones(
 	minZ: number,
 	maxX: number,
 	maxZ: number,
-	zoneType: string
+	zoneType: string,
+	density: Types.ResidentialDensity?
 ): Types.ActionResult
 	minX = math.floor(minX)
 	minZ = math.floor(minZ)
@@ -137,6 +155,16 @@ function ZoningService.placeZones(
 		return { ok = false, message = "Invalid zone type" }
 	end
 	local zt = zoneType :: Types.ZoneType
+	if
+		density ~= nil
+		and (
+			not ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT
+			or zt ~= "Residential"
+			or (density ~= "Apartments" and density ~= "Detached")
+		)
+	then
+		return { ok = false, message = "Invalid residential density" }
+	end
 
 	if not GridUtil.inBounds(minX, minZ) or not GridUtil.inBounds(maxX, maxZ) then
 		-- Allow partial rects: clamp instead of hard fail.
@@ -146,28 +174,34 @@ function ZoningService.placeZones(
 		maxZ = math.clamp(maxZ, 0, Config.MAP_CELLS - 1)
 	end
 
-	local cells = GridUtil.rectCells(minX, minZ, maxX, maxZ)
-	if #cells > Config.MAX_ZONE_AREA_CELLS then
+	if CityLotRules.rectangleArea(minX, minZ, maxX, maxZ) > Config.MAX_ZONE_AREA_CELLS then
 		return {
 			ok = false,
 			message = string.format("Zone area too large (max %d cells)", Config.MAX_ZONE_AREA_CELLS),
 		}
 	end
 
+	local cells = GridUtil.rectCells(minX, minZ, maxX, maxZ)
 	local newCells = {}
 	local blocked: Types.GridCoord? = nil
+	local blockedReason: string? = nil
 	for _, cell in cells do
 		local existing = zoneData[GridUtil.cellKey(cell.x, cell.z)]
-		if existing and existing.zoneType == zt and not existing.buildingId then
+		if existing and existing.zoneType == zt and existing.density == density and not existing.buildingId then
 			-- Same zone already — skip (no charge).
 			continue
 		end
 		local can, reason = GridService.canPlaceZone(cell.x, cell.z)
+		if existing and (existing.density ~= nil or density ~= nil) then
+			can = false
+			reason = "Clear the existing zoning before changing density"
+		end
 		if can then
 			-- Replacing a different empty zone is allowed.
 			table.insert(newCells, cell)
 		elseif reason and not blocked then
 			blocked = cell
+			blockedReason = reason
 		end
 	end
 
@@ -182,7 +216,12 @@ function ZoningService.placeZones(
 
 	if #placeable == 0 then
 		if blocked then
-			return { ok = false, message = "No valid cells to zone", blockedX = blocked.x, blockedZ = blocked.z }
+			return {
+				ok = false,
+				message = blockedReason or "No valid cells to zone",
+				blockedX = blocked.x,
+				blockedZ = blocked.z,
+			}
 		end
 		return { ok = false, message = "No valid cells to zone" }
 	end
@@ -207,6 +246,7 @@ function ZoningService.placeZones(
 	end
 
 	local placed = 0
+	local requiresRoad = 0
 	local placedCells = {}
 	for _, cell in placeable do
 		local key = GridUtil.cellKey(cell.x, cell.z)
@@ -223,11 +263,15 @@ function ZoningService.placeZones(
 			x = cell.x,
 			z = cell.z,
 			zoneType = zt,
+			density = density,
 			buildingId = nil,
 		}
 		GridService.setZone(cell.x, cell.z, zt)
-		zoneParts[key] = createZonePart(cell.x, cell.z, zt)
+		zoneParts[key] = createZonePart(cell.x, cell.z, zt, density)
 		placed += 1
+		if not GridService.hasRoadAccess(cell.x, cell.z) then
+			requiresRoad += 1
+		end
 		table.insert(placedCells, { x = cell.x, z = cell.z })
 	end
 
@@ -239,19 +283,21 @@ function ZoningService.placeZones(
 		return require(script.Parent.ConstructionHistoryService)
 	end)
 	if okH and ConstructionHistoryService and ConstructionHistoryService.recordZonePlace then
-		ConstructionHistoryService.recordZonePlace(placedCells, zt, cost)
+		ConstructionHistoryService.recordZonePlace(placedCells, zt, cost, density)
 	end
 
 	return {
 		ok = true,
-		message = string.format("Zoned %d cells as %s", placed, zt),
+		message = if requiresRoad > 0
+			then string.format("Zoned %d %s lots. %d need a road.", placed, string.lower(zt), requiresRoad)
+			else string.format("Zoned %d %s lots", placed, string.lower(zt)),
 		cost = cost,
 		money = EconomyService.getMoney(),
 		cellsPlaced = placed,
 	}
 end
 
-function ZoningService.restoreZoneCell(x: number, z: number, zoneType: string)
+function ZoningService.restoreZoneCell(x: number, z: number, zoneType: string, density: Types.ResidentialDensity?)
 	if not VALID_ZONES[zoneType] then
 		return
 	end
@@ -263,9 +309,9 @@ function ZoningService.restoreZoneCell(x: number, z: number, zoneType: string)
 	if zoneData[key] then
 		ZoningService.removeZone(x, z, false)
 	end
-	zoneData[key] = { x = x, z = z, zoneType = zt, buildingId = nil }
+	zoneData[key] = { x = x, z = z, zoneType = zt, density = density, buildingId = nil }
 	GridService.setZone(x, z, zt)
-	zoneParts[key] = createZonePart(x, z, zt)
+	zoneParts[key] = createZonePart(x, z, zt, density)
 end
 
 function ZoningService.getAllZones(): { [Types.CellKey]: Types.ZoneCellData }
@@ -295,13 +341,22 @@ function ZoningService.getDevelopableLots(): { Types.ZoneCellData }
 	return lots
 end
 
-function ZoningService.exportZones(): { { x: number, z: number, zoneType: Types.ZoneType, buildingId: string? } }
+function ZoningService.exportZones(): {
+	{
+		x: number,
+		z: number,
+		zoneType: Types.ZoneType,
+		buildingId: string?,
+		density: Types.ResidentialDensity?,
+	}
+}
 	local list = {}
 	for _, data in zoneData do
 		table.insert(list, {
 			x = data.x,
 			z = data.z,
 			zoneType = data.zoneType,
+			density = data.density,
 			buildingId = data.buildingId,
 		})
 	end
@@ -309,7 +364,15 @@ function ZoningService.exportZones(): { { x: number, z: number, zoneType: Types.
 end
 
 --- Restore zone cells without charging (buildingId linked later).
-function ZoningService.restoreZones(zones: { { x: number, z: number, zoneType: Types.ZoneType, buildingId: string? } })
+function ZoningService.restoreZones(zones: {
+	{
+		x: number,
+		z: number,
+		zoneType: Types.ZoneType,
+		buildingId: string?,
+		density: Types.ResidentialDensity?,
+	}
+})
 	for _, z in zones do
 		local x, zz = math.floor(z.x), math.floor(z.z)
 		if not GridUtil.inBounds(x, zz) then
@@ -329,10 +392,11 @@ function ZoningService.restoreZones(zones: { { x: number, z: number, zoneType: T
 			x = x,
 			z = zz,
 			zoneType = z.zoneType,
+			density = z.density,
 			buildingId = nil, -- linked when buildings restore
 		}
 		GridService.setZone(x, zz, z.zoneType)
-		zoneParts[key] = createZonePart(x, zz, z.zoneType)
+		zoneParts[key] = createZonePart(x, zz, z.zoneType, z.density)
 	end
 end
 

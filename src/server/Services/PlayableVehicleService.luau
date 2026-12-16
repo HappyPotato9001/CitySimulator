@@ -4,6 +4,15 @@
 	Separate from TrafficSimulationService ambient agents.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +22,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
+local VehicleKinematicsRules = require(ReplicatedStorage.Shared.VehicleKinematicsRules)
 
 local MapService = require(script.Parent.MapService)
 local TerrainService = require(script.Parent.TerrainService)
@@ -33,7 +43,12 @@ local vehicleDriver: { [string]: number } = {} -- vehicleId → userId
 local personalCars: { [number]: { string } } = {} -- userId → vehicleIds purchased
 local spawnCFrames: { [string]: CFrame } = {} -- recovery positions
 local carSpeed: { [string]: number } = {}
-local heliYaw: { [string]: number } = {}
+local carSteer: { [string]: number } = {}
+local carWheelSpin: { [string]: number } = {}
+type HeliFlightState = { vx: number, vy: number, vz: number, yaw: number, rotorAngle: number }
+type PlaneFlightState = { speed: number, throttle: number, pitch: number, yaw: number, roll: number, propAngle: number }
+local heliState: { [string]: HeliFlightState } = {}
+local planeState: { [string]: PlaneFlightState } = {}
 local nextId = 1
 local aircraftConn: RBXScriptConnection? = nil
 local aircraftInput: { [number]: { throttle: number, pitch: number, yaw: number, roll: number, ascend: number } } = {}
@@ -96,7 +111,7 @@ function PlayableVehicleService.createAviationPads()
 	end
 	aviationFolder:ClearAllChildren()
 
-	-- City garage marker (purchase / recover cars)
+	-- City garage canopy structure (purchase / recover cars)
 	local gCell = GameplayModeConfig.GARAGE_CELL
 	local gPos = cellWorld(gCell.x, gCell.z, 0.5)
 	local garage = makePad("Garage", gPos, Vector3.new(14, 0.7, 12), Color3.fromRGB(55, 70, 90))
@@ -108,63 +123,176 @@ function PlayableVehicleService.createAviationPads()
 	gPrompt.MaxActivationDistance = GameplayModeConfig.INTERACTION_DISTANCE
 	gPrompt.RequiresLineOfSight = false
 	gPrompt.Parent = garage
-	local sign = Instance.new("Part")
-	sign.Name = "GarageSign"
-	sign.Anchored = true
-	sign.CanCollide = false
-	sign.Size = Vector3.new(6, 1.2, 0.3)
-	sign.Color = Color3.fromRGB(72, 148, 210)
-	sign.Material = Enum.Material.SmoothPlastic
-	sign.Position = gPos + Vector3.new(0, 3, -5)
-	sign.Parent = aviationFolder
 
+	local function avDecor(name: string, size: Vector3, pos: Vector3, col: Color3, mat: Enum.Material): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.Size = size
+		p.CFrame = CFrame.new(pos)
+		p.Color = col
+		p.Material = mat
+		p.Parent = aviationFolder
+		return p
+	end
+
+	local steelFrame = Color3.fromRGB(64, 72, 82)
+	for _, sx in { -6.2, 6.2 } do
+		for _, sz in { -5.2, 5.2 } do
+			avDecor(
+				"GaragePillar",
+				Vector3.new(0.55, 5.6, 0.55),
+				gPos + Vector3.new(sx, 2.8, sz),
+				steelFrame,
+				Enum.Material.Metal
+			)
+		end
+	end
+	avDecor(
+		"GarageRoof",
+		Vector3.new(14.4, 0.45, 12.4),
+		gPos + Vector3.new(0, 5.8, 0),
+		Color3.fromRGB(52, 62, 74),
+		Enum.Material.Slate
+	)
+	avDecor(
+		"GarageLight",
+		Vector3.new(8.5, 0.16, 0.5),
+		gPos + Vector3.new(0, 5.5, 0),
+		Color3.fromRGB(255, 232, 178),
+		Enum.Material.Neon
+	)
+	avDecor(
+		"ToolCabinet",
+		Vector3.new(3.6, 2.4, 1.0),
+		gPos + Vector3.new(-3.2, 1.55, -5.0),
+		Color3.fromRGB(186, 52, 46),
+		Enum.Material.Metal
+	)
+	local sign = avDecor(
+		"GarageSign",
+		Vector3.new(6.8, 1.25, 0.28),
+		gPos + Vector3.new(0, 5.8, 6.25),
+		Color3.fromRGB(48, 128, 198),
+		Enum.Material.SmoothPlastic
+	)
+	local gGui = Instance.new("SurfaceGui")
+	gGui.Face = Enum.NormalId.Front
+	gGui.Parent = sign
+	local gLbl = Instance.new("TextLabel")
+	gLbl.Size = UDim2.fromScale(1, 1)
+	gLbl.BackgroundTransparency = 1
+	gLbl.TextColor3 = Color3.new(1, 1, 1)
+	gLbl.TextScaled = true
+	gLbl.Font = Enum.Font.GothamBold
+	gLbl.Text = "CITY GARAGE"
+	gLbl.Parent = gGui
+
+	-- Helipad with true 3-bar 'H' marking, safety ring, corner beacons & windsock mast
 	local heli = GameplayModeConfig.HELI_PAD_CELL
 	local heliPos = cellWorld(heli.x, heli.z, 0.4)
 	makePad("Helipad", heliPos, Vector3.new(18, 0.6, 18), Color3.fromRGB(50, 55, 60))
-	local H = Instance.new("Part")
-	H.Name = "HMark"
-	H.Anchored = true
-	H.CanCollide = false
-	H.Material = Enum.Material.Neon
-	H.Color = Color3.fromRGB(240, 240, 240)
-	H.Size = Vector3.new(6, 0.2, 1.2)
-	H.Position = heliPos + Vector3.new(0, 0.4, 0)
-	H.Parent = aviationFolder
-	local H2 = H:Clone()
-	H2.Size = Vector3.new(1.2, 0.2, 6)
-	H2.Parent = aviationFolder
+	local hCol = Color3.fromRGB(242, 206, 68)
+	avDecor("HBarLeft", Vector3.new(1.1, 0.16, 6.4), heliPos + Vector3.new(-2.4, 0.38, 0), hCol, Enum.Material.Neon)
+	avDecor("HBarRight", Vector3.new(1.1, 0.16, 6.4), heliPos + Vector3.new(2.4, 0.38, 0), hCol, Enum.Material.Neon)
+	avDecor("HBarMid", Vector3.new(4.8, 0.16, 1.1), heliPos + Vector3.new(0, 0.38, 0), hCol, Enum.Material.Neon)
+	for _, side in { -1, 1 } do
+		avDecor(
+			"HelipadRing",
+			Vector3.new(14.0, 0.12, 0.45),
+			heliPos + Vector3.new(0, 0.36, side * 6.8),
+			hCol,
+			Enum.Material.SmoothPlastic
+		)
+		avDecor(
+			"HelipadRing",
+			Vector3.new(0.45, 0.12, 14.0),
+			heliPos + Vector3.new(side * 6.8, 0.36, 0),
+			hCol,
+			Enum.Material.SmoothPlastic
+		)
+	end
+	for _, lx in { -8.2, 8.2 } do
+		for _, lz in { -8.2, 8.2 } do
+			avDecor(
+				"HelipadLight",
+				Vector3.new(0.5, 0.45, 0.5),
+				heliPos + Vector3.new(lx, 0.5, lz),
+				Color3.fromRGB(255, 196, 64),
+				Enum.Material.Neon
+			)
+		end
+	end
+	avDecor(
+		"WindsockMast",
+		Vector3.new(0.22, 6.4, 0.22),
+		heliPos + Vector3.new(-8.2, 3.2, -8.2),
+		steelFrame,
+		Enum.Material.Metal
+	)
+	avDecor(
+		"Windsock",
+		Vector3.new(2.2, 0.65, 0.65),
+		heliPos + Vector3.new(-7.0, 6.1, -8.2),
+		Color3.fromRGB(242, 114, 48),
+		Enum.Material.Fabric
+	)
 
+	-- Airport Runway with threshold piano keys, centerline dashes & edge guidance lights
 	local origin = GameplayModeConfig.RUNWAY_ORIGIN
 	local len = GameplayModeConfig.RUNWAY_LENGTH_CELLS
 	local midX = origin.x + math.floor(len / 2)
 	local runwayPos = cellWorld(midX, origin.z, 0.35)
 	makePad("Runway", runwayPos, Vector3.new(len * Config.GRID_SIZE, 0.5, 10), Color3.fromRGB(45, 48, 52))
-	-- Centerline dashes
+	for _, endIdx in { 0, len - 1 } do
+		local endXOff = if endIdx == 0 then -6 else 6
+		for _, keyZ in { -3.2, -1.6, 1.6, 3.2 } do
+			avDecor(
+				"RunwayThreshold",
+				Vector3.new(4.2, 0.14, 0.75),
+				cellWorld(origin.x + endIdx, origin.z, 0.68) + Vector3.new(endXOff, 0, keyZ),
+				Color3.fromRGB(238, 240, 242),
+				Enum.Material.SmoothPlastic
+			)
+		end
+	end
 	for i = 0, len - 1, 2 do
-		local dash = Instance.new("Part")
-		dash.Name = "Dash"
-		dash.Anchored = true
-		dash.CanCollide = false
-		dash.Material = Enum.Material.SmoothPlastic
-		dash.Color = Color3.fromRGB(240, 230, 100)
-		dash.Size = Vector3.new(Config.GRID_SIZE * 0.8, 0.15, 0.5)
-		dash.Position = cellWorld(origin.x + i, origin.z, 0.7)
-		dash.Parent = aviationFolder
+		avDecor(
+			"Dash",
+			Vector3.new(Config.GRID_SIZE * 0.8, 0.15, 0.5),
+			cellWorld(origin.x + i, origin.z, 0.7),
+			Color3.fromRGB(240, 230, 100),
+			Enum.Material.SmoothPlastic
+		)
+		for _, ez in { -4.6, 4.6 } do
+			avDecor(
+				"RunwayEdgeLight",
+				Vector3.new(0.45, 0.38, 0.45),
+				cellWorld(origin.x + i, origin.z, 0.78) + Vector3.new(0, 0, ez),
+				Color3.fromRGB(235, 242, 255),
+				Enum.Material.Neon
+			)
+		end
 	end
 end
 
-local function buildCar(id: string, pos: Vector3, color: Color3): Model
+local function buildCar(id: string, pos: Vector3, color: Color3, isFireTruck: boolean?): Model
 	local model = Instance.new("Model")
-	model.Name = "Car_" .. id
+	model.Name = (if isFireTruck then "FireTruck_" else "Car_") .. id
 	model:SetAttribute("VehicleId", id)
 	model:SetAttribute("VehicleKind", "Car")
+	if isFireTruck then
+		model:SetAttribute("FireTruck", true)
+	end
 	model:SetAttribute("Playable", true)
 
-	local size = GameplayModeConfig.CAR.size
+	local size = if isFireTruck then Vector3.new(3.55, 2.25, 11.4) else GameplayModeConfig.CAR.size
+	local baseCol = if isFireTruck then Color3.fromRGB(204, 28, 28) else color
 	local body = Instance.new("Part")
 	body.Name = "Chassis"
 	body.Size = size
-	body.Color = color
+	body.Color = baseCol
 	body.Material = Enum.Material.SmoothPlastic
 	body.Anchored = false
 	body.CanCollide = true
@@ -172,66 +300,300 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 	body.CFrame = CFrame.new(pos + Vector3.new(0, 2, 0))
 	body.Parent = model
 
-	local cabin = Instance.new("Part")
-	cabin.Name = "Cabin"
-	cabin.Size = Vector3.new(size.X * 0.85, size.Y * 0.55, size.Z * 0.48)
-	cabin.Color = Color3.fromRGB(40, 55, 75)
-	cabin.Material = Enum.Material.Glass
-	cabin.Transparency = 0.38
-	cabin.Anchored = false
-	cabin.CanCollide = false
-	cabin.CFrame = body.CFrame * CFrame.new(0, size.Y * 0.45, -size.Z * 0.08)
-	cabin.Parent = model
-	weld(body, cabin)
+	local function addWeldedPart(
+		pName: string,
+		pSize: Vector3,
+		offset: Vector3,
+		pCol: Color3,
+		pMat: Enum.Material,
+		transp: number?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = pName
+		p.Size = pSize
+		p.Color = pCol
+		p.Material = pMat
+		p.Transparency = transp or 0
+		p.Anchored = false
+		p.CanCollide = false
+		p.CFrame = body.CFrame * CFrame.new(offset)
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		weld(body, p)
+		return p
+	end
 
-	local hood = Instance.new("Part")
-	hood.Name = "Hood"
-	hood.Size = Vector3.new(size.X * 0.92, size.Y * 0.22, size.Z * 0.28)
-	hood.Color = color:Lerp(Color3.new(0, 0, 0), 0.08)
-	hood.Material = Enum.Material.SmoothPlastic
-	hood.Anchored = false
-	hood.CanCollide = false
-	hood.CFrame = body.CFrame * CFrame.new(0, size.Y * 0.15, -size.Z * 0.32)
-	hood.Parent = model
-	weld(body, hood)
+	local cabLen = if isFireTruck then size.Z * 0.28 else size.Z * 0.5
+	local cabOffZ = if isFireTruck then -size.Z * 0.30 else -size.Z * 0.08
+	local cabH = if isFireTruck then size.Y * 0.44 else size.Y * 0.62
+	addWeldedPart(
+		"Cabin",
+		Vector3.new(size.X * 0.86, cabH, cabLen),
+		Vector3.new(0, size.Y * 0.48, cabOffZ),
+		Color3.fromRGB(58, 82, 108),
+		Enum.Material.Glass,
+		0.48
+	)
 
+	addWeldedPart(
+		"RoofCap",
+		Vector3.new(size.X * 0.84, 0.18, cabLen * 0.94),
+		Vector3.new(0, size.Y * 0.48 + cabH * 0.5 + 0.08, cabOffZ),
+		if isFireTruck then Color3.fromRGB(242, 244, 246) else baseCol:Lerp(Color3.new(1, 1, 1), 0.1),
+		Enum.Material.SmoothPlastic
+	)
+
+	addWeldedPart(
+		"PassengerSeatVis",
+		Vector3.new(1.15, 0.85, 1.1),
+		Vector3.new(size.X * 0.22, 0.55, if isFireTruck then cabOffZ else 0.2),
+		Color3.fromRGB(45, 48, 56),
+		Enum.Material.SmoothPlastic
+	)
+
+	addWeldedPart(
+		"Hood",
+		Vector3.new(size.X * 0.92, size.Y * 0.22, size.Z * 0.22),
+		Vector3.new(0, size.Y * 0.15, -size.Z * 0.36),
+		baseCol:Lerp(Color3.new(0, 0, 0), 0.08),
+		Enum.Material.SmoothPlastic
+	)
+
+	local chrome = Color3.fromRGB(218, 224, 232)
+	local darkTrim = Color3.fromRGB(36, 40, 46)
+	addWeldedPart(
+		"Grille",
+		Vector3.new(size.X * 0.48, 0.28, 0.12),
+		Vector3.new(0, -size.Y * 0.1, -size.Z * 0.50),
+		if isFireTruck then chrome else darkTrim,
+		Enum.Material.Metal
+	)
+	addWeldedPart(
+		"BumperF",
+		Vector3.new(size.X * 0.98, 0.24, if isFireTruck then 0.32 else 0.18),
+		Vector3.new(0, -size.Y * 0.35, -size.Z * 0.51),
+		if isFireTruck then chrome else darkTrim,
+		Enum.Material.Metal
+	)
+	addWeldedPart(
+		"BumperR",
+		Vector3.new(size.X * 0.98, 0.24, 0.20),
+		Vector3.new(0, -size.Y * 0.35, size.Z * 0.51),
+		if isFireTruck then chrome else darkTrim,
+		Enum.Material.Metal
+	)
 	for _, side in { -1, 1 } do
-		for _, along in { -size.Z * 0.32, size.Z * 0.32 } do
+		addWeldedPart(
+			"Mirror",
+			Vector3.new(0.32, 0.18, 0.24),
+			Vector3.new(side * (size.X * 0.54), size.Y * 0.28, -size.Z * 0.26),
+			darkTrim,
+			Enum.Material.SmoothPlastic
+		)
+	end
+
+	if isFireTruck then
+		local gold = Color3.fromRGB(246, 206, 48)
+		local alum = Color3.fromRGB(186, 194, 202)
+		for _, side in { -1, 1 } do
+			addWeldedPart(
+				"FireStripe",
+				Vector3.new(0.08, 0.26, size.Z * 0.94),
+				Vector3.new(side * (size.X * 0.505), -0.05, 0),
+				gold,
+				Enum.Material.SmoothPlastic
+			)
+			addWeldedPart(
+				"LockerDoor",
+				Vector3.new(0.10, size.Y * 0.58, size.Z * 0.34),
+				Vector3.new(side * (size.X * 0.495), 0.15, size.Z * 0.16),
+				alum,
+				Enum.Material.Metal
+			)
+			addWeldedPart(
+				"LadderRail",
+				Vector3.new(0.16, 0.26, size.Z * 0.76),
+				Vector3.new(side * 0.56, size.Y * 0.62, size.Z * 0.04),
+				chrome,
+				Enum.Material.Metal
+			)
+		end
+		addWeldedPart(
+			"LadderTurntable",
+			Vector3.new(1.65, 0.30, 1.9),
+			Vector3.new(0, size.Y * 0.52, size.Z * 0.32),
+			darkTrim,
+			Enum.Material.Metal
+		)
+		for idx = -3, 3 do
+			addWeldedPart(
+				"LadderRung",
+				Vector3.new(1.12, 0.12, 0.14),
+				Vector3.new(0, size.Y * 0.62, size.Z * 0.04 + idx * 1.2),
+				chrome,
+				Enum.Material.Metal
+			)
+		end
+		local fA = addWeldedPart(
+			"FlashA",
+			Vector3.new(size.X * 0.36, 0.24, 0.48),
+			Vector3.new(-size.X * 0.20, size.Y * 0.48 + cabH * 0.5 + 0.28, cabOffZ),
+			Color3.fromRGB(255, 52, 52),
+			Enum.Material.Neon,
+			0.06
+		)
+		fA:SetAttribute("FlashGroup", "A")
+		local fB = addWeldedPart(
+			"FlashB",
+			Vector3.new(size.X * 0.36, 0.24, 0.48),
+			Vector3.new(size.X * 0.20, size.Y * 0.48 + cabH * 0.5 + 0.28, cabOffZ),
+			Color3.fromRGB(255, 252, 240),
+			Enum.Material.Neon,
+			0.06
+		)
+		fB:SetAttribute("FlashGroup", "B")
+	end
+
+	local wheelAlongs = if isFireTruck
+		then { -size.Z * 0.34, size.Z * 0.16, size.Z * 0.36 }
+		else { -size.Z * 0.32, size.Z * 0.32 }
+	local wheelDiam = size.X * 0.27
+	for _, side in { -1, 1 } do
+		for _, along in wheelAlongs do
+			local relPos = Vector3.new(side * (size.X - 0.42) / 2, -size.Y * 0.36, along)
+			local isFront = along < 0
+
+			-- Invisible rigid collider for smooth rolling ground contact
+			local collider = Instance.new("Part")
+			collider.Name = "WheelCollider"
+			collider.Shape = Enum.PartType.Cylinder
+			collider.Size = Vector3.new(0.42, wheelDiam, wheelDiam)
+			collider.Transparency = 1
+			collider.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
+			collider.Anchored = false
+			collider.CanCollide = true
+			collider.CFrame = body.CFrame * CFrame.new(relPos)
+			collider.Parent = model
+			weld(body, collider)
+
 			local wheel = Instance.new("Part")
 			wheel.Name = "Wheel"
 			wheel.Shape = Enum.PartType.Cylinder
-			wheel.Size = Vector3.new(0.7, size.X * 0.18, size.X * 0.18)
+			wheel.Size = Vector3.new(0.42, wheelDiam, wheelDiam)
 			wheel.Color = Color3.fromRGB(28, 28, 32)
 			wheel.Material = Enum.Material.SmoothPlastic
-			wheel.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.05, 0, 1, 1)
 			wheel.Anchored = false
-			wheel.CanCollide = true
-			wheel.CFrame = body.CFrame
-				* CFrame.new(side * size.X * 0.52, -size.Y * 0.42, along)
-				* CFrame.Angles(0, 0, math.rad(90))
+			wheel.CanCollide = false
+			wheel.CFrame = body.CFrame * CFrame.new(relPos)
 			wheel.Parent = model
-			weld(body, wheel)
+			local wWeld = Instance.new("Weld")
+			wWeld.Name = "SpinWeld"
+			wWeld.Part0 = body
+			wWeld.Part1 = wheel
+			wWeld.C0 = CFrame.new(relPos)
+			wWeld.Parent = wheel
+			wheel:SetAttribute("WheelOffset", relPos)
+			if isFront then
+				wheel:SetAttribute("FrontWheel", true)
+			end
+
+			local rim = Instance.new("Part")
+			rim.Name = "WheelRim"
+			rim.Shape = Enum.PartType.Cylinder
+			rim.Size = Vector3.new(0.44, size.X * 0.155, size.X * 0.155)
+			rim.Color = chrome
+			rim.Material = Enum.Material.Metal
+			rim.Anchored = false
+			rim.CanCollide = false
+			rim.CFrame = wheel.CFrame
+			rim.Parent = model
+			local rWeld = Instance.new("Weld")
+			rWeld.Name = "SpinWeld"
+			rWeld.Part0 = body
+			rWeld.Part1 = rim
+			rWeld.C0 = CFrame.new(relPos)
+			rWeld.Parent = rim
+			rim:SetAttribute("WheelOffset", relPos)
+			if isFront then
+				rim:SetAttribute("FrontWheel", true)
+			end
 		end
+
+		addWeldedPart(
+			"SideTrim",
+			Vector3.new(0.08, 0.14, size.Z * 0.78),
+			Vector3.new(side * (size.X * 0.50), -0.18, 0),
+			darkTrim,
+			Enum.Material.SmoothPlastic
+		)
 	end
+
+	-- Interior dashboard, animated steering wheel & rear exhaust
+	local seatZ = if isFireTruck then cabOffZ + 0.6 else 0.35
+	addWeldedPart(
+		"Dashboard",
+		Vector3.new(size.X * 0.78, 0.42, 0.45),
+		Vector3.new(0, 0.58, seatZ - 1.35),
+		darkTrim,
+		Enum.Material.SmoothPlastic
+	)
+	local steerOffset = Vector3.new(-size.X * 0.16, 0.86, seatZ - 1.05)
+	local steerWheel = Instance.new("Part")
+	steerWheel.Name = "SteeringWheel"
+	steerWheel.Shape = Enum.PartType.Cylinder
+	steerWheel.Size = Vector3.new(0.12, 0.62, 0.62)
+	steerWheel.Color = Color3.fromRGB(26, 28, 32)
+	steerWheel.Material = Enum.Material.SmoothPlastic
+	steerWheel.Anchored = false
+	steerWheel.CanCollide = false
+	steerWheel.CFrame = body.CFrame * CFrame.new(steerOffset) * CFrame.Angles(0, math.rad(90), 0)
+	steerWheel.Parent = model
+	local sWeld = Instance.new("Weld")
+	sWeld.Name = "SteerWeld"
+	sWeld.Part0 = body
+	sWeld.Part1 = steerWheel
+	sWeld.C0 = CFrame.new(steerOffset) * CFrame.Angles(-0.42, math.rad(90), 0)
+	sWeld.Parent = steerWheel
+	steerWheel:SetAttribute("SteerOffset", steerOffset)
+
+	addWeldedPart(
+		"ExhaustPipe",
+		Vector3.new(0.22, 0.22, 0.55),
+		Vector3.new(-size.X * 0.34, -size.Y * 0.42, size.Z * 0.48),
+		chrome,
+		Enum.Material.Metal
+	)
+	addWeldedPart(
+		"LicensePlateR",
+		Vector3.new(0.85, 0.34, 0.06),
+		Vector3.new(0, -0.12, size.Z * 0.505),
+		Color3.fromRGB(240, 242, 246),
+		Enum.Material.SmoothPlastic
+	)
 
 	for _, spec in
 		{
-			{ name = "HeadL", color = Color3.fromRGB(255, 245, 200), z = -1 },
-			{ name = "HeadR", color = Color3.fromRGB(255, 245, 200), z = -1 },
-			{ name = "TailL", color = Color3.fromRGB(200, 40, 40), z = 1 },
-			{ name = "TailR", color = Color3.fromRGB(200, 40, 40), z = 1 },
+			{ name = "HeadL", color = Color3.fromRGB(255, 245, 200), z = -1, xMult = 0.28, yOff = 0, w = 0.35 },
+			{ name = "HeadR", color = Color3.fromRGB(255, 245, 200), z = -1, xMult = 0.28, yOff = 0, w = 0.35 },
+			{ name = "TailL", color = Color3.fromRGB(200, 40, 40), z = 1, xMult = 0.28, yOff = 0, w = 0.35 },
+			{ name = "TailR", color = Color3.fromRGB(200, 40, 40), z = 1, xMult = 0.28, yOff = 0, w = 0.35 },
+			{ name = "ReverseL", color = Color3.fromRGB(235, 240, 250), z = 1, xMult = 0.16, yOff = 0, w = 0.22 },
+			{ name = "ReverseR", color = Color3.fromRGB(235, 240, 250), z = 1, xMult = 0.16, yOff = 0, w = 0.22 },
+			{ name = "TurnL", color = Color3.fromRGB(255, 168, 32), z = 1, xMult = 0.40, yOff = 0.02, w = 0.22 },
+			{ name = "TurnR", color = Color3.fromRGB(255, 168, 32), z = 1, xMult = 0.40, yOff = 0.02, w = 0.22 },
 		}
 	do
 		local light = Instance.new("Part")
 		light.Name = spec.name
-		light.Size = Vector3.new(0.35, 0.2, 0.12)
+		light.Size = Vector3.new(spec.w, 0.2, 0.12)
 		light.Color = spec.color
 		light.Material = Enum.Material.Neon
-		light.Transparency = 0.35
+		light.Transparency = if string.find(spec.name, "Head") then 0.2 else 0.55
 		light.Anchored = false
 		light.CanCollide = false
-		local xOff = if string.find(spec.name, "L") then -size.X * 0.28 else size.X * 0.28
-		light.CFrame = body.CFrame * CFrame.new(xOff, 0, spec.z * size.Z * 0.48)
+		local xOff = if string.find(spec.name, "L") then -size.X * spec.xMult else size.X * spec.xMult
+		light.CFrame = body.CFrame * CFrame.new(xOff, spec.yOff, spec.z * size.Z * 0.49)
 		light.Parent = model
 		weld(body, light)
 	end
@@ -242,11 +604,11 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 	seat.Color = Color3.fromRGB(30, 30, 35)
 	seat.Anchored = false
 	seat.CanCollide = false
-	seat.MaxSpeed = GameplayModeConfig.CAR.maxSpeed
+	seat.MaxSpeed = if isFireTruck then 78 else GameplayModeConfig.CAR.maxSpeed
 	seat.Torque = GameplayModeConfig.CAR.torque
 	seat.TurnSpeed = GameplayModeConfig.CAR.turnSpeed
 	seat.HeadsUpDisplay = false
-	seat.CFrame = body.CFrame * CFrame.new(0, 0.45, 0.35)
+	seat.CFrame = body.CFrame * CFrame.new(0, 0.45, if isFireTruck then cabOffZ + 0.6 else 0.35)
 	seat.Parent = model
 	weld(body, seat)
 
@@ -276,7 +638,7 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "EnterPrompt"
 	prompt.ActionText = GameplayModeConfig.DRIVE_PROMPT
-	prompt.ObjectText = "Car"
+	prompt.ObjectText = if isFireTruck then "Fire Truck" else "Car"
 	prompt.MaxActivationDistance = GameplayModeConfig.INTERACTION_DISTANCE
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = body
@@ -287,6 +649,37 @@ local function buildCar(id: string, pos: Vector3, color: Color3): Model
 	return model
 end
 
+local function addCraftPart(
+	model: Model,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	transparency: number?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material
+	if shape then
+		p.Shape = shape
+	end
+	if transparency then
+		p.Transparency = transparency
+	end
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = model
+	return p
+end
+
 local function buildHeli(id: string, pos: Vector3): Model
 	local model = Instance.new("Model")
 	model.Name = "Heli_" .. id
@@ -294,32 +687,205 @@ local function buildHeli(id: string, pos: Vector3): Model
 	model:SetAttribute("VehicleKind", "Heli")
 	model:SetAttribute("Playable", true)
 
+	local bodyColor = Color3.fromRGB(38, 92, 168)
+	local trimColor = Color3.fromRGB(232, 238, 246)
+	local darkMetal = Color3.fromRGB(54, 60, 68)
+	local glassColor = Color3.fromRGB(28, 46, 68)
+	local baseCf = CFrame.new(pos + Vector3.new(0, 2.2, 0))
+
 	local body = Instance.new("Part")
 	body.Name = "Chassis"
-	body.Size = GameplayModeConfig.HELI.size
-	body.Color = Color3.fromRGB(70, 120, 90)
-	body.Material = Enum.Material.Metal
-	body.Anchored = true -- scripted flight uses CFrame / Assembly
+	body.Size = Vector3.new(4.2, 2.6, 6.8)
+	body.Color = bodyColor
+	body.Material = Enum.Material.SmoothPlastic
+	body.Anchored = true -- scripted flight uses PivotTo
 	body.CanCollide = true
-	body.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0))
+	body.CFrame = baseCf
+	body.TopSurface = Enum.SurfaceType.Smooth
+	body.BottomSurface = Enum.SurfaceType.Smooth
 	body.Parent = model
 
-	local rotor = Instance.new("Part")
-	rotor.Name = "Rotor"
-	rotor.Size = Vector3.new(14, 0.2, 1.2)
-	rotor.Color = Color3.fromRGB(40, 40, 45)
-	rotor.Material = Enum.Material.Metal
-	rotor.Anchored = true
-	rotor.CanCollide = false
-	rotor.CFrame = body.CFrame * CFrame.new(0, 2.2, 0)
-	rotor.Parent = model
+	addCraftPart(
+		model,
+		"NoseCone",
+		Vector3.new(3.6, 1.9, 1.8),
+		baseCf * CFrame.new(0, -0.25, -4.1),
+		bodyColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"CockpitGlass",
+		Vector3.new(3.7, 1.5, 2.2),
+		baseCf * CFrame.new(0, 0.35, -3.1),
+		glassColor,
+		Enum.Material.Glass,
+		nil,
+		0.28
+	)
+	addCraftPart(
+		model,
+		"EngineCowling",
+		Vector3.new(2.2, 1.1, 3.8),
+		baseCf * CFrame.new(0, 1.75, 0.4),
+		trimColor,
+		Enum.Material.SmoothPlastic
+	)
+	for _, side in { -1, 1 } do
+		addCraftPart(
+			model,
+			if side < 0 then "SideWindowL" else "SideWindowR",
+			Vector3.new(0.14, 1.05, 3.2),
+			baseCf * CFrame.new(side * 2.12, 0.35, -0.7),
+			glassColor,
+			Enum.Material.Glass,
+			nil,
+			0.25
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "AccentStripeL" else "AccentStripeR",
+			Vector3.new(0.12, 0.36, 6.4),
+			baseCf * CFrame.new(side * 2.13, -0.5, 0),
+			Color3.fromRGB(242, 188, 56),
+			Enum.Material.SmoothPlastic
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "ExhaustL" else "ExhaustR",
+			Vector3.new(0.65, 0.56, 0.56),
+			baseCf * CFrame.new(side * 0.72, 1.8, 2.35) * CFrame.Angles(0, math.rad(90), 0),
+			darkMetal,
+			Enum.Material.Metal,
+			Enum.PartType.Cylinder
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "LandingSkidL" else "LandingSkidR",
+			Vector3.new(0.28, 0.26, 7.6),
+			baseCf * CFrame.new(side * 2.2, -2.25, -0.2),
+			darkMetal,
+			Enum.Material.Metal
+		)
+		for _, zOff in { -2.0, 1.6 } do
+			local strutName = (if zOff < 0 then "SkidStrutF" else "SkidStrutR") .. (if side < 0 then "L" else "R")
+			addCraftPart(
+				model,
+				strutName,
+				Vector3.new(0.2, 1.25, 0.2),
+				baseCf * CFrame.new(side * 1.8, -1.68, zOff) * CFrame.Angles(0, 0, side * -0.45),
+				darkMetal,
+				Enum.Material.Metal
+			)
+		end
+	end
+
+	addCraftPart(
+		model,
+		"TailBoom",
+		Vector3.new(1.05, 1.05, 6.6),
+		baseCf * CFrame.new(0, 0.45, 6.4),
+		bodyColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"TailStabilizer",
+		Vector3.new(3.6, 0.18, 0.9),
+		baseCf * CFrame.new(0, 0.45, 7.8),
+		trimColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"TailFin",
+		Vector3.new(0.28, 2.8, 1.45),
+		baseCf * CFrame.new(0, 1.35, 9.4),
+		trimColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"TailRotor",
+		Vector3.new(0.14, 2.2, 0.28),
+		baseCf * CFrame.new(0.36, 1.45, 9.6),
+		darkMetal,
+		Enum.Material.Metal
+	)
+
+	addCraftPart(
+		model,
+		"RotorMast",
+		Vector3.new(0.55, 0.42, 0.42),
+		baseCf * CFrame.new(0, 2.38, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		darkMetal,
+		Enum.Material.Metal,
+		Enum.PartType.Cylinder
+	)
+	addCraftPart(
+		model,
+		"RotorHub",
+		Vector3.new(0.95, 0.32, 0.95),
+		baseCf * CFrame.new(0, 2.62, 0),
+		darkMetal,
+		Enum.Material.Metal
+	)
+	addCraftPart(
+		model,
+		"Rotor",
+		Vector3.new(13.4, 0.14, 0.52),
+		baseCf * CFrame.new(0, 2.75, 0),
+		darkMetal,
+		Enum.Material.Metal
+	)
+	addCraftPart(
+		model,
+		"RotorCross",
+		Vector3.new(0.52, 0.14, 13.4),
+		baseCf * CFrame.new(0, 2.75, 0),
+		darkMetal,
+		Enum.Material.Metal
+	)
+
+	addCraftPart(
+		model,
+		"NavLightL",
+		Vector3.new(0.28, 0.28, 0.42),
+		baseCf * CFrame.new(-2.22, -0.65, -2.5),
+		Color3.fromRGB(255, 62, 62),
+		Enum.Material.Neon
+	)
+	addCraftPart(
+		model,
+		"NavLightR",
+		Vector3.new(0.28, 0.28, 0.42),
+		baseCf * CFrame.new(2.22, -0.65, -2.5),
+		Color3.fromRGB(64, 240, 112),
+		Enum.Material.Neon
+	)
+	addCraftPart(
+		model,
+		"StrobeLight",
+		Vector3.new(0.32, 0.28, 0.32),
+		baseCf * CFrame.new(0, 2.86, 9.4),
+		Color3.fromRGB(255, 246, 224),
+		Enum.Material.Neon
+	)
+	addCraftPart(
+		model,
+		"Searchlight",
+		Vector3.new(0.55, 0.32, 0.55),
+		baseCf * CFrame.new(0, -1.2, -3.9),
+		Color3.fromRGB(255, 242, 198),
+		Enum.Material.Neon
+	)
 
 	local seat = Instance.new("Seat")
 	seat.Name = "PilotSeat"
 	seat.Size = Vector3.new(2, 0.5, 2)
 	seat.Anchored = true
 	seat.CanCollide = false
-	seat.CFrame = body.CFrame * CFrame.new(0, 0.4, 1)
+	seat.CFrame = baseCf * CFrame.new(0, 0.35, -1.2)
 	seat.Parent = model
 
 	local prompt = Instance.new("ProximityPrompt")
@@ -342,25 +908,198 @@ local function buildPlane(id: string, pos: Vector3): Model
 	model:SetAttribute("VehicleKind", "Plane")
 	model:SetAttribute("Playable", true)
 
+	local bodyColor = Color3.fromRGB(242, 246, 250)
+	local accentColor = Color3.fromRGB(36, 98, 178)
+	local wingColor = Color3.fromRGB(224, 232, 240)
+	local darkMetal = Color3.fromRGB(54, 60, 68)
+	local glassColor = Color3.fromRGB(26, 44, 66)
+	local tireColor = Color3.fromRGB(32, 34, 38)
+	local baseCf = CFrame.new(pos + Vector3.new(0, 2.4, 0)) * CFrame.Angles(0, math.rad(-90), 0)
+
 	local body = Instance.new("Part")
 	body.Name = "Chassis"
-	body.Size = GameplayModeConfig.PLANE.size
-	body.Color = Color3.fromRGB(220, 225, 230)
-	body.Material = Enum.Material.Metal
+	body.Size = Vector3.new(3.4, 2.5, 11.8)
+	body.Color = bodyColor
+	body.Material = Enum.Material.SmoothPlastic
 	body.Anchored = true
 	body.CanCollide = true
-	body.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, math.rad(-90), 0)
+	body.CFrame = baseCf
+	body.TopSurface = Enum.SurfaceType.Smooth
+	body.BottomSurface = Enum.SurfaceType.Smooth
 	body.Parent = model
 
-	local wing = Instance.new("Part")
-	wing.Name = "Wing"
-	wing.Size = Vector3.new(22, 0.4, 4)
-	wing.Color = Color3.fromRGB(200, 205, 210)
-	wing.Material = Enum.Material.Metal
-	wing.Anchored = true
-	wing.CanCollide = false
-	wing.CFrame = body.CFrame * CFrame.new(0, 0, 0)
-	wing.Parent = model
+	addCraftPart(
+		model,
+		"NoseCone",
+		Vector3.new(2.6, 2.0, 2.2),
+		baseCf * CFrame.new(0, -0.1, -6.7),
+		accentColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"PropSpinner",
+		Vector3.new(0.85, 0.85, 0.85),
+		baseCf * CFrame.new(0, -0.05, -7.85),
+		darkMetal,
+		Enum.Material.Metal
+	)
+	addCraftPart(
+		model,
+		"Propeller",
+		Vector3.new(3.9, 0.24, 0.16),
+		baseCf * CFrame.new(0, -0.05, -8.18),
+		darkMetal,
+		Enum.Material.Metal
+	)
+	addCraftPart(
+		model,
+		"CockpitGlass",
+		Vector3.new(2.9, 1.15, 2.4),
+		baseCf * CFrame.new(0, 0.72, -4.1),
+		glassColor,
+		Enum.Material.Glass,
+		nil,
+		0.26
+	)
+	addCraftPart(
+		model,
+		"Wing",
+		Vector3.new(20.4, 0.34, 3.2),
+		baseCf * CFrame.new(0, -0.25, -0.6),
+		wingColor,
+		Enum.Material.SmoothPlastic
+	)
+
+	for _, side in { -1, 1 } do
+		addCraftPart(
+			model,
+			if side < 0 then "CabinWindowL" else "CabinWindowR",
+			Vector3.new(0.12, 0.65, 5.8),
+			baseCf * CFrame.new(side * 1.72, 0.35, 0.4),
+			glassColor,
+			Enum.Material.Glass,
+			nil,
+			0.22
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "LiveryStripeL" else "LiveryStripeR",
+			Vector3.new(0.1, 0.36, 10.6),
+			baseCf * CFrame.new(side * 1.72, -0.32, 0.2),
+			accentColor,
+			Enum.Material.SmoothPlastic
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "WingletL" else "WingletR",
+			Vector3.new(0.3, 1.3, 1.8),
+			baseCf * CFrame.new(side * 10.25, 0.32, -0.3) * CFrame.Angles(0, 0, side * -0.25),
+			accentColor,
+			Enum.Material.SmoothPlastic
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "EnginePodL" else "EnginePodR",
+			Vector3.new(1.3, 1.2, 3.0),
+			baseCf * CFrame.new(side * 4.6, -0.85, -1.0),
+			darkMetal,
+			Enum.Material.Metal
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "EngineIntakeL" else "EngineIntakeR",
+			Vector3.new(1.0, 0.9, 0.25),
+			baseCf * CFrame.new(side * 4.6, -0.85, -2.55),
+			Color3.fromRGB(22, 26, 30),
+			Enum.Material.SmoothPlastic
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "MainGearStrutL" else "MainGearStrutR",
+			Vector3.new(0.24, 1.35, 0.24),
+			baseCf * CFrame.new(side * 2.2, -1.55, 0.4),
+			darkMetal,
+			Enum.Material.Metal
+		)
+		addCraftPart(
+			model,
+			if side < 0 then "MainWheelL" else "MainWheelR",
+			Vector3.new(0.42, 1.05, 1.05),
+			baseCf * CFrame.new(side * 2.2, -2.25, 0.4),
+			tireColor,
+			Enum.Material.Rubber,
+			Enum.PartType.Cylinder
+		)
+	end
+
+	addCraftPart(
+		model,
+		"NoseGearStrut",
+		Vector3.new(0.22, 1.25, 0.22),
+		baseCf * CFrame.new(0, -1.6, -4.8),
+		darkMetal,
+		Enum.Material.Metal
+	)
+	addCraftPart(
+		model,
+		"NoseWheel",
+		Vector3.new(0.36, 0.9, 0.9),
+		baseCf * CFrame.new(0, -2.25, -4.8),
+		tireColor,
+		Enum.Material.Rubber,
+		Enum.PartType.Cylinder
+	)
+
+	addCraftPart(
+		model,
+		"TailCone",
+		Vector3.new(2.2, 1.8, 3.0),
+		baseCf * CFrame.new(0, 0.15, 6.8),
+		bodyColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"TailFin",
+		Vector3.new(0.32, 3.8, 2.4),
+		baseCf * CFrame.new(0, 2.2, 7.3),
+		accentColor,
+		Enum.Material.SmoothPlastic
+	)
+	addCraftPart(
+		model,
+		"Tailplane",
+		Vector3.new(7.4, 0.24, 1.75),
+		baseCf * CFrame.new(0, 0.55, 7.6),
+		wingColor,
+		Enum.Material.SmoothPlastic
+	)
+
+	addCraftPart(
+		model,
+		"NavLightL",
+		Vector3.new(0.32, 0.26, 0.48),
+		baseCf * CFrame.new(-10.3, -0.15, -0.5),
+		Color3.fromRGB(255, 58, 58),
+		Enum.Material.Neon
+	)
+	addCraftPart(
+		model,
+		"NavLightR",
+		Vector3.new(0.32, 0.26, 0.48),
+		baseCf * CFrame.new(10.3, -0.15, -0.5),
+		Color3.fromRGB(64, 240, 112),
+		Enum.Material.Neon
+	)
+	addCraftPart(
+		model,
+		"BeaconLight",
+		Vector3.new(0.34, 0.28, 0.34),
+		baseCf * CFrame.new(0, 4.18, 7.3),
+		Color3.fromRGB(255, 210, 96),
+		Enum.Material.Neon
+	)
 
 	local seat = Instance.new("Seat")
 	seat.Name = "PilotSeat"
@@ -368,7 +1107,7 @@ local function buildPlane(id: string, pos: Vector3): Model
 	seat.Anchored = true
 	seat.CanCollide = false
 	seat.CanTouch = false
-	seat.CFrame = body.CFrame * CFrame.new(0, body.Size.Y / 2 + seat.Size.Y / 2, -4)
+	seat.CFrame = baseCf * CFrame.new(0, 0.35, -2.0)
 	seat.Parent = model
 
 	local prompt = Instance.new("ProximityPrompt")
@@ -396,7 +1135,10 @@ function PlayableVehicleService.spawnFleet()
 	personalCars = {}
 	spawnCFrames = {}
 	carSpeed = {}
-	heliYaw = {}
+	carSteer = {}
+	carWheelSpin = {}
+	heliState = {}
+	planeState = {}
 
 	local colors = GameplayModeConfig.CAR.colors
 	for i, cell in GameplayModeConfig.CAR_SPAWN_CELLS do
@@ -408,6 +1150,12 @@ function PlayableVehicleService.spawnFleet()
 		vehicles[id] = model
 	end
 
+	local g = GameplayModeConfig.GARAGE_CELL
+	local fireId = "fire1"
+	local fireModel = buildCar(fireId, cellWorld(g.x, g.z + 2, 1), Color3.fromRGB(204, 28, 28), true)
+	fireModel:SetAttribute("CityFleet", true)
+	vehicles[fireId] = fireModel
+
 	local heliId = "heli1"
 	local heliCell = GameplayModeConfig.HELI_PAD_CELL
 	vehicles[heliId] = buildHeli(heliId, cellWorld(heliCell.x, heliCell.z, 1))
@@ -416,7 +1164,7 @@ function PlayableVehicleService.spawnFleet()
 	local run = GameplayModeConfig.RUNWAY_ORIGIN
 	vehicles[planeId] = buildPlane(planeId, cellWorld(run.x + 2, run.z, 1))
 
-	print("[PlayableVehicleService] Fleet ready cars+heli+plane")
+	debugLog("[PlayableVehicleService] Fleet ready cars+heli+plane")
 end
 
 function PlayableVehicleService.countPersonalCars(userId: number): number
@@ -548,7 +1296,10 @@ function PlayableVehicleService.enterVehicle(player: Player, vehicleId: string):
 	if not root or not root:IsA("BasePart") or not model.PrimaryPart then
 		return { ok = false, message = "Move closer to the vehicle first" }
 	end
-	if (root.Position - model.PrimaryPart.Position).Magnitude > GameplayModeConfig.INTERACTION_DISTANCE + 6 then
+	if
+		(root.CFrame.Position - model.PrimaryPart.CFrame.Position).Magnitude
+		> GameplayModeConfig.INTERACTION_DISTANCE + 6
+	then
 		return { ok = false, message = "Move closer to the vehicle first" }
 	end
 	if vehicleDriver[vehicleId] and vehicleDriver[vehicleId] ~= player.UserId then
@@ -748,25 +1499,76 @@ function PlayableVehicleService.init()
 			end
 
 			if seat.Occupant then
-				local target = seat.ThrottleFloat * GameplayModeConfig.CAR.maxSpeed
-				local cur = carSpeed[id] or 0
-				local rate = if math.abs(target) > math.abs(cur) then 80 else 110
-				if cur < target then
-					cur = math.min(target, cur + rate * dt)
-				elseif cur > target then
-					cur = math.max(target, cur - rate * dt)
-				end
-				carSpeed[id] = cur
+				local isFireTruck = model:GetAttribute("FireTruck") == true
+				local maxSpd = if isFireTruck then 78 else GameplayModeConfig.CAR.maxSpeed
+				local turnSpd = if isFireTruck
+					then GameplayModeConfig.CAR.turnSpeed * 0.82
+					else GameplayModeConfig.CAR.turnSpeed
+				local occHum = seat.Occupant
+				local handbrake = occHum ~= nil and (occHum :: Humanoid).Jump == true
+				local nextSpd, yawRate, frontSteer, isBraking, isReversing, gearLabel =
+					VehicleKinematicsRules.playableCarStep(
+						carSpeed[id] or 0,
+						seat.ThrottleFloat,
+						seat.SteerFloat,
+						maxSpd,
+						turnSpd,
+						dt,
+						handbrake,
+						carSteer[id] or 0
+					)
+				carSpeed[id] = nextSpd
+				carSteer[id] = frontSteer
+				local spinDelta = -(nextSpd * dt) / 0.45
+				local totalSpin = ((carWheelSpin[id] or 0) + spinDelta) % (math.pi * 2)
+				carWheelSpin[id] = totalSpin
 
 				local look = body.CFrame.LookVector
 				local flat = Vector3.new(look.X, 0, look.Z)
 				local flatForward = if flat.Magnitude >= 1e-4 then flat.Unit else Vector3.new(0, 0, -1)
-				driveVel.PlaneVelocity = Vector2.new(flatForward.X * cur, flatForward.Z * cur)
+				driveVel.PlaneVelocity = Vector2.new(flatForward.X * nextSpd, flatForward.Z * nextSpd)
+				steerVel.AngularVelocity = Vector3.new(0, yawRate, 0)
+				model:SetAttribute("SpeedKmh", math.floor(math.abs(nextSpd) * 1.65 + 0.5))
+				model:SetAttribute("Gear", gearLabel)
 
-				local steerSign = if cur >= -0.5 then 1 else -1
-				local turnScale = math.clamp(math.abs(cur) / 10, 0.35, 1)
-				steerVel.AngularVelocity =
-					Vector3.new(0, -seat.SteerFloat * GameplayModeConfig.CAR.turnSpeed * steerSign * turnScale, 0)
+				local flashA = math.floor(os.clock() * 5) % 2 == 0
+				local turnLeft = seat.SteerFloat < -0.15
+				local turnRight = seat.SteerFloat > 0.15
+				for _, child in model:GetChildren() do
+					if child:IsA("BasePart") then
+						if child.Name == "TailL" or child.Name == "TailR" then
+							child.Color = if isBraking then Color3.fromRGB(255, 42, 42) else Color3.fromRGB(180, 36, 36)
+							child.Transparency = if isBraking then 0.04 else 0.42
+						elseif child.Name == "ReverseL" or child.Name == "ReverseR" then
+							child.Transparency = if isReversing then 0.04 else 0.68
+						elseif child.Name == "TurnL" then
+							child.Transparency = if turnLeft and flashA then 0.04 else 0.72
+						elseif child.Name == "TurnR" then
+							child.Transparency = if turnRight and flashA then 0.04 else 0.72
+						elseif child:GetAttribute("FlashGroup") == "A" then
+							child.Transparency = if flashA then 0.04 else 0.55
+						elseif child:GetAttribute("FlashGroup") == "B" then
+							child.Transparency = if not flashA then 0.04 else 0.55
+						elseif child.Name == "Wheel" or child.Name == "WheelRim" then
+							local offset = child:GetAttribute("WheelOffset")
+							local sw = child:FindFirstChild("SpinWeld")
+							if typeof(offset) == "Vector3" and sw and sw:IsA("Weld") then
+								local yawRad = if child:GetAttribute("FrontWheel") == true then frontSteer else 0
+								sw.C0 = CFrame.new(offset)
+									* CFrame.Angles(0, yawRad, 0)
+									* CFrame.Angles(totalSpin, 0, 0)
+							end
+						elseif child.Name == "SteeringWheel" then
+							local sOff = child:GetAttribute("SteerOffset")
+							local sw = child:FindFirstChild("SteerWeld")
+							if typeof(sOff) == "Vector3" and sw and sw:IsA("Weld") then
+								sw.C0 = CFrame.new(sOff)
+									* CFrame.Angles(-0.42, math.rad(90), 0)
+									* CFrame.Angles(frontSteer * 2.4, 0, 0)
+							end
+						end
+					end
+				end
 			else
 				local driverId = vehicleDriver[id]
 				if driverId then
@@ -774,8 +1576,11 @@ function PlayableVehicleService.init()
 					vehicleDriver[id] = nil
 				end
 				carSpeed[id] = 0
+				carSteer[id] = 0
 				driveVel.PlaneVelocity = Vector2.zero
 				steerVel.AngularVelocity = Vector3.zero
+				model:SetAttribute("SpeedKmh", 0)
+				model:SetAttribute("Gear", "P")
 			end
 		end
 
@@ -795,39 +1600,114 @@ function PlayableVehicleService.init()
 				vehicleDriver[occ.vehicleId] = nil
 				occupants[userId] = nil
 				aircraftInput[userId] = nil
+				local hs = heliState[occ.vehicleId]
+				if hs then
+					hs.vx, hs.vy, hs.vz = 0, 0, 0
+				end
+				local ps = planeState[occ.vehicleId]
+				if ps then
+					ps.speed, ps.throttle = 0, 0
+				end
 				continue
 			end
-			local inp = aircraftInput[userId]
-			if not inp then
-				continue
-			end
+			local inp = aircraftInput[userId] or { throttle = 0, pitch = 0, yaw = 0, roll = 0, ascend = 0 }
 			local body = model.PrimaryPart
 			local cf = body.CFrame
 			if occ.kind == "Heli" then
 				local cfg = GameplayModeConfig.HELI
-				local newYaw = (heliYaw[occ.vehicleId] or 0) - inp.yaw * cfg.yawSpeed * dt
-				heliYaw[occ.vehicleId] = newYaw
-				local yawCf = CFrame.Angles(0, newYaw, 0)
-				local moveVec = yawCf.LookVector * inp.throttle * cfg.maxSpeed * dt
-					+ Vector3.new(0, inp.ascend * cfg.ascendSpeed * dt, 0)
-				local newPos = body.Position + moveVec
-				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
-				local newCf = CFrame.new(newPos) * yawCf * CFrame.Angles(-inp.throttle * 0.16, 0, -inp.yaw * 0.14)
+				local st = heliState[occ.vehicleId]
+				if not st then
+					st = { vx = 0, vy = 0, vz = 0, yaw = 0, rotorAngle = 0 }
+					heliState[occ.vehicleId] = st
+				end
+				local vx, vy, vz, newYaw, pitchTilt, rollTilt, airspeed = VehicleKinematicsRules.heliStep(
+					st.vx,
+					st.vy,
+					st.vz,
+					st.yaw,
+					inp.throttle,
+					inp.yaw,
+					inp.ascend,
+					inp.roll,
+					cfg.maxSpeed,
+					cfg.ascendSpeed,
+					cfg.yawSpeed,
+					dt
+				)
+				st.vx, st.vy, st.vz, st.yaw = vx, vy, vz, newYaw
+				st.rotorAngle = (st.rotorAngle + (14 + airspeed * 0.25) * dt) % (math.pi * 2)
+				local newPos = cf.Position + Vector3.new(vx, vy, vz) * dt
+				local clampedY = math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude)
+				if (clampedY == cfg.minAltitude and st.vy < 0) or (clampedY == cfg.maxAltitude and st.vy > 0) then
+					st.vy = 0
+				end
+				newPos = Vector3.new(newPos.X, clampedY, newPos.Z)
+				local newCf = CFrame.new(newPos) * CFrame.Angles(0, newYaw, 0) * CFrame.Angles(pitchTilt, 0, rollTilt)
 				model:PivotTo(newCf)
+				model:SetAttribute("SpeedKmh", math.floor(airspeed * 1.65 + 0.5))
+				model:SetAttribute(
+					"AircraftReadout",
+					string.format("Alt %d ft · %d kts", math.floor(newPos.Y * 3.28), math.floor(airspeed * 0.9))
+				)
+				local spin = st.rotorAngle
 				local rotor = model:FindFirstChild("Rotor")
 				if rotor and rotor:IsA("BasePart") then
-					rotor.CFrame = body.CFrame * CFrame.new(0, 2.2, 0) * CFrame.Angles(0, os.clock() * 20, 0)
+					rotor.CFrame = body.CFrame * CFrame.new(0, 2.75, 0) * CFrame.Angles(0, spin, 0)
+				end
+				local rotorCross = model:FindFirstChild("RotorCross")
+				if rotorCross and rotorCross:IsA("BasePart") then
+					rotorCross.CFrame = body.CFrame * CFrame.new(0, 2.75, 0) * CFrame.Angles(0, spin + math.pi / 2, 0)
+				end
+				local tailRotor = model:FindFirstChild("TailRotor")
+				if tailRotor and tailRotor:IsA("BasePart") then
+					tailRotor.CFrame = body.CFrame * CFrame.new(0.36, 1.45, 9.6) * CFrame.Angles(spin * 2.2, 0, 0)
 				end
 			else
 				local cfg = GameplayModeConfig.PLANE
-				local speed = math.max(0, inp.throttle) * cfg.maxSpeed
-				local pitchA = -inp.pitch * cfg.pitchSpeed * dt
-				local yawA = -inp.yaw * cfg.yawSpeed * dt
-				local rollA = inp.roll * cfg.rollSpeed * dt
-				local orient = (cf - cf.Position) * CFrame.Angles(pitchA, yawA, rollA)
-				local newPos = body.Position + orient.LookVector * speed * dt
+				local st = planeState[occ.vehicleId]
+				if not st then
+					st = { speed = 0, throttle = 0, pitch = 0, yaw = math.rad(-90), roll = 0, propAngle = 0 }
+					planeState[occ.vehicleId] = st
+				end
+				local nextSpd, nextThr, nextPitch, nextYaw, nextRoll, isStalling = VehicleKinematicsRules.planeStep(
+					st.speed,
+					st.throttle,
+					st.pitch,
+					st.yaw,
+					st.roll,
+					inp.throttle,
+					inp.pitch,
+					inp.yaw,
+					inp.roll,
+					cf.Position.Y,
+					cfg.minAltitude,
+					cfg.maxSpeed,
+					cfg.minTakeoffSpeed,
+					cfg.pitchSpeed,
+					cfg.yawSpeed,
+					cfg.rollSpeed,
+					dt
+				)
+				st.speed, st.throttle, st.pitch, st.yaw, st.roll = nextSpd, nextThr, nextPitch, nextYaw, nextRoll
+				st.propAngle = (st.propAngle + (8 + nextSpd * 0.35) * dt) % (math.pi * 2)
+				local orient = CFrame.fromEulerAnglesYXZ(nextPitch, nextYaw, nextRoll)
+				local newPos = cf.Position + orient.LookVector * nextSpd * dt
 				newPos = Vector3.new(newPos.X, math.clamp(newPos.Y, cfg.minAltitude, cfg.maxAltitude), newPos.Z)
 				model:PivotTo(CFrame.new(newPos) * orient)
+				model:SetAttribute("SpeedKmh", math.floor(nextSpd * 1.65 + 0.5))
+				model:SetAttribute(
+					"AircraftReadout",
+					string.format(
+						"THR %d%% · Alt %d ft%s",
+						math.floor(nextThr * 100 + 0.5),
+						math.floor(newPos.Y * 3.28),
+						if isStalling then " · STALL" else ""
+					)
+				)
+				local prop = model:FindFirstChild("Propeller")
+				if prop and prop:IsA("BasePart") then
+					prop.CFrame = body.CFrame * CFrame.new(0, -0.05, -8.18) * CFrame.Angles(0, 0, st.propAngle)
+				end
 			end
 		end
 	end)
@@ -836,7 +1716,7 @@ function PlayableVehicleService.init()
 		PlayableVehicleService.releasePlayer(player)
 	end)
 
-	print("[PlayableVehicleService] Ready")
+	debugLog("[PlayableVehicleService] Ready")
 end
 
 return PlayableVehicleService

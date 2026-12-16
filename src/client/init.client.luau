@@ -9,8 +9,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local Workspace = game:GetService("Workspace")
 
-print("[Client] City Simulator boot starting...")
-
 local function showStartupError(message: string, onRetry: (() -> boolean)?)
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui", 5)
 	if not playerGui or playerGui:FindFirstChild("CityStartupError") then
@@ -127,8 +125,38 @@ local function safeRequire(mod: Instance?, label: string): any?
 	return result
 end
 
+local serverMode = ReplicatedStorage:WaitForChild("CityServerMode", 15)
+if not serverMode or not serverMode:IsA("StringValue") then
+	showStartupError("The server did not finish starting.")
+	return
+end
+if serverMode.Value == "Lobby" then
+	local lobby = ReplicatedStorage:WaitForChild("CityLobby", 15)
+	local controllers = script:WaitForChild("Controllers", 10)
+	local controller = safeRequire(
+		if controllers then controllers:WaitForChild("PublicLobbyController", 10) else nil,
+		"PublicLobbyController"
+	)
+	if lobby and controller then
+		local ok, err = pcall(controller.show, lobby)
+		if ok then
+			return
+		end
+		warn("[Client] Lobby interface failed:", err)
+	end
+	showStartupError("The lobby could not load.")
+	return
+end
+
 local Remotes = safeRequire(Shared:WaitForChild("Remotes", 10), "Remotes")
 local Config = safeRequire(Shared:WaitForChild("Config", 10), "Config")
+local Log = safeRequire(Shared:WaitForChild("Log", 10), "Log")
+local function debugLog(...: any)
+	if Log and Log.debug then
+		Log.debug(...)
+	end
+end
+debugLog("[Client] City Simulator boot starting...")
 if not Remotes or not Config then
 	warn("[Client] Critical shared modules missing — aborting client boot")
 	showStartupError("This server did not finish starting.")
@@ -150,7 +178,7 @@ local EnvironmentController =
 local GameplayModeController =
 	safeRequire(Controllers:WaitForChild("GameplayModeController", 10), "GameplayModeController")
 local TitleMenuController = safeRequire(Controllers:WaitForChild("TitleMenuController", 10), "TitleMenuController")
-local TrainHudController = safeRequire(Controllers:FindFirstChild("TrainHudController"), "TrainHudController")
+local TrainHudController = safeRequire(Controllers:WaitForChild("TrainHudController", 10), "TrainHudController")
 
 script:WaitForChild("UI", 10)
 
@@ -167,7 +195,7 @@ if not cityFolder then
 			.. " not found after 45s — server MapService may not have run. Check Output for [Server] errors."
 	)
 else
-	print("[Client] City folder present")
+	debugLog("[Client] City folder present")
 end
 
 local remotesOk, remotesOrErr = pcall(function()
@@ -180,7 +208,7 @@ if not remotesOk or not remotesOrErr then
 	return
 end
 local remotes = remotesOrErr
-print("[Client] Remotes connected")
+debugLog("[Client] Remotes connected")
 
 if CameraController and CameraController.init then
 	local ok, err = pcall(CameraController.init)
@@ -217,7 +245,7 @@ if UIController and UIController.init then
 		showStartupError("The city interface could not load.")
 		return
 	end
-	print("[Client] City HUD initialized")
+	debugLog("[Client] City HUD initialized")
 else
 	warn("[Client] UIController missing — no HUD will appear")
 	showStartupError("The city interface could not load.")
@@ -288,5 +316,5 @@ if GameplayModeController and GameplayModeController.onModeChanged then
 	end)
 end
 
-print("[Client] Ready — Manager / Citizen / Drive / Fly")
-print("[Client] M = toggle Manager/Citizen | Mode bar | F = enter/exit | V = 1st/3rd person")
+debugLog("[Client] Ready — Manager / Citizen / Drive / Fly")
+debugLog("[Client] M = toggle Manager/Citizen | Mode bar | F = enter/exit | V = 1st/3rd person")

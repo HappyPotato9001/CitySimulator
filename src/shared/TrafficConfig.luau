@@ -10,8 +10,8 @@ local TrafficConfig = {}
 ----------------------------------------------------------------------
 -- Simulation cadence
 ----------------------------------------------------------------------
-TrafficConfig.VEHICLE_STEP_HZ = 10 -- fixed-step vehicle updates per second
-TrafficConfig.MAX_ACTIVE_VEHICLES = 80
+TrafficConfig.VEHICLE_STEP_HZ = 20 -- fixed-step vehicle updates per second
+TrafficConfig.MAX_ACTIVE_VEHICLES = 96
 TrafficConfig.MAX_PATHFINDS_PER_TICK = 12
 TrafficConfig.MAX_TRIPS_PER_TICK = 8
 TrafficConfig.PATH_CACHE_HINT = true -- RoadNetworkService caches paths until graph changes
@@ -32,12 +32,11 @@ TrafficConfig.CONGESTION_COST_WEIGHT = 1.5 -- extra A* cost from congestion (0â€
 ----------------------------------------------------------------------
 -- Vehicle visuals / motion
 ----------------------------------------------------------------------
-TrafficConfig.VEHICLE_Y = 1.15
 TrafficConfig.CAR_SIZE = Vector3.new(1.4, 0.7, 2.4)
 TrafficConfig.VAN_SIZE = Vector3.new(1.6, 1.1, 2.8)
 TrafficConfig.TRUCK_SIZE = Vector3.new(1.8, 1.4, 3.6)
 TrafficConfig.BUS_SIZE = Vector3.new(2.0, 1.6, 5.2)
-TrafficConfig.LANE_OFFSET = 0.55 -- studs left of center toward travel
+TrafficConfig.LANE_OFFSET = 2.0 -- lane center to the right of travel (fits 8-stud Standard road)
 TrafficConfig.DESPAWN_GRACE = 0.5
 
 TrafficConfig.CAR_COLORS = {
@@ -76,7 +75,6 @@ TrafficConfig.CONGESTION_HIGH = Color3.fromRGB(220, 70, 60)
 TrafficConfig.BUS_STOP_COST = 2_500
 TrafficConfig.BUS_STOP_MAINTENANCE = 4 -- per stop per sim tick
 TrafficConfig.BUS_STOP_REFUND = 0.20
-TrafficConfig.BUS_STOP_SIZE = Vector3.new(2.2, 3.2, 1.4)
 TrafficConfig.BUS_STOP_COLOR = Color3.fromRGB(50, 110, 200)
 
 TrafficConfig.ROUTE_CREATE_COST = 1_500 -- flat cost to create a named route

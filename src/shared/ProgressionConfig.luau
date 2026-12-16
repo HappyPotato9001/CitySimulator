@@ -21,6 +21,7 @@ export type MilestoneDef = {
 	requireWaterServed: number?,
 	requireSewageServed: number?,
 	requireBusRoutes: number?,
+	requireActiveTrains: number?,
 	requireHappiness: number?,
 }
 
@@ -81,6 +82,20 @@ ProgressionConfig.MILESTONES = {
 		description = "Operate a valid bus route.",
 		rewardMoney = 4_000,
 		requireBusRoutes = 1,
+	},
+	{
+		id = "first_railway",
+		title = "First Railway",
+		description = "Build tracks and launch your first train.",
+		rewardMoney = 4_000,
+		requireActiveTrains = 1,
+	},
+	{
+		id = "jr_fleet_operator",
+		title = "Rail Fleet Operator",
+		description = "Operate 2 or more trains at once across your rail network.",
+		rewardMoney = 8_000,
+		requireActiveTrains = 2,
 	},
 	{
 		id = "thriving_city",

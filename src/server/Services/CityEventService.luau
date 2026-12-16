@@ -5,6 +5,15 @@
 	Phase 14: service capacity, weather, incident mirror, resolved history, event center.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
@@ -130,7 +139,7 @@ function CityEventService.init(remoteMap: any?)
 	resolvedHistory = {}
 	cooldownUntil = {}
 	lastPopMilestone = 0
-	print("[CityEventService] Ready (Phase 14 event center)")
+	debugLog("[CityEventService] Ready (Phase 14 event center)")
 end
 
 function CityEventService.reset()

@@ -1,8 +1,18 @@
 --!strict
 --[[
-	Smooth orbit / pan / zoom city camera.
+	Smooth orbit / pan / zoom city camera (CS2-like).
+	RMB orbit · MMB pan · zoom-to-cursor · FOV + soft auto-tilt by distance.
 	Ignores input while typing in TextBoxes.
 ]]
+
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -29,6 +39,7 @@ local distance = Config.CAMERA_DEFAULT_DISTANCE
 local targetDistance = distance
 
 local rotating = false
+local panning = false
 local lastMousePos: Vector2? = nil
 local keysDown: { [Enum.KeyCode]: boolean } = {}
 local enabled = true
@@ -41,6 +52,7 @@ local userInteracted = false
 local touchPanEnabled = true
 local cityReady = false
 local edgePanArmed = false
+local pitchUserLockedUntil = 0
 
 function CameraController.setCityReady(value: boolean)
 	if value == cityReady then
@@ -66,6 +78,12 @@ local function clampFocusVec(v: Vector3): Vector3
 	return Vector3.new(math.clamp(v.X, -bound, bound), Config.MAP_HEIGHT, math.clamp(v.Z, -bound, bound))
 end
 
+local function zoomAlpha(dist: number): number
+	local minD = Config.CAMERA_MIN_DISTANCE
+	local maxD = Config.CAMERA_MAX_DISTANCE
+	return math.clamp((dist - minD) / math.max(maxD - minD, 1), 0, 1)
+end
+
 local function applyCamera()
 	if not enabled then
 		return
@@ -74,10 +92,21 @@ local function applyCamera()
 	local offset = CFrame.fromEulerAnglesYXZ(-pitch, yaw, 0) * Vector3.new(0, 0, distance)
 	local camPos = focus + offset
 	camera.CFrame = CFrame.lookAt(camPos, focus)
+	local a = zoomAlpha(distance)
+	local fovNear = Config.CAMERA_FOV_NEAR or 68
+	local fovFar = Config.CAMERA_FOV_FAR or 52
+	camera.FieldOfView = fovNear + (fovFar - fovNear) * a
 end
 
 local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
+end
+
+local function panByMouseDelta(dx: number, dy: number)
+	local forward = Vector3.new(-math.sin(targetYaw), 0, -math.cos(targetYaw))
+	local right = Vector3.new(math.cos(targetYaw), 0, -math.sin(targetYaw))
+	local scale = targetDistance / math.max(camera.ViewportSize.Y, 1)
+	targetFocus = clampFocusVec(targetFocus - (right * dx - forward * dy) * scale)
 end
 
 function CameraController.init()
@@ -89,11 +118,11 @@ function CameraController.init()
 		if processed or isTyping() or Keybinds.isCapturing() then
 			return
 		end
-		if
-			input.UserInputType == Enum.UserInputType.MouseButton3
-			or input.UserInputType == Enum.UserInputType.MouseButton2
-		then
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rotating = true
+			lastMousePos = UserInputService:GetMouseLocation()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
+			panning = true
 			lastMousePos = UserInputService:GetMouseLocation()
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = true
@@ -109,12 +138,16 @@ function CameraController.init()
 	end)
 
 	UserInputService.InputEnded:Connect(function(input)
-		if
-			input.UserInputType == Enum.UserInputType.MouseButton3
-			or input.UserInputType == Enum.UserInputType.MouseButton2
-		then
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
 			rotating = false
-			lastMousePos = nil
+			if not panning then
+				lastMousePos = nil
+			end
+		elseif input.UserInputType == Enum.UserInputType.MouseButton3 then
+			panning = false
+			if not rotating then
+				lastMousePos = nil
+			end
 		elseif input.UserInputType == Enum.UserInputType.Keyboard then
 			keysDown[input.KeyCode] = nil
 		end
@@ -123,6 +156,9 @@ function CameraController.init()
 	UserInputService.WindowFocusReleased:Connect(function()
 		table.clear(keysDown)
 		edgePanArmed = false
+		rotating = false
+		panning = false
+		lastMousePos = nil
 	end)
 	UserInputService.InputChanged:Connect(function(input, processed)
 		if isTyping() then
@@ -132,7 +168,21 @@ function CameraController.init()
 			userInteracted = true
 			local step = math.max(Config.CAMERA_ZOOM_SPEED, targetDistance * 0.14)
 			local delta = -input.Position.Z * step
+			local prevDistance = targetDistance
 			targetDistance = math.clamp(targetDistance + delta, Config.CAMERA_MIN_DISTANCE, Config.CAMERA_MAX_DISTANCE)
+			-- Zoom toward ground under cursor (CS2-style), mostly when zooming in
+			local zoomedIn = targetDistance < prevDistance
+			if zoomedIn and math.abs(targetDistance - prevDistance) > 0.5 then
+				local mouse = UserInputService:GetMouseLocation()
+				local ray = camera:ViewportPointToRay(mouse.X, mouse.Y)
+				local params = RaycastParams.new()
+				params.FilterType = Enum.RaycastFilterType.Exclude
+				params.FilterDescendantsInstances = {}
+				local hit = Workspace:Raycast(ray.Origin, ray.Direction * 8000, params)
+				local world = if hit then hit.Position else (ray.Origin + ray.Direction * math.min(prevDistance, 1200))
+				local pull = math.clamp((prevDistance - targetDistance) / math.max(prevDistance, 1), 0.08, 0.45)
+				targetFocus = clampFocusVec(targetFocus:Lerp(Vector3.new(world.X, Config.MAP_HEIGHT, world.Z), pull))
+			end
 		elseif rotating and input.UserInputType == Enum.UserInputType.MouseMovement then
 			local pos = UserInputService:GetMouseLocation()
 			if lastMousePos then
@@ -140,6 +190,7 @@ function CameraController.init()
 				local dy = pos.Y - lastMousePos.Y
 				if math.abs(dx) + math.abs(dy) > 2 then
 					userInteracted = true
+					pitchUserLockedUntil = os.clock() + 1.6
 				end
 				targetYaw -= dx * Config.CAMERA_ROTATE_SPEED
 				targetPitch = math.clamp(
@@ -147,6 +198,17 @@ function CameraController.init()
 					Config.CAMERA_MIN_PITCH,
 					Config.CAMERA_MAX_PITCH
 				)
+			end
+			lastMousePos = pos
+		elseif panning and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local pos = UserInputService:GetMouseLocation()
+			if lastMousePos then
+				local dx = pos.X - lastMousePos.X
+				local dy = pos.Y - lastMousePos.Y
+				if math.abs(dx) + math.abs(dy) > 1 then
+					userInteracted = true
+					panByMouseDelta(dx, dy)
+				end
 			end
 			lastMousePos = pos
 		end
@@ -201,6 +263,23 @@ function CameraController.init()
 			return
 		end
 
+		if not cityReady and not reducedMotion then
+			targetYaw += dt * 0.075
+		end
+
+		-- Soft auto-tilt toward street view when close, bird's-eye when far (unless user just orbited)
+		if not rotating and os.clock() > pitchUserLockedUntil and not reducedMotion then
+			local a = zoomAlpha(targetDistance)
+			local street = Config.CAMERA_STREET_PITCH or math.rad(32)
+			local desired = street + (Config.CAMERA_MAX_PITCH - street) * a
+			local strength = (Config.CAMERA_AUTO_TILT_STRENGTH or 0.35) * dt * 4
+			targetPitch = math.clamp(
+				lerp(targetPitch, desired, math.clamp(strength, 0, 1)),
+				Config.CAMERA_MIN_PITCH,
+				Config.CAMERA_MAX_PITCH
+			)
+		end
+
 		if not isTyping() then
 			local move = Vector3.zero
 			local forward = Vector3.new(-math.sin(targetYaw), 0, -math.cos(targetYaw))
@@ -249,7 +328,10 @@ function CameraController.init()
 			end
 
 			if move.Magnitude > 0 then
-				local speed = Config.CAMERA_PAN_SPEED * targetDistance * dt * speedMult
+				local edgeBoost = if Config.CAMERA_EDGE_PAN_SPEED
+					then (Config.CAMERA_EDGE_PAN_SPEED / 240)
+					else 1
+				local speed = Config.CAMERA_PAN_SPEED * targetDistance * dt * speedMult * edgeBoost
 				targetFocus = clampFocusVec(targetFocus + move.Unit * speed)
 			end
 		end
@@ -278,7 +360,7 @@ function CameraController.init()
 		end)
 	end)
 
-	print("[CameraController] Smooth camera ready")
+	debugLog("[CameraController] Smooth camera ready")
 end
 
 function CameraController.applySettings(cameraSpeed: number?, reduceMotion: boolean?)

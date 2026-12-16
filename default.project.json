@@ -18,7 +18,7 @@
     "StarterPlayer": {
       "$properties": {
         "CameraMaxZoomDistance": 400,
-        "CameraMinZoomDistance": 20
+        "CameraMinZoomDistance": 4
       },
       "StarterPlayerScripts": {
         "Client": {
@@ -46,7 +46,7 @@
         "Brightness": 2.2,
         "GlobalShadows": true,
         "Outlines": false,
-        "Technology": "Voxel",
+        "Technology": "ShadowMap",
         "ClockTime": 14.5,
         "GeographicLatitude": 35
       }

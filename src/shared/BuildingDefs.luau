@@ -10,7 +10,7 @@ local Types = require(script.Parent.Types)
 
 local BuildingDefs = {}
 
-BuildingDefs.VARIANT_COUNT = 6
+BuildingDefs.VARIANT_COUNT = 10
 
 export type VisualFamily = {
 	displayNames: { string }, -- picked by variant
@@ -37,6 +37,10 @@ BuildingDefs.FAMILIES = {
 			"Mid-Rise Apartment",
 			"High-Rise Tower",
 			"Luxury Residence",
+			"Craftsman Cottage",
+			"Courtyard Rowhouse",
+			"Terraced Apartments",
+			"Penthouse Tower",
 		},
 		bodyMaterial = Enum.Material.Brick,
 		accentMaterial = Enum.Material.Wood,
@@ -59,6 +63,10 @@ BuildingDefs.FAMILIES = {
 			"Office Mid-Rise",
 			"Glass Tower",
 			"Hotel / Plaza",
+			"Corner Bakery",
+			"Boutique Arcade",
+			"Tech Hub",
+			"Skyline Plaza",
 		},
 		bodyMaterial = Enum.Material.SmoothPlastic,
 		accentMaterial = Enum.Material.Metal,
@@ -81,6 +89,10 @@ BuildingDefs.FAMILIES = {
 			"Distribution Hub",
 			"Manufacturing Plant",
 			"Logistics Depot",
+			"Solar Workshop",
+			"Cold Storage",
+			"Foundry Annex",
+			"Automation Plant",
 		},
 		bodyMaterial = Enum.Material.Metal,
 		accentMaterial = Enum.Material.Concrete,
@@ -105,6 +117,10 @@ BuildingDefs.PALETTE_SHIFTS = {
 		Color3.fromRGB(120, 95, 85),
 		Color3.fromRGB(90, 120, 140),
 		Color3.fromRGB(160, 130, 110),
+		Color3.fromRGB(168, 148, 122),
+		Color3.fromRGB(115, 132, 124),
+		Color3.fromRGB(146, 124, 134),
+		Color3.fromRGB(182, 174, 158),
 	},
 	Commercial = {
 		Color3.fromRGB(70, 100, 150),
@@ -113,6 +129,10 @@ BuildingDefs.PALETTE_SHIFTS = {
 		Color3.fromRGB(120, 140, 170),
 		Color3.fromRGB(40, 90, 130),
 		Color3.fromRGB(200, 200, 205),
+		Color3.fromRGB(158, 114, 92),
+		Color3.fromRGB(78, 132, 128),
+		Color3.fromRGB(96, 116, 148),
+		Color3.fromRGB(172, 186, 198),
 	},
 	Industrial = {
 		Color3.fromRGB(140, 130, 100),
@@ -121,6 +141,10 @@ BuildingDefs.PALETTE_SHIFTS = {
 		Color3.fromRGB(90, 95, 100),
 		Color3.fromRGB(130, 110, 80),
 		Color3.fromRGB(100, 105, 95),
+		Color3.fromRGB(124, 136, 122),
+		Color3.fromRGB(132, 142, 154),
+		Color3.fromRGB(118, 92, 84),
+		Color3.fromRGB(106, 118, 128),
 	},
 }
 

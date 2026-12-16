@@ -4,8 +4,18 @@
 	Still grid/cell based — multi-waypoint = chained straight segments.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -29,9 +39,9 @@ local graph: { [Types.CellKey]: { [Types.CellKey]: boolean } } = {}
 local roadParts: { [Types.CellKey]: BasePart } = {}
 local roadMeta: { [Types.CellKey]: RoadCellMeta } = {}
 local markingParts: { [Types.CellKey]: BasePart } = {}
-local edgeParts: { [Types.CellKey]: { BasePart } } = {}
 local curbParts: { [Types.CellKey]: { BasePart } } = {}
 local crosswalkParts: { [Types.CellKey]: { BasePart } } = {}
+local layoutExtraParts: { [Types.CellKey]: { BasePart } } = {}
 local supportParts: { [Types.CellKey]: BasePart } = {}
 local activeRoadType: string = RoadCatalog.DEFAULT
 
@@ -97,82 +107,44 @@ local function updateRoadVisual(x: number, z: number)
 	local meta = getMeta(key)
 	local def = RoadCatalog.get(meta.roadType)
 	local degree = neighborCount(key)
-	local width = Config.ROAD_WIDTH * def.widthScale
+	local layout = PlayerScaleRules.roadLayout(meta.roadType, Config.GRID_SIZE)
+	local sidewalks = meta.elevation == 0 and layout.hasSidewalks
+	local width = layout.roadWidth
 	local y = surfaceY(x, z, meta.elevation)
-
-	if degree >= 3 then
-		part.Color = def.color:Lerp(Config.ROAD_INTERSECT_COLOR, 0.35)
-		part.Size = Vector3.new(
-			Config.GRID_SIZE * 0.95 * def.widthScale,
-			Config.ROAD_HEIGHT,
-			Config.GRID_SIZE * 0.95 * def.widthScale
-		)
-	elseif degree == 2 then
-		local neighbors = graph[key]
-		local keys = {}
-		for nk in neighbors do
-			table.insert(keys, nk)
-		end
-		local ax, az = GridUtil.parseKey(keys[1])
-		local bx, bz = GridUtil.parseKey(keys[2])
-		local straight = (ax == bx) or (az == bz)
-		if straight then
-			part.Color = def.color
-			if ax == bx then
-				part.Size = Vector3.new(width, Config.ROAD_HEIGHT, Config.GRID_SIZE * 0.98)
-			else
-				part.Size = Vector3.new(Config.GRID_SIZE * 0.98, Config.ROAD_HEIGHT, width)
-			end
-		else
-			part.Color = def.color:Lerp(Config.ROAD_INTERSECT_COLOR, 0.4)
-			part.Size = Vector3.new(
-				Config.GRID_SIZE * 0.9 * def.widthScale,
-				Config.ROAD_HEIGHT,
-				Config.GRID_SIZE * 0.9 * def.widthScale
-			)
-		end
-	else
-		part.Color = def.color
-		part.Size = Vector3.new(width, Config.ROAD_HEIGHT, width)
+	local alongX, alongZ = false, false
+	for neighbor in graph[key] or {} do
+		local nx, nz = GridUtil.parseKey(neighbor)
+		alongX = alongX or nx ~= x
+		alongZ = alongZ or nz ~= z
 	end
+	local straightX, straightZ = alongX and not alongZ, alongZ and not alongX
+	local isCornerOrJunction = alongX and alongZ
+	part.Color = if degree >= 3 or isCornerOrJunction
+		then def.color:Lerp(Config.ROAD_INTERSECT_COLOR, 0.35)
+		else def.color
+	-- Straight segments span the full cell axis; junctions keep a true carriageway core + directional arms.
+	part.Size = Vector3.new(
+		if straightX then math.max(width, Config.GRID_SIZE) else width,
+		Config.ROAD_HEIGHT,
+		if straightZ then math.max(width, Config.GRID_SIZE) else width
+	)
 	part.Position = Vector3.new(GridUtil.gridToWorld(x, z, 0).X, y, GridUtil.gridToWorld(x, z, 0).Z)
 	part:SetAttribute("RoadType", meta.roadType)
 	part:SetAttribute("Elevation", meta.elevation)
 	part:SetAttribute("SpeedLimit", def.speedLimit)
 	part:SetAttribute("Capacity", def.capacity)
+	part:SetAttribute("LaneOffset", layout.laneOffset)
 
-	-- Axis of a straight segment (nil at corners / stubs / intersections)
-	local axisX = false
-	local axisZ = false
-	if degree == 2 then
-		local neighbors = graph[key]
-		local keys = {}
-		for nk in neighbors do
-			table.insert(keys, nk)
-		end
-		local ax, az = GridUtil.parseKey(keys[1])
-		local bx, bz = GridUtil.parseKey(keys[2])
-		if ax == bx then
-			axisZ = true
-		elseif az == bz then
-			axisX = true
-		end
-	elseif degree == 1 then
-		local neighbors = graph[key]
-		for nk in neighbors do
-			local nx, nz = GridUtil.parseKey(nk)
-			if nx == x then
-				axisZ = true
-			elseif nz == z then
-				axisX = true
-			end
-			break
-		end
-	end
-
-	-- Center lane marking (dashed feel via shorter segment)
+	-- Center lane marking (single or dashed base line for 2-lane carriageways without median)
 	local mark = markingParts[key]
-	if def.lanes >= 2 and (axisX or axisZ) and degree <= 2 and def.id ~= "Pedestrian" then
+	if
+		def.lanes >= 2
+		and (straightX or straightZ)
+		and degree <= 2
+		and def.id ~= "Pedestrian"
+		and def.id ~= "Highway"
+		and layout.medianWidth == 0
+	then
 		if not mark then
 			mark = Instance.new("Part")
 			mark.Name = "Marking"
@@ -184,105 +156,542 @@ local function updateRoadVisual(x: number, z: number)
 			mark.Parent = roadsFolder()
 			markingParts[key] = mark
 		end
-		mark.Color = if def.oneWay then Color3.fromRGB(80, 180, 255) else def.markingColor
-		mark.Transparency = 0.2
-		local markLen = Config.GRID_SIZE * 0.42
-		if axisZ then
+		mark.Color = if def.oneWay then Color3.fromRGB(190, 230, 255) else def.markingColor
+		mark.Transparency = 0.15
+		local markLen = if def.id == "OneWay" or def.id == "BusLane"
+			then Config.GRID_SIZE * 0.42
+			else Config.GRID_SIZE * 0.88
+		local centerShift = if def.id == "Standard" then 0.14 else 0
+		if straightZ then
 			mark.Size = Vector3.new(0.14, 0.05, markLen)
+			mark.Position = part.Position + Vector3.new(centerShift, Config.ROAD_HEIGHT * 0.5 + 0.02, 0)
 		else
 			mark.Size = Vector3.new(markLen, 0.05, 0.14)
+			mark.Position = part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.02, centerShift)
 		end
-		mark.Position = part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.55 + 0.02, 0)
 	elseif mark then
 		mark:Destroy()
 		markingParts[key] = nil
 	end
 
-	-- Edge lines + curbs for urban roads (not pedestrian / highway-only)
-	clearPartList(edgeParts, key)
+	-- Keep flush walking strips on every side without a road connection.
 	clearPartList(curbParts, key)
-	local wantsCurb = def.allowsZoning and def.id ~= "Pedestrian" and meta.elevation <= 0
-	if wantsCurb and (axisX or axisZ or degree >= 3) then
-		local edges = {}
-		local curbs = {}
-		local half = (if axisZ or degree >= 3 then part.Size.X else part.Size.Z) * 0.5
-		local along = Config.GRID_SIZE * 0.92
-		local yMark = part.Position.Y + Config.ROAD_HEIGHT * 0.52
-		local function addEdge(ox: number, oz: number, sx: number, sz: number)
-			local e = Instance.new("Part")
-			e.Name = "EdgeLine"
-			e.Anchored = true
-			e.CanCollide = false
-			e.CanQuery = false
-			e.CastShadow = false
-			e.Material = Enum.Material.SmoothPlastic
-			e.Color = Color3.fromRGB(230, 230, 235)
-			e.Transparency = 0.35
-			e.Size = Vector3.new(sx, 0.04, sz)
-			e.Position = Vector3.new(part.Position.X + ox, yMark, part.Position.Z + oz)
-			e.Parent = roadsFolder()
-			table.insert(edges, e)
-		end
-		local function addCurb(ox: number, oz: number, sx: number, sz: number)
-			local c = Instance.new("Part")
-			c.Name = "Curb"
-			c.Anchored = true
-			c.CanCollide = false
-			c.CanQuery = false
-			c.CastShadow = false
-			c.Material = Enum.Material.Concrete
-			c.Color = Color3.fromRGB(145, 145, 150)
-			c.Size = Vector3.new(sx, 0.22, sz)
-			c.Position = Vector3.new(part.Position.X + ox, part.Position.Y + 0.08, part.Position.Z + oz)
-			c.Parent = roadsFolder()
-			table.insert(curbs, c)
-		end
-		if axisZ or degree >= 3 then
-			local edgeOff = half * 0.92
-			addEdge(-edgeOff, 0, 0.1, along)
-			addEdge(edgeOff, 0, 0.1, along)
-			if def.allowsPedestrians then
-				addCurb(-half - 0.2, 0, 0.35, along)
-				addCurb(half + 0.2, 0, 0.35, along)
+	local graphEdges = graph[key] or {}
+	local leftOpen = graphEdges[GridUtil.cellKey(x - 1, z)] == true
+	local rightOpen = graphEdges[GridUtil.cellKey(x + 1, z)] == true
+	local upOpen = graphEdges[GridUtil.cellKey(x, z - 1)] == true
+	local downOpen = graphEdges[GridUtil.cellKey(x, z + 1)] == true
+	if sidewalks then
+		local walks = {}
+		local walkWidth = layout.sidewalkWidth
+		local halfCell = Config.GRID_SIZE * 0.5
+		local outerHalf = width * 0.5 + walkWidth
+		local offset = width * 0.5 + walkWidth * 0.5
+		local height = Config.ROAD_HEIGHT + PlayerScaleRules.CURB_RISE
+		for _, neighbor in GridUtil.neighbors4(x, z) do
+			if not graphEdges[GridUtil.cellKey(neighbor.x, neighbor.z)] then
+				local dx, dz = neighbor.x - x, neighbor.z - z
+				local walk = Instance.new("Part")
+				walk.Name = "Sidewalk"
+				walk.Anchored = true
+				walk.CanCollide = true
+				walk.CastShadow = false
+				walk.Material = Enum.Material.Concrete
+				walk.Color = if def.id == "Local" then Color3.fromRGB(160, 160, 155) else Color3.fromRGB(148, 150, 148)
+				if dx ~= 0 then
+					local zMin = if upOpen then -halfCell else -outerHalf
+					local zMax = if downOpen then halfCell else outerHalf
+					walk.Size = Vector3.new(walkWidth, height, math.max(1, zMax - zMin))
+					walk.Position = part.Position
+						+ Vector3.new(dx * offset, PlayerScaleRules.CURB_RISE / 2, (zMin + zMax) * 0.5)
+				else
+					local xMin = if leftOpen then -halfCell else -width * 0.5
+					local xMax = if rightOpen then halfCell else width * 0.5
+					walk.Size = Vector3.new(math.max(1, xMax - xMin), height, walkWidth)
+					walk.Position = part.Position
+						+ Vector3.new((xMin + xMax) * 0.5, PlayerScaleRules.CURB_RISE / 2, dz * offset)
+				end
+				walk.Parent = roadsFolder()
+				table.insert(walks, walk)
 			end
 		end
-		if axisX or degree >= 3 then
-			local edgeOff = (if axisX then part.Size.Z else part.Size.Z) * 0.5 * 0.92
-			addEdge(0, -edgeOff, along, 0.1)
-			addEdge(0, edgeOff, along, 0.1)
-			if def.allowsPedestrians and not axisZ then
-				addCurb(0, -half - 0.2, along, 0.35)
-				addCurb(0, half + 0.2, along, 0.35)
-			end
-		end
-		edgeParts[key] = edges
-		curbParts[key] = curbs
+		curbParts[key] = walks
 	end
 
-	-- Crosswalk stripes at intersections
+	-- Realistic road-type trim, junction arms, lane striping, medians, and highway structures
+	clearPartList(layoutExtraParts, key)
+	local extras: { BasePart } = {}
+	local yTop = part.Position.Y + Config.ROAD_HEIGHT * 0.5
+	local function addExtra(name: string, size: Vector3, pos: Vector3, col: Color3, mat: Enum.Material, solid: boolean?)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = solid == true
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Size = size
+		p.Position = pos
+		p.Color = col
+		p.Material = mat
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = roadsFolder()
+		table.insert(extras, p)
+	end
+
+	-- Extend directional arms from intersection cores so narrow carriageways don't puff to 16x16 blocks
+	if isCornerOrJunction and width < Config.GRID_SIZE then
+		local armLen = (Config.GRID_SIZE - width) * 0.5
+		if armLen > 0.05 then
+			local armCenter = width * 0.5 + armLen * 0.5
+			if leftOpen then
+				addExtra(
+					"JunctionArm",
+					Vector3.new(armLen, Config.ROAD_HEIGHT, width),
+					part.Position + Vector3.new(-armCenter, 0, 0),
+					part.Color,
+					part.Material,
+					true
+				)
+			end
+			if rightOpen then
+				addExtra(
+					"JunctionArm",
+					Vector3.new(armLen, Config.ROAD_HEIGHT, width),
+					part.Position + Vector3.new(armCenter, 0, 0),
+					part.Color,
+					part.Material,
+					true
+				)
+			end
+			if upOpen then
+				addExtra(
+					"JunctionArm",
+					Vector3.new(width, Config.ROAD_HEIGHT, armLen),
+					part.Position + Vector3.new(0, 0, -armCenter),
+					part.Color,
+					part.Material,
+					true
+				)
+			end
+			if downOpen then
+				addExtra(
+					"JunctionArm",
+					Vector3.new(width, Config.ROAD_HEIGHT, armLen),
+					part.Position + Vector3.new(0, 0, armCenter),
+					part.Color,
+					part.Material,
+					true
+				)
+			end
+		end
+	end
+
+	local function addStripeAlong(name: string, latOffset: number, stripeW: number, len: number, col: Color3)
+		if straightZ then
+			addExtra(
+				name,
+				Vector3.new(stripeW, 0.04, len),
+				part.Position + Vector3.new(latOffset, Config.ROAD_HEIGHT * 0.5 + 0.02, 0),
+				col,
+				Enum.Material.SmoothPlastic
+			)
+		elseif straightX then
+			addExtra(
+				name,
+				Vector3.new(len, 0.04, stripeW),
+				part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.02, latOffset),
+				col,
+				Enum.Material.SmoothPlastic
+			)
+		end
+	end
+
+	local whiteLine = Color3.fromRGB(238, 240, 244)
+	local yellowLine = Color3.fromRGB(236, 198, 58)
+	local roadSpan = Config.GRID_SIZE * 0.94
+
+	if def.id == "Highway" then
+		-- 6-lane divided expressway: stepped concrete Jersey barrier, W-beam guardrails, 6 lanes, lights & gantries
+		local barLen = if straightX or straightZ then Config.GRID_SIZE * 0.98 else width * 0.36
+		if straightZ or straightX then
+			-- Jersey barrier base + tall concrete wall + amber reflectors
+			addExtra(
+				"HighwayBarrierBase",
+				if straightZ then Vector3.new(1.5, 0.35, barLen) else Vector3.new(barLen, 0.35, 1.5),
+				part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.175, 0),
+				Color3.fromRGB(168, 170, 174),
+				Enum.Material.Concrete,
+				true
+			)
+			addExtra(
+				"HighwayBarrier",
+				if straightZ then Vector3.new(0.85, 1.45, barLen) else Vector3.new(barLen, 1.45, 0.85),
+				part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.725, 0),
+				Color3.fromRGB(184, 186, 190),
+				Enum.Material.Concrete,
+				true
+			)
+			addExtra(
+				"BarrierReflector",
+				if straightZ then Vector3.new(0.92, 0.14, 0.4) else Vector3.new(0.4, 0.14, 0.92),
+				part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 1.15, 0),
+				Color3.fromRGB(245, 190, 50),
+				Enum.Material.Neon
+			)
+
+			-- Inner yellow shoulder stripes, 2 dashed lane splits per side (3+3 lanes), and outer white shoulder stripes
+			for _, sign in { -1, 1 } do
+				addStripeAlong("HighwayInnerShoulder", sign * 1.15, 0.16, Config.GRID_SIZE * 0.96, yellowLine)
+				addStripeAlong("HighwayOuterShoulder", sign * 9.0, 0.2, Config.GRID_SIZE * 0.96, whiteLine)
+				for _, laneDiv in { 3.8, 6.4 } do
+					for _, dashPos in { -4.4, 0, 4.4 } do
+						addExtra(
+							"HighwayLaneLine",
+							if straightZ then Vector3.new(0.14, 0.04, 2.4) else Vector3.new(2.4, 0.04, 0.14),
+							part.Position
+								+ Vector3.new(
+									if straightZ then sign * laneDiv else dashPos,
+									Config.ROAD_HEIGHT * 0.5 + 0.02,
+									if straightZ then dashPos else sign * laneDiv
+								),
+							whiteLine,
+							Enum.Material.SmoothPlastic
+						)
+					end
+				end
+				-- Outer W-beam steel guardrails + posts
+				local guardDist = width * 0.5 - 0.35
+				addExtra(
+					"HighwayGuardrail",
+					if straightZ
+						then Vector3.new(0.24, 0.36, Config.GRID_SIZE)
+						else Vector3.new(Config.GRID_SIZE, 0.36, 0.24),
+					part.Position
+						+ Vector3.new(
+							if straightZ then sign * guardDist else 0,
+							Config.ROAD_HEIGHT * 0.5 + 0.72,
+							if straightZ then 0 else sign * guardDist
+						),
+					Color3.fromRGB(172, 178, 186),
+					Enum.Material.Metal,
+					true
+				)
+				for _, pOff in { -4.8, 4.8 } do
+					addExtra(
+						"GuardrailPost",
+						Vector3.new(0.24, 1.0, 0.24),
+						part.Position
+							+ Vector3.new(
+								if straightZ then sign * (guardDist + 0.1) else pOff,
+								Config.ROAD_HEIGHT * 0.5 + 0.5,
+								if straightZ then pOff else sign * (guardDist + 0.1)
+							),
+						Color3.fromRGB(108, 114, 122),
+						Enum.Material.Metal
+					)
+				end
+			end
+
+			-- Dual-arm expressway light masts every 4 cells
+			if (x + z) % 4 == 0 then
+				addExtra(
+					"HighwayLampMast",
+					Vector3.new(0.42, 11.5, 0.42),
+					part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 5.75, 0),
+					Color3.fromRGB(94, 102, 112),
+					Enum.Material.Metal
+				)
+				addExtra(
+					"HighwayLampArm",
+					if straightZ then Vector3.new(7.4, 0.28, 0.28) else Vector3.new(0.28, 0.28, 7.4),
+					part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 11.2, 0),
+					Color3.fromRGB(94, 102, 112),
+					Enum.Material.Metal
+				)
+				for _, side in { -1, 1 } do
+					addExtra(
+						"HighwayLampGlow",
+						Vector3.new(1.1, 0.25, 0.65),
+						part.Position
+							+ Vector3.new(
+								if straightZ then side * 3.4 else 0,
+								Config.ROAD_HEIGHT * 0.5 + 10.95,
+								if straightZ then 0 else side * 3.4
+							),
+						Color3.fromRGB(255, 224, 165),
+						Enum.Material.Neon
+					)
+				end
+			end
+
+			-- Overhead green truss sign gantry every 10 cells
+			if (x + z) % 10 == 0 then
+				local postSpan = width * 0.5 - 0.55
+				for _, side in { -1, 1 } do
+					addExtra(
+						"HighwayGantryPost",
+						Vector3.new(0.55, 9.6, 0.55),
+						part.Position
+							+ Vector3.new(
+								if straightZ then side * postSpan else 0,
+								Config.ROAD_HEIGHT * 0.5 + 4.8,
+								if straightZ then 0 else side * postSpan
+							),
+						Color3.fromRGB(76, 84, 92),
+						Enum.Material.Metal
+					)
+				end
+				addExtra(
+					"HighwayGantry",
+					if straightZ then Vector3.new(width - 0.8, 0.85, 0.8) else Vector3.new(0.8, 0.85, width - 0.8),
+					part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 9.4, 0),
+					Color3.fromRGB(82, 90, 98),
+					Enum.Material.Metal
+				)
+				addExtra(
+					"HighwayGantrySign",
+					if straightZ then Vector3.new(8.2, 2.5, 0.26) else Vector3.new(0.26, 2.5, 8.2),
+					part.Position
+						+ Vector3.new(
+							if straightZ then -4.2 else 0,
+							Config.ROAD_HEIGHT * 0.5 + 8.6,
+							if straightZ then 0 else 4.2
+						),
+					Color3.fromRGB(26, 114, 68),
+					Enum.Material.SmoothPlastic
+				)
+				addExtra(
+					"HighwaySignLegend",
+					if straightZ then Vector3.new(6.8, 0.55, 0.3) else Vector3.new(0.3, 0.55, 6.8),
+					part.Position
+						+ Vector3.new(
+							if straightZ then -4.2 else 0,
+							Config.ROAD_HEIGHT * 0.5 + 8.85,
+							if straightZ then 0 else 4.2
+						),
+					whiteLine,
+					Enum.Material.Neon
+				)
+			end
+		end
+	elseif def.id == "Arterial" and (straightX or straightZ) and degree <= 2 then
+		-- 4-lane arterial (16 studs = 2x of 8-stud Standard): center concrete median + 2 lanes per side + outer curbs
+		addExtra(
+			"Median",
+			if straightZ
+				then Vector3.new(layout.medianWidth, 0.26, Config.GRID_SIZE * 0.92)
+				else Vector3.new(Config.GRID_SIZE * 0.92, 0.26, layout.medianWidth),
+			part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.13, 0),
+			Color3.fromRGB(168, 170, 172),
+			Enum.Material.Concrete,
+			true
+		)
+		for _, sign in { -1, 1 } do
+			addStripeAlong("ArterialInnerLine", sign * 0.65, 0.14, roadSpan, yellowLine)
+			addStripeAlong("ArterialOuterLine", sign * 7.25, 0.16, roadSpan, whiteLine)
+			-- Outer narrow curb lip keeping all 16 studs cleanly bounded
+			addExtra(
+				"ArterialCurb",
+				if straightZ
+					then Vector3.new(0.42, 0.28, Config.GRID_SIZE)
+					else Vector3.new(Config.GRID_SIZE, 0.28, 0.42),
+				part.Position
+					+ Vector3.new(
+						if straightZ then sign * 7.79 else 0,
+						Config.ROAD_HEIGHT * 0.5 + 0.14,
+						if straightZ then 0 else sign * 7.79
+					),
+				Color3.fromRGB(154, 156, 152),
+				Enum.Material.Concrete
+			)
+			-- Dashed lane divider separating inside & outside lanes (making 2 lanes per direction clearly legible)
+			for _, dashPos in { -4.4, 0, 4.4 } do
+				addExtra(
+					"ArterialLaneLine",
+					if straightZ then Vector3.new(0.14, 0.04, 2.3) else Vector3.new(2.3, 0.04, 0.14),
+					part.Position
+						+ Vector3.new(
+							if straightZ then sign * 4.1 else dashPos,
+							Config.ROAD_HEIGHT * 0.5 + 0.02,
+							if straightZ then dashPos else sign * 4.1
+						),
+					whiteLine,
+					Enum.Material.SmoothPlastic
+				)
+			end
+		end
+	elseif layout.medianWidth > 0 and (straightX or straightZ) and degree <= 2 then
+		-- Avenue raised grass median + edge lines + periodic ornamental planters
+		addExtra(
+			"Median",
+			if straightZ
+				then Vector3.new(layout.medianWidth, 0.22, Config.GRID_SIZE * 0.88)
+				else Vector3.new(Config.GRID_SIZE * 0.88, 0.22, layout.medianWidth),
+			part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.11, 0),
+			Color3.fromRGB(145, 152, 146),
+			Enum.Material.Concrete,
+			true
+		)
+		addExtra(
+			"MedianGrass",
+			if straightZ
+				then Vector3.new(layout.medianWidth - 0.35, 0.08, Config.GRID_SIZE * 0.82)
+				else Vector3.new(Config.GRID_SIZE * 0.82, 0.08, layout.medianWidth - 0.35),
+			part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.24, 0),
+			Color3.fromRGB(82, 128, 78),
+			Enum.Material.Grass
+		)
+		for _, sign in { -1, 1 } do
+			addStripeAlong("AvenueEdgeLine", sign * (width * 0.5 - 0.35), 0.12, roadSpan, whiteLine)
+		end
+	elseif def.id == "Standard" and (straightX or straightZ) and degree <= 2 then
+		-- Complete double-yellow centerline + solid white edge stripes on 8-stud Two-Lane roads
+		addStripeAlong("CenterLineL", -0.14, 0.12, Config.GRID_SIZE * 0.88, yellowLine)
+		for _, sign in { -1, 1 } do
+			addStripeAlong("EdgeLine", sign * (width * 0.5 - 0.3), 0.12, roadSpan, whiteLine)
+		end
+	elseif def.id == "OneWay" and (straightX or straightZ) and degree <= 2 then
+		for _, sign in { -1, 1 } do
+			addStripeAlong("EdgeLine", sign * (width * 0.5 - 0.3), 0.12, roadSpan, whiteLine)
+		end
+		local dirX = if meta.oneWayDx ~= 0 then math.sign(meta.oneWayDx) elseif straightX then 1 else 0
+		local dirZ = if meta.oneWayDz ~= 0 then math.sign(meta.oneWayDz) elseif straightZ then 1 else 0
+		addExtra(
+			"OneWayArrow",
+			if dirZ ~= 0 then Vector3.new(0.75, 0.04, 2.2) else Vector3.new(2.2, 0.04, 0.75),
+			part.Position + Vector3.new(0, Config.ROAD_HEIGHT * 0.5 + 0.02, 0),
+			Color3.fromRGB(96, 200, 255),
+			Enum.Material.SmoothPlastic
+		)
+		addExtra(
+			"OneWayTip",
+			if dirZ ~= 0 then Vector3.new(1.5, 0.04, 0.7) else Vector3.new(0.7, 0.04, 1.5),
+			part.Position + Vector3.new(dirX * 1.15, Config.ROAD_HEIGHT * 0.5 + 0.02, dirZ * 1.15),
+			Color3.fromRGB(96, 200, 255),
+			Enum.Material.SmoothPlastic
+		)
+	elseif def.id == "BusLane" and (straightX or straightZ) and degree <= 2 then
+		addStripeAlong("BusStrip", width * 0.25, width * 0.42, roadSpan, Color3.fromRGB(168, 62, 54))
+		for _, sign in { -1, 1 } do
+			addStripeAlong("EdgeLine", sign * (width * 0.5 - 0.3), 0.12, roadSpan, whiteLine)
+		end
+	elseif def.id == "Local" and (straightX or straightZ) and degree <= 2 and meta.elevation == 0 then
+		-- Narrow 4-stud single-lane street: crisp edge lines + subtle residential parking curb markers
+		for _, sign in { -1, 1 } do
+			addStripeAlong("LocalEdgeLine", sign * (width * 0.5 - 0.22), 0.1, roadSpan, whiteLine)
+		end
+	elseif def.id == "Pedestrian" and meta.elevation == 0 then
+		for _, neighbor in GridUtil.neighbors4(x, z) do
+			if not graphEdges[GridUtil.cellKey(neighbor.x, neighbor.z)] then
+				local dx, dz = neighbor.x - x, neighbor.z - z
+				addExtra(
+					"WalkBorder",
+					if dx ~= 0 then Vector3.new(0.45, 0.1, width) else Vector3.new(width, 0.1, 0.45),
+					part.Position
+						+ Vector3.new(
+							dx * (width * 0.5 + 0.22),
+							Config.ROAD_HEIGHT * 0.5 + 0.03,
+							dz * (width * 0.5 + 0.22)
+						),
+					Color3.fromRGB(168, 162, 145),
+					Enum.Material.Concrete
+				)
+			end
+		end
+	end
+
+	-- Elevated parapet safety walls
+	if def.id == "Elevated" and (straightX or straightZ) then
+		for _, sign in { -1, 1 } do
+			addExtra(
+				"ElevatedParapet",
+				if straightZ
+					then Vector3.new(0.42, 1.15, Config.GRID_SIZE)
+					else Vector3.new(Config.GRID_SIZE, 1.15, 0.42),
+				part.Position
+					+ Vector3.new(
+						if straightZ then sign * (width * 0.5 - 0.2) else 0,
+						Config.ROAD_HEIGHT * 0.5 + 0.55,
+						if straightZ then 0 else sign * (width * 0.5 - 0.2)
+					),
+				Color3.fromRGB(152, 156, 164),
+				Enum.Material.Concrete,
+				true
+			)
+		end
+	end
+
+	if #extras > 0 then
+		layoutExtraParts[key] = extras
+	end
+
+	-- Approach-aligned crosswalk stripes at intersections or Pedestrian crossings
 	clearPartList(crosswalkParts, key)
-	if degree >= 3 and def.allowsPedestrians and def.id ~= "Pedestrian" then
+	local adjPed = false
+	for nk in graphEdges do
+		if getMeta(nk).roadType == "Pedestrian" then
+			adjPed = true
+			break
+		end
+	end
+	if (degree >= 3 or adjPed) and def.allowsPedestrians and def.id ~= "Pedestrian" and meta.elevation == 0 then
 		local stripes = {}
-		local yCw = part.Position.Y + Config.ROAD_HEIGHT * 0.55 + 0.03
-		for i = -2, 2 do
-			local s = Instance.new("Part")
-			s.Name = "Crosswalk"
-			s.Anchored = true
-			s.CanCollide = false
-			s.CanQuery = false
-			s.CastShadow = false
-			s.Material = Enum.Material.SmoothPlastic
-			s.Color = Color3.fromRGB(240, 240, 245)
-			s.Transparency = 0.25
-			s.Size = Vector3.new(Config.GRID_SIZE * 0.55, 0.04, 0.35)
-			s.Position = Vector3.new(part.Position.X, yCw, part.Position.Z + i * 0.55)
-			s.Parent = roadsFolder()
-			table.insert(stripes, s)
+		local yCw = yTop + 0.03
+		for nk in graphEdges do
+			local nx, nz = GridUtil.parseKey(nk)
+			local nDef = RoadCatalog.get(getMeta(nk).roadType)
+			if not nDef.allowsVehicles then
+				continue
+			end
+			local dx, dz = nx - x, nz - z
+			local edgeDist = math.min(Config.GRID_SIZE * 0.5 - 1.0, width * 0.5 + 1.15)
+			local span = width * 0.72
+			-- Solid stop bar just before the zebra (CS2 intersection readability)
+			local stop = Instance.new("Part")
+			stop.Name = "StopBar"
+			stop.Anchored = true
+			stop.CanCollide = false
+			stop.CanQuery = false
+			stop.CastShadow = false
+			stop.Material = Enum.Material.SmoothPlastic
+			stop.Color = Color3.fromRGB(248, 248, 252)
+			stop.Transparency = 0.12
+			local stopInset = math.max(0.55, edgeDist - 1.85)
+			if dz ~= 0 then
+				stop.Size = Vector3.new(span * 0.78, 0.045, 0.28)
+				stop.Position = Vector3.new(part.Position.X, yCw + 0.01, part.Position.Z + dz * stopInset)
+			else
+				stop.Size = Vector3.new(0.28, 0.045, span * 0.78)
+				stop.Position = Vector3.new(part.Position.X + dx * stopInset, yCw + 0.01, part.Position.Z)
+			end
+			stop.Parent = roadsFolder()
+			table.insert(stripes, stop)
+			for _, offset in { -span * 0.34, -span * 0.11, span * 0.11, span * 0.34 } do
+				local s = Instance.new("Part")
+				s.Name = "Crosswalk"
+				s.Anchored = true
+				s.CanCollide = false
+				s.CanQuery = false
+				s.CastShadow = false
+				s.Material = Enum.Material.SmoothPlastic
+				s.Color = Color3.fromRGB(240, 240, 245)
+				s.Transparency = 0.2
+				if dz ~= 0 then
+					s.Size = Vector3.new(math.max(0.25, span * 0.14), 0.04, 1.45)
+					s.Position = Vector3.new(part.Position.X + offset, yCw, part.Position.Z + dz * edgeDist)
+				else
+					s.Size = Vector3.new(1.45, 0.04, math.max(0.25, span * 0.14))
+					s.Position = Vector3.new(part.Position.X + dx * edgeDist, yCw, part.Position.Z + offset)
+				end
+				s.Parent = roadsFolder()
+				table.insert(stripes, s)
+			end
 		end
 		crosswalkParts[key] = stripes
 	end
 
-	-- Elevated support pier
+	-- Elevated support pier + concrete hammerhead pier cap
 	local support = supportParts[key]
 	if meta.elevation > 0 or def.elevated then
 		if not support then
@@ -297,8 +706,18 @@ local function updateRoadVisual(x: number, z: number)
 			supportParts[key] = support
 		end
 		local pierH = math.max(1, y - Config.MAP_HEIGHT - 0.5)
-		support.Size = Vector3.new(0.8, pierH, 0.8)
+		support.Size = Vector3.new(1.2, pierH, 1.2)
 		support.Position = Vector3.new(part.Position.X, Config.MAP_HEIGHT + pierH / 2, part.Position.Z)
+		if straightZ or straightX then
+			addExtra(
+				"PierCap",
+				if straightZ then Vector3.new(width * 0.82, 0.75, 1.6) else Vector3.new(1.6, 0.75, width * 0.82),
+				Vector3.new(part.Position.X, y - Config.ROAD_HEIGHT * 0.5 - 0.38, part.Position.Z),
+				Color3.fromRGB(134, 136, 142),
+				Enum.Material.Concrete
+			)
+			layoutExtraParts[key] = extras
+		end
 	elseif support then
 		support:Destroy()
 		supportParts[key] = nil
@@ -360,12 +779,12 @@ function RoadService.init()
 	table.clear(roadParts)
 	table.clear(roadMeta)
 	table.clear(markingParts)
-	table.clear(edgeParts)
 	table.clear(curbParts)
 	table.clear(crosswalkParts)
+	table.clear(layoutExtraParts)
 	table.clear(supportParts)
 	activeRoadType = RoadCatalog.DEFAULT
-	print("[RoadService] Ready (Phase 16 road visuals)")
+	debugLog("[RoadService] Ready (Phase 16 road visuals)")
 end
 
 function RoadService.setActiveRoadType(id: string): boolean
@@ -396,6 +815,26 @@ function RoadService.getMetaAt(x: number, z: number): RoadCellMeta?
 	return getMeta(key)
 end
 
+function RoadService.getRoadSurfaceY(x: number, z: number): number
+	local part = roadParts[GridUtil.cellKey(x, z)]
+	return if part then part.Position.Y + part.Size.Y / 2 else terrainY(x, z)
+end
+
+function RoadService.getPedestrianSurface(x: number, z: number): Vector3?
+	local key = GridUtil.cellKey(x, z)
+	local walks = curbParts[key]
+	local roadPart = roadParts[key]
+	local surface = if walks and #walks > 0
+		then walks[1]
+		elseif roadPart and getMeta(key).roadType == "Pedestrian" then roadPart
+		else nil
+	return if surface then surface.Position + Vector3.new(0, surface.Size.Y / 2, 0) else nil
+end
+
+function RoadService.getLaneOffset(x: number, z: number): number
+	return PlayerScaleRules.roadLayout(getMeta(GridUtil.cellKey(x, z)).roadType, Config.GRID_SIZE).laneOffset
+end
+
 function RoadService.getGraph(): { [Types.CellKey]: { [Types.CellKey]: boolean } }
 	return graph
 end
@@ -424,12 +863,7 @@ function RoadService.getOutboundNeighbors(key: Types.CellKey): { Types.CellKey }
 		if math.abs(meta.elevation - nMeta.elevation) > RoadCatalog.MAX_SLOPE_DELTA then
 			continue
 		end
-		-- Terrain height slope
-		local th = terrainY(x, z)
-		local nth = terrainY(nx, nz)
-		if math.abs(th - nth) > RoadCatalog.ELEVATION_STEP * 1.2 and meta.elevation == 0 and nMeta.elevation == 0 then
-			-- steep natural slope without elevated road — still allow but pathfinding costs more
-		end
+		-- Terrain height slope (natural slopes beyond elevation step remain passable)
 		if meta.oneWayDx ~= 0 or meta.oneWayDz ~= 0 then
 			local dx, dz = nx - x, nz - z
 			if dx ~= meta.oneWayDx or dz ~= meta.oneWayDz then
@@ -437,12 +871,7 @@ function RoadService.getOutboundNeighbors(key: Types.CellKey): { Types.CellKey }
 				continue
 			end
 		end
-		-- Entering a one-way from wrong direction
-		if nMeta.oneWayDx ~= 0 or nMeta.oneWayDz ~= 0 then
-			local dx, dz = nx - x, nz - z
-			-- Travel into n is along (dx,dz); one-way on n means you must leave n in (oneWayDx, oneWayDz)
-			-- Entering is OK from any side; leaving is constrained when departing n
-		end
+		-- Entering a neighbor cell is OK from any side; departure one-way constraint is enforced when leaving n.
 		table.insert(result, nk)
 	end
 	return result
@@ -695,7 +1124,7 @@ function RoadService.restoreRoadCell(x: number, z: number, roadType: string, ele
 	RoadNetworkService.notifyGraphChanged()
 end
 
-function RoadService.upgradeRoad(player: Player, x: number, z: number, toType: string): Types.ActionResult
+function RoadService.upgradeRoad(_player: Player, x: number, z: number, toType: string): Types.ActionResult
 	x, z = math.floor(x), math.floor(z)
 	if not GridService.hasRoad(x, z) then
 		return { ok = false, message = "No road here" }
@@ -741,6 +1170,8 @@ function RoadService.upgradeRoad(player: Player, x: number, z: number, toType: s
 	end
 	roadMeta[key] = meta
 	refreshAround(x, z)
+	local BuildingService = require(script.Parent.BuildingService)
+	BuildingService.refreshNearbyStatuses({ { x = x, z = z } })
 	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	RoadNetworkService.notifyGraphChanged()
 	return {
@@ -789,9 +1220,9 @@ function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.
 		markingParts[key]:Destroy()
 		markingParts[key] = nil
 	end
-	clearPartList(edgeParts, key)
 	clearPartList(curbParts, key)
 	clearPartList(crosswalkParts, key)
+	clearPartList(layoutExtraParts, key)
 	if supportParts[key] then
 		supportParts[key]:Destroy()
 		supportParts[key] = nil
@@ -810,11 +1241,12 @@ function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.
 	-- Warn about buildings losing access (don't auto-delete)
 	local BuildingService = require(script.Parent.BuildingService)
 	BuildingService.refreshNearbyStatuses({ { x = x, z = z } })
+	local TrafficControlService = require(script.Parent.TrafficControlService)
+	TrafficControlService.removeTurnRule(x, z)
 	local TrafficSimulationService = require(script.Parent.TrafficSimulationService)
 	TrafficSimulationService.onRoadRemoved(x, z)
 	local TransitService = require(script.Parent.TransitService)
 	TransitService.onRoadChanged()
-	local TrafficControlService = require(script.Parent.TrafficControlService)
 	TrafficControlService.removeAt(x, z, false)
 	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	RoadNetworkService.notifyGraphChanged()
@@ -847,7 +1279,7 @@ end
 
 function RoadService.getMaintenanceTotal(): number
 	local sum = 0
-	for key, meta in roadMeta do
+	for _, meta in roadMeta do
 		local def = RoadCatalog.get(meta.roadType)
 		sum += def.maintenancePerCell
 	end

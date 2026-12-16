@@ -3,6 +3,15 @@
 	Phase 9 — regional connections + import/export against city resource stocks.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -55,28 +64,103 @@ end
 local function createVisual(c: Connection): Model
 	local model = Instance.new("Model")
 	model.Name = c.kind .. "_" .. c.id
-	local y = Config.MAP_HEIGHT + 2
-	local pos = GridUtil.gridToWorld(c.x, c.z, y)
+	local groundY = Config.MAP_HEIGHT
+	local pos = GridUtil.gridToWorld(c.x, c.z, groundY)
 
-	local pad = Instance.new("Part")
-	pad.Name = "Pad"
-	pad.Anchored = true
-	pad.CanCollide = false
-	pad.Material = Enum.Material.Metal
-	pad.Color = Color3.fromRGB(80, 90, 110)
-	pad.Size = Vector3.new(Config.GRID_SIZE * 0.9, 0.4, Config.GRID_SIZE * 0.9)
-	pad.Position = pos
-	pad.Parent = model
+	local function gatePart(
+		name: string,
+		pSize: Vector3,
+		pPos: Vector3,
+		pCol: Color3,
+		mat: Enum.Material,
+		castShadow: boolean?
+	): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CastShadow = if castShadow ~= nil then castShadow else true
+		p.Material = mat
+		p.Color = pCol
+		p.Size = pSize
+		p.CFrame = CFrame.new(pPos)
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
+	end
 
-	local sign = Instance.new("Part")
-	sign.Name = "Sign"
-	sign.Anchored = true
-	sign.CanCollide = false
-	sign.Material = Enum.Material.Neon
-	sign.Color = if c.operational then Color3.fromRGB(60, 180, 100) else Color3.fromRGB(180, 80, 70)
-	sign.Size = Vector3.new(1.2, 2.5, 0.3)
-	sign.Position = pos + Vector3.new(0, 1.5, 0)
-	sign.Parent = model
+	-- Ground-level concrete/steel roadway apron (not floating)
+	local pad = gatePart(
+		"Pad",
+		Vector3.new(Config.GRID_SIZE * 0.9, 0.12, Config.GRID_SIZE * 0.9),
+		pos + Vector3.new(0, 0.06, 0),
+		Color3.fromRGB(78, 86, 98),
+		Enum.Material.Concrete,
+		false
+	)
+	local steelCol = Color3.fromRGB(72, 82, 94)
+	local yellowCol = Color3.fromRGB(232, 184, 52)
+	local concreteCol = Color3.fromRGB(168, 172, 176)
+
+	-- Twin gantry piers straddling the road + high-clearance overhead truss
+	for _, sx in { -6.8, 6.8 } do
+		gatePart(
+			"GatePillar",
+			Vector3.new(0.85, 9.0, 0.95),
+			pos + Vector3.new(sx, 4.5, 0),
+			steelCol,
+			Enum.Material.Metal
+		)
+		gatePart(
+			"PillarBase",
+			Vector3.new(1.15, 0.9, 1.25),
+			pos + Vector3.new(sx, 0.45, 0),
+			yellowCol,
+			Enum.Material.Concrete,
+			false
+		)
+	end
+	gatePart("GateGantry", Vector3.new(14.6, 0.85, 0.95), pos + Vector3.new(0, 8.7, 0), steelCol, Enum.Material.Metal)
+
+	-- Roadside precast toll booth kiosk beside +X pier
+	gatePart(
+		"TollBooth",
+		Vector3.new(2.2, 4.6, 2.8),
+		pos + Vector3.new(6.8, 2.3, 1.4),
+		concreteCol,
+		Enum.Material.Concrete
+	)
+	gatePart(
+		"BoothWindow",
+		Vector3.new(0.14, 1.6, 1.8),
+		pos + Vector3.new(5.68, 2.7, 1.4),
+		Color3.fromRGB(172, 214, 232),
+		Enum.Material.Glass,
+		false
+	)
+
+	-- Overhead illuminated gantry board + readable regional badge
+	local sign = gatePart(
+		"Sign",
+		Vector3.new(7.4, 1.8, 0.35),
+		pos + Vector3.new(0, 8.7, 0.6),
+		if c.operational then Color3.fromRGB(52, 168, 96) else Color3.fromRGB(180, 80, 70),
+		Enum.Material.Neon,
+		false
+	)
+	local sg = Instance.new("SurfaceGui")
+	sg.Face = Enum.NormalId.Front
+	sg.Parent = sign
+	local sgLbl = Instance.new("TextLabel")
+	sgLbl.Size = UDim2.fromScale(1, 1)
+	sgLbl.BackgroundTransparency = 1
+	sgLbl.TextColor3 = Color3.new(1, 1, 1)
+	sgLbl.TextScaled = true
+	sgLbl.Font = Enum.Font.GothamBold
+	sgLbl.Text = if c.autoDetected then "REGIONAL HIGHWAY" else "TRADE GATE"
+	sgLbl.Parent = sg
 
 	local bb = Instance.new("BillboardGui")
 	bb.Size = UDim2.fromOffset(100, 24)
@@ -122,7 +206,7 @@ function TradeService.init()
 	importCostMult = 1
 	capacityMult = 1
 	freightRailBonus = 0
-	print("[TradeService] Ready")
+	debugLog("[TradeService] Ready")
 end
 
 function TradeService.setFreightRailBonus(bonus: number)
@@ -226,7 +310,7 @@ function TradeService.refreshEdgeConnections()
 	end
 end
 
-function TradeService.placeConnection(player: Player, x: number, z: number): Types.ActionResult
+function TradeService.placeConnection(_player: Player, x: number, z: number): Types.ActionResult
 	x, z = math.floor(x), math.floor(z)
 	if not GridUtil.inBounds(x, z) then
 		return { ok = false, message = "Out of bounds" }

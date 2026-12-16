@@ -84,6 +84,88 @@ function RailPlacementRules.rightVector(heading: number): (number, number)
 	return -fz, fx
 end
 
+function RailPlacementRules.headingsParallel(h1: number, h2: number): boolean
+	return h1 == h2 or math.abs(h1 - h2) == 180
+end
+
+function RailPlacementRules.stationCenterlineCells(
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string?
+): { Cell }
+	local cells: { Cell } = {}
+	local fx, fz = RailPlacementRules.headingVector(heading)
+	local maxFwd = if kind == "Terminal"
+		then RailPlacementRules.SMALL_HALT_LENGTH - 3
+		else RailPlacementRules.SMALL_HALT_LENGTH - 1
+	for fwd = 0, maxFwd do
+		table.insert(cells, {
+			x = anchorX + fx * fwd,
+			z = anchorZ + fz * fwd,
+		})
+	end
+	return cells
+end
+
+function RailPlacementRules.isStationCenterlineCell(
+	x: number,
+	z: number,
+	heading: number,
+	stations: { StationRef }?
+): StationRef?
+	if not stations then
+		return nil
+	end
+	for _, stn in stations do
+		if
+			RailPlacementRules.VALID_HEADINGS[stn.heading] and RailPlacementRules.headingsParallel(heading, stn.heading)
+		then
+			local fx, fz = RailPlacementRules.headingVector(stn.heading)
+			local maxFwd = RailPlacementRules.SMALL_HALT_LENGTH - 1
+			for fwd = 0, maxFwd do
+				if stn.anchorX + fx * fwd == x and stn.anchorZ + fz * fwd == z then
+					return stn
+				end
+			end
+		end
+	end
+	return nil
+end
+
+function RailPlacementRules.canStationAbsorbSegment(
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string,
+	seg: SegmentRef
+): boolean
+	if seg.shape ~= "Straight" or (seg.elevation or 0) ~= 0 then
+		return false
+	end
+	if
+		not RailPlacementRules.VALID_HEADINGS[heading] or not RailPlacementRules.headingsParallel(heading, seg.heading)
+	then
+		return false
+	end
+	local centerCells = RailPlacementRules.stationCenterlineCells(anchorX, anchorZ, heading, kind)
+	for _, c in centerCells do
+		if c.x == seg.x and c.z == seg.z then
+			return true
+		end
+	end
+	-- Also allow terminal concourse overlap on fwd = 0..13 for straight lines being upgraded to a terminal.
+	if kind == "Terminal" then
+		local fx, fz = RailPlacementRules.headingVector(heading)
+		for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do
+			if anchorX + fx * fwd == seg.x and anchorZ + fz * fwd == seg.z then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 local function appendUnique(cells: { Cell }, seen: { [string]: boolean }, x: number, z: number)
 	local key = x .. "," .. z
 	if not seen[key] then
@@ -240,7 +322,7 @@ function RailPlacementRules.snapHeading(
 			return seg.heading, true
 		end
 	end
-	-- 3. Station entry/exit approaches
+	-- 3. Station entry/exit approaches & aligned station centerline cells
 	if stations then
 		for _, stn in stations do
 			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
@@ -253,6 +335,13 @@ function RailPlacementRules.snapHeading(
 					local exitZ = stn.anchorZ + fz * RailPlacementRules.SMALL_HALT_LENGTH
 					if exitX == x and exitZ == z then
 						return stn.heading, true
+					end
+				end
+				for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do
+					if stn.anchorX + fx * fwd == x and stn.anchorZ + fz * fwd == z then
+						if stn.kind ~= "Terminal" or fwd <= RailPlacementRules.SMALL_HALT_LENGTH - 3 then
+							return stn.heading, true
+						end
 					end
 				end
 			end

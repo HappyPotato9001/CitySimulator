@@ -6,22 +6,26 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 local Keybinds = require(script.Parent.Keybinds)
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
-local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
+local ServiceUpgradeRules = require(ReplicatedStorage.Shared.ServiceUpgradeRules)
+local SaveUiRules = require(ReplicatedStorage.Shared.SaveUiRules)
+local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
+local CityPulseRules = require(ReplicatedStorage.Shared.CityPulseRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local RoadCatalog = require(ReplicatedStorage.Shared.RoadCatalog)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
-local IconConfig = require(ReplicatedStorage.Shared.IconConfig)
 local FormatUtil = require(ReplicatedStorage.Shared.FormatUtil)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 
@@ -36,8 +40,30 @@ local Notify = require(script.Parent.Parent.UI.Notify)
 local Feedback = require(script.Parent.Parent.UI.Feedback)
 local Components = require(script.Parent.Parent.UI.Components)
 local ConstructionDock = require(script.Parent.Parent.UI.ConstructionDock)
+local DistrictDashboard = require(script.Parent.Parent.UI.DistrictDashboard)
+local InfoViewsDrawer = require(script.Parent.Parent.UI.InfoViewsDrawer)
+local CityEconomyPanel = require(script.Parent.Parent.UI.CityEconomyPanel)
 
 local UIController = {}
+local quickHud: {
+	compactMoneyLabel: TextLabel?,
+	compactPopulationLabel: TextLabel?,
+	compactHappinessLabel: TextLabel?,
+	compactTimeLabel: TextLabel?,
+	trafficHotspotButton: TextButton?,
+	trafficDetails: ScrollingFrame?,
+	lastObservedMoney: number?,
+	lastNetWarned: boolean,
+	quickSaveButton: TextButton?,
+	topContent: ScrollingFrame?,
+	compactTop: Frame?,
+	lastSaveStatus: Types.SaveStatusSnapshot?,
+	manualSaveInFlight: boolean,
+	lastManualSaveSuccessAt: number,
+	triggerManualSave: (() -> ())?,
+	refreshQuickSave: (() -> ())?,
+} =
+	{ lastNetWarned = false, manualSaveInFlight = false, lastManualSaveSuccessAt = 0 }
 
 local player = Players.LocalPlayer
 local remotes: Remotes.RemoteMap
@@ -52,8 +78,36 @@ local costHintLabel: TextLabel
 local cityNameLabel: TextLabel? = nil
 local constructionDock: ConstructionDock.DockApi? = nil
 
-local demandBars: { [string]: Frame } = {}
-local demandValueLabels: { [string]: TextLabel } = {}
+local demandUI = {
+	bars = {} :: { [string]: Frame },
+	values = {} :: { [string]: TextLabel },
+	trends = {} :: { [string]: TextLabel },
+	summary = nil :: TextLabel?,
+}
+local happinessFill: Frame? = nil
+local cityLevelUI = {
+	panel = nil :: Frame?,
+	title = nil :: TextLabel?,
+	xpLabel = nil :: TextLabel?,
+	fill = nil :: Frame?,
+}
+local infoViewsQuickBtn: TextButton? = nil
+local lastObservedCityLevel: number? = nil
+local infoViewsDrawer: InfoViewsDrawer.InfoViewsDrawerApi? = nil
+local cityEconomyPanel: CityEconomyPanel.CityEconomyPanelApi? = nil
+local infoViewsButton: TextButton? = nil
+local demandPanel: Frame? = nil
+local inspectMeterBar: Frame? = nil
+local inspectMeterFill: Frame? = nil
+local inspectUpgradesFrame: Frame? = nil
+local changeConstructionHistory: ((boolean) -> ())? = nil
+local pulsePanel: Frame? = nil
+local pulseSummaryLabel: TextLabel? = nil
+local pulsePostsContainer: Frame? = nil
+local pulseExpanded = false
+local activeEventBanner: TextLabel? = nil
+local viewToggleButtons: { [string]: TextButton } = {}
+local openMilestonesPanel: (() -> ())? = nil
 local growthDetailsPanel: Frame? = nil
 local growthDetailsBody: TextLabel? = nil
 local growthAdvisorButton: TextButton? = nil
@@ -66,6 +120,12 @@ local inspectTab = "Overview"
 local inspectBody: TextLabel
 local inspectTitle: TextLabel
 local inspectBulldozeBtn: TextButton
+local inspectDistrictBtn: TextButton? = nil
+local inspectJunctionControls: Frame? = nil
+local junctionRuleButtons: { [string]: TextButton } = {}
+local districtDashboard: DistrictDashboard.Dashboard? = nil
+local shopRefreshPending = false
+local shopRefreshAt = 0
 local inspectVisible = false
 local lastSelection: Types.SelectionInfo? = nil
 
@@ -83,6 +143,149 @@ local taxComBox: TextBox
 local taxIndBox: TextBox
 
 local speedButtons: { [number]: TextButton } = {}
+local lastObservedStageId: string? = nil
+local STAGE_RANK: { [string]: number } = {
+	settlement = 1,
+	town = 2,
+	city = 3,
+	metro = 4,
+	regional = 5,
+}
+type CelebrationItem = {
+	kicker: string,
+	title: string,
+	desc: string,
+	reward: number?,
+	accent: Color3,
+}
+local celebrationQueue: { CelebrationItem } = {}
+local celebrationPlaying = false
+local celebrationPanel: Frame? = nil
+local celebrationStripe: Frame? = nil
+local celebrationKicker: TextLabel? = nil
+local celebrationTitle: TextLabel? = nil
+local celebrationDesc: TextLabel? = nil
+local celebrationReward: TextLabel? = nil
+
+local function playNextCelebration()
+	if celebrationPlaying then
+		return
+	end
+	local item = table.remove(celebrationQueue, 1)
+	if not item or not celebrationPanel or not celebrationPanel.Parent then
+		return
+	end
+	celebrationPlaying = true
+	if celebrationStripe then
+		celebrationStripe.BackgroundColor3 = item.accent
+	end
+	if celebrationKicker then
+		celebrationKicker.Text = item.kicker
+		celebrationKicker.TextColor3 = item.accent
+	end
+	if celebrationTitle then
+		celebrationTitle.Text = item.title
+	end
+	if celebrationDesc then
+		celebrationDesc.Text = item.desc
+	end
+	if celebrationReward then
+		if item.reward and item.reward > 0 then
+			celebrationReward.Text = "+" .. FormatUtil.money(item.reward)
+			celebrationReward.Visible = true
+		else
+			celebrationReward.Visible = false
+		end
+	end
+	local targetY = Theme.Layout.topBarHeight + 16
+	celebrationPanel.Visible = true
+	if Theme.isReducedMotion() then
+		celebrationPanel.Position = UDim2.new(0.5, 0, 0, targetY)
+		task.delay(3.8, function()
+			if celebrationPanel then
+				celebrationPanel.Visible = false
+			end
+			celebrationPlaying = false
+			playNextCelebration()
+		end)
+		return
+	end
+	celebrationPanel.Position = UDim2.new(0.5, 0, 0, targetY - 24)
+	local enterTween = TweenService:Create(
+		celebrationPanel,
+		TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Position = UDim2.new(0.5, 0, 0, targetY) }
+	)
+	enterTween:Play()
+	task.delay(4.0, function()
+		if not celebrationPanel or not celebrationPanel.Parent then
+			celebrationPlaying = false
+			return
+		end
+		local exitTween = TweenService:Create(
+			celebrationPanel,
+			TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+			{ Position = UDim2.new(0.5, 0, 0, targetY - 28) }
+		)
+		exitTween.Completed:Connect(function()
+			if celebrationPanel then
+				celebrationPanel.Visible = false
+			end
+			celebrationPlaying = false
+			playNextCelebration()
+		end)
+		exitTween:Play()
+	end)
+end
+
+local function showCelebration(kicker: string, title: string, desc: string, reward: number?, accent: Color3?)
+	if not gui or not gui.Parent then
+		return
+	end
+	table.insert(celebrationQueue, {
+		kicker = kicker,
+		title = title,
+		desc = desc,
+		reward = reward,
+		accent = accent or Theme.Colors.warning,
+	})
+	playNextCelebration()
+end
+
+local function spawnCashDeltaPopup(delta: number)
+	if not gui or not gui.Parent or math.abs(delta) < 50 then
+		return
+	end
+	local popup = Instance.new("TextLabel")
+	popup.Name = "CashDeltaPopup"
+	popup.AnchorPoint = Vector2.new(0, 0)
+	popup.Position = UDim2.fromOffset(148, Theme.Layout.topBarHeight + 14)
+	popup.Size = UDim2.fromOffset(140, 24)
+	popup.BackgroundTransparency = 1
+	popup.Font = Theme.Font.bold
+	popup.TextSize = Theme.TextSize.md
+	popup.TextXAlignment = Enum.TextXAlignment.Left
+	popup.Text = FormatUtil.signedMoney(delta)
+	popup.TextColor3 = if delta >= 0 then Theme.Colors.success else Theme.Colors.danger
+	popup.ZIndex = 42
+	popup.Parent = gui
+	if Theme.isReducedMotion() then
+		task.delay(0.9, function()
+			if popup.Parent then
+				popup:Destroy()
+			end
+		end)
+		return
+	end
+	local tween = TweenService:Create(popup, TweenInfo.new(0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(148, Theme.Layout.topBarHeight - 8),
+		TextTransparency = 1,
+	})
+	tween.Completed:Connect(function()
+		popup:Destroy()
+	end)
+	tween:Play()
+end
 local budgetOpen = false
 local statsOpen = false
 local helpOpen = false
@@ -100,7 +303,6 @@ local analyticsPanel: Frame? = nil
 local analyticsChart: Frame? = nil
 local analyticsTitle: TextLabel? = nil
 local analyticsMetric = "population" -- population | happiness | congestion | money
-local lastNetWarned = false
 local saveLabel: TextLabel
 local envLabel: TextLabel? = nil
 local loadingOverlay: Frame
@@ -143,12 +345,15 @@ local constructionPanel: Frame? = nil
 local economyPanel: Frame? = nil
 local economyBody: TextLabel? = nil
 local economyOpen = false
-local clearOverlay: () -> ()
-local setOverlay: (Types.UtilityNetworkKind?) -> ()
-local clearTrafficOverlay: () -> ()
-local setTrafficOverlay: (boolean) -> ()
-local clearCityView: () -> ()
-local setCityView: (string?) -> ()
+local viewCtl: {
+	clearOverlay: (() -> ())?,
+	setOverlay: ((Types.UtilityNetworkKind?) -> ())?,
+	clearTrafficOverlay: (() -> ())?,
+	setTrafficOverlay: ((boolean) -> ())?,
+	clearCityView: (() -> ())?,
+	setCityView: ((string?) -> ())?,
+} =
+	{}
 
 local function panel(parent: Instance, name: string, size: UDim2, pos: UDim2, elevated: boolean?): Frame
 	local frame = Components.panel(parent, name, size, pos, elevated or false, parent:IsA("ScreenGui"))
@@ -233,6 +438,12 @@ local function setSpeedSelected(speed: number)
 			Components.setSelected(btn, s == speed)
 		end
 	end
+	if quickHud.compactTimeLabel then
+		quickHud.compactTimeLabel.Text = if speed == 0
+			then "Paused"
+			else (dayLabel.Text .. " · " .. tostring(speed) .. "×")
+		quickHud.compactTimeLabel.TextColor3 = if speed == 0 then Theme.Colors.warning else Theme.Colors.text
+	end
 end
 
 local function setToolSelected(tool: Types.ToolId)
@@ -245,6 +456,12 @@ local function hideInspect()
 	inspectVisible = false
 	if inspectPanel then
 		inspectPanel.Visible = false
+	end
+	if inspectMeterBar then
+		inspectMeterBar.Visible = false
+	end
+	if inspectUpgradesFrame then
+		inspectUpgradesFrame.Visible = false
 	end
 	lastSelection = nil
 	PlacementController.clearSelection()
@@ -259,12 +476,29 @@ local function showInspect(info: Types.SelectionInfo)
 	end
 	lastSelection = info
 	inspectVisible = true
+	inspectPanel.Size = UDim2.fromOffset(
+		Theme.Layout.inspectWidth or Theme.Layout.panelWidth,
+		if info.kind == "civic" then 328 else 280
+	)
 	inspectPanel.Visible = true
 	local demand = gui and gui:FindFirstChild("DemandPanel")
 	if demand and demand:IsA("GuiObject") then
 		demand.Visible = false
 	end
 	inspectTitle.Text = info.displayName or "Selection"
+	if inspectMeterBar and inspectMeterFill then
+		if info.building then
+			inspectMeterBar.Visible = true
+			local pct = math.clamp((info.occupancyPercent or 0) / 100, 0, 1)
+			inspectMeterFill.Size = UDim2.fromScale(pct, 1)
+			inspectMeterFill.BackgroundColor3 = if not info.building.operational
+				then Theme.Colors.danger
+				elseif pct >= 0.7 then Theme.Colors.success
+				else Theme.Colors.accent
+		else
+			inspectMeterBar.Visible = false
+		end
+	end
 
 	local lines = {
 		string.format("Cell (%d, %d)", info.x, info.z),
@@ -277,6 +511,9 @@ local function showInspect(info: Types.SelectionInfo)
 	end
 	if info.landValue ~= nil then
 		table.insert(lines, string.format("Land value: %d / 100", info.landValue))
+	end
+	if info.wealthTier then
+		table.insert(lines, "Wealth: " .. info.wealthTier)
 	end
 	if info.districtName then
 		table.insert(lines, "District: " .. info.districtName)
@@ -310,32 +547,44 @@ local function showInspect(info: Types.SelectionInfo)
 		end
 		if b.utilities then
 			local u = b.utilities
+			local function utilLabel(connected: boolean, ok: boolean): string
+				if not connected then
+					return "off"
+				end
+				return if ok then "OK" else "short"
+			end
 			table.insert(
 				lines,
 				string.format(
-					"Utils P:%s/%s W:%s/%s S:%s/%s · Act %.0f%%",
-					if u.powerConnected then "C" else "—",
-					if u.powerSupplied then "OK" else "!",
-					if u.waterConnected then "C" else "—",
-					if u.waterSupplied then "OK" else "!",
-					if u.sewageConnected then "C" else "—",
-					if u.sewageCollected then "OK" else "!",
+					"Power %s · Water %s · Sewage %s · Activity %.0f%%",
+					utilLabel(u.powerConnected, u.powerSupplied),
+					utilLabel(u.waterConnected, u.waterSupplied),
+					utilLabel(u.sewageConnected, u.sewageCollected),
 					u.activityMultiplier * 100
 				)
 			)
 		end
 		if info.serviceCoverage then
 			local sc = info.serviceCoverage
+			local covered = {}
+			if sc.fire then
+				table.insert(covered, "Fire")
+			end
+			if sc.police then
+				table.insert(covered, "Police")
+			end
+			if sc.healthcare then
+				table.insert(covered, "Health")
+			end
+			if sc.education then
+				table.insert(covered, "School")
+			end
+			if sc.waste then
+				table.insert(covered, "Waste")
+			end
 			table.insert(
 				lines,
-				string.format(
-					"Coverage F:%s P:%s H:%s E:%s W:%s",
-					if sc.fire then "Y" else "N",
-					if sc.police then "Y" else "N",
-					if sc.healthcare then "Y" else "N",
-					if sc.education then "Y" else "N",
-					if sc.waste then "Y" else "N"
-				)
+				if #covered > 0 then ("Services: " .. table.concat(covered, ", ")) else "Services: none in range"
 			)
 		end
 	end
@@ -350,11 +599,12 @@ local function showInspect(info: Types.SelectionInfo)
 		table.insert(
 			lines,
 			string.format(
-				"Traffic: %d/%d  Congestion %d%%  Speed %.1f",
+				"Traffic %d/%d · Congestion %d%% · Speed %.1f / %.0f",
 				rs.vehicleCount,
 				rs.capacity,
 				rs.congestion,
-				rs.avgSpeed
+				rs.avgSpeed,
+				rs.speedLimit
 			)
 		)
 	end
@@ -362,7 +612,27 @@ local function showInspect(info: Types.SelectionInfo)
 		table.insert(lines, "")
 		table.insert(lines, info.message)
 	end
-	if ReleaseConfig.ENABLE_HUD_LAYOUT and inspectTab == "Overview" then
+	if info.shopGoods then
+		local goods = info.shopGoods
+		table.insert(lines, "")
+		table.insert(
+			lines,
+			string.format(
+				"Local goods %d · %d inbound · %d sold · %d received",
+				goods.reading.stock,
+				goods.incoming,
+				goods.sold,
+				goods.received
+			)
+		)
+		table.insert(lines, string.format("Restock wait %d simulation ticks", goods.reading.waitTicks))
+		table.insert(lines, goods.problem)
+		local compared = DistrictDashboard.comparison(goods.before, goods.reading, goods.collecting)
+		if compared then
+			table.insert(lines, compared)
+		end
+	end
+	if ReleaseConfig.ENABLE_HUD_LAYOUT and inspectTab == "Overview" and not info.shopGoods then
 		local overview = { string.format("Cell (%d, %d)", info.x, info.z) }
 		if info.building then
 			local b = info.building
@@ -393,17 +663,118 @@ local function showInspect(info: Types.SelectionInfo)
 		or info.kind == "road"
 		or info.kind == "utility_facility"
 		or info.kind == "utility_conduit"
+		or info.kind == "parking"
+		or info.kind == "rail_station"
 		or info.kind == "bus_stop"
 		or info.kind == "civic"
 	inspectBulldozeBtn.Visible = canBulldoze
 	inspectBulldozeBtn.Active = canBulldoze
+	if inspectDistrictBtn then
+		inspectDistrictBtn.Visible = info.districtId ~= nil
+	end
+	if inspectJunctionControls then
+		inspectJunctionControls.Visible = info.junctionTurnRule ~= nil
+		for rule, control in junctionRuleButtons do
+			Components.setSelected(control, rule == info.junctionTurnRule)
+		end
+	end
+	if inspectUpgradesFrame then
+		for _, ch in inspectUpgradesFrame:GetChildren() do
+			if not ch:IsA("UIListLayout") then
+				ch:Destroy()
+			end
+		end
+		if info.kind == "civic" and info.civicId and info.civicKind then
+			inspectUpgradesFrame.Visible = true
+			local cid = info.civicId
+			local installed = info.civicUpgrades
+			local defs = ServiceUpgradeRules.getForKind(info.civicKind)
+			for idx, upg in defs do
+				local isInstalled = ServiceUpgradeRules.hasUpgrade(installed, upg.id)
+				local btnText = if isInstalled
+					then ("[Installed] " .. upg.name)
+					else string.format("Add %s · %s", upg.name, FormatUtil.money(upg.cost))
+				local btn = Components.button(
+					inspectUpgradesFrame,
+					"Upg_" .. upg.id,
+					btnText,
+					UDim2.new(1, 0, 0, Theme.Target.minTouch)
+				)
+				btn.LayoutOrder = idx
+				btn.TextSize = 11
+				btn.TextWrapped = true
+				btn.Active = not isInstalled
+				Components.setSelected(btn, isInstalled)
+				if not isInstalled then
+					local uid = upg.id
+					btn.Activated:Connect(function()
+						task.spawn(function()
+							local ok, result = pcall(function()
+								return remotes.UpgradeCivic:InvokeServer(cid, uid)
+							end)
+							if ok and result and result.ok then
+								Feedback.success()
+								Notify.push(result.message or ("Installed " .. upg.name), "success")
+								local okQ, latestInfo = pcall(function()
+									return remotes.QuerySelection:InvokeServer(info.x, info.z)
+								end)
+								if okQ and latestInfo and inspectVisible then
+									showInspect(latestInfo)
+								end
+							else
+								Feedback.fail()
+								Notify.push((result and result.message) or "Upgrade failed", "error")
+							end
+						end)
+					end)
+				end
+			end
+		else
+			inspectUpgradesFrame.Visible = false
+		end
+	end
 end
 
 local function refreshTrafficText(state: Types.CityStateSnapshot)
 	local t = state.traffic
+	local hotspot = t and t.hotspot
+	local showFocus = hotspot ~= nil and hotspot.congestion > 0
+	if quickHud.trafficHotspotButton and quickHud.trafficDetails then
+		quickHud.trafficHotspotButton.Visible = showFocus
+		local topOffset = if showFocus then 78 else 28
+		quickHud.trafficDetails.Position = UDim2.fromOffset(0, topOffset)
+		quickHud.trafficDetails.Size = UDim2.new(1, 0, 1, -topOffset - 52)
+	end
 	if not t then
 		trafficBody.Text = "No traffic data yet."
 		return
+	end
+	local diagnostics = {}
+	if t.hotspot then
+		local h = t.hotspot
+		table.insert(
+			diagnostics,
+			string.format(
+				"Busiest road (%d, %d) · %d%% congestion · %d/%d vehicles",
+				h.x,
+				h.z,
+				h.congestion,
+				h.vehicleCount,
+				h.capacity
+			)
+		)
+	end
+	for _, line in t.streetReport or {} do
+		table.insert(diagnostics, line)
+	end
+	for _, line in t.connections or {} do
+		table.insert(diagnostics, line)
+	end
+	for _, line in t.railTrips or {} do
+		table.insert(diagnostics, line)
+	end
+	if t.railTrips and #t.railTrips == 0 then
+		table.insert(diagnostics, "Train trips need passenger service between two reachable platforms.")
 	end
 	local routeLines = {}
 	if state.busRoutes then
@@ -416,7 +787,12 @@ local function refreshTrafficText(state: Types.CityStateSnapshot)
 					if r.valid then "OK" else "INVALID",
 					r.busCount,
 					r.ridership,
-					r.status
+					if not r.valid
+						then r.status
+						elseif r.activeBuses == 0 then "No bus in service"
+						elseif r.ridership == 0 and r.waiting == 0 then "Low demand near stops"
+						elseif r.ridership == 0 then "Riders waiting"
+						else r.status
 				)
 			)
 		end
@@ -439,10 +815,11 @@ local function refreshTrafficText(state: Types.CityStateSnapshot)
 		string.format("Waiting ~%d   Served (cum) %d", t.passengersWaiting, t.passengersServed),
 		string.format("Transit cost/tick %s", FormatUtil.money(t.transitOperatingCost)),
 		"",
-		"ROUTES",
+		if #diagnostics > 0 then table.concat(diagnostics, "\n") else "",
+		"BUS ROUTES",
 		if #routeLines > 0 then table.concat(routeLines, "\n") else "  (none — place stops, Bus Route tool, Create)",
 		"",
-		"Legend: green <40 · yellow 40–70 · red >70 congestion",
+		"Legend: green free-flow · yellow slowing · red crawling (speed vs limit)",
 		if #t.alerts > 0 then "Alerts: " .. table.concat(t.alerts, "; ") else "Alerts: none",
 	}, "\n")
 end
@@ -502,20 +879,20 @@ local function refreshAnalyticsChart(state: Types.CityStateSnapshot)
 		return
 	end
 	local values: { number } = {}
-	local label = "Population"
+	local metricTitle = "Population"
 	for _, s in hist do
 		if analyticsMetric == "happiness" then
 			table.insert(values, s.happiness)
-			label = "Happiness"
+			metricTitle = "Happiness"
 		elseif analyticsMetric == "congestion" then
 			table.insert(values, s.congestion or 0)
-			label = "Congestion"
+			metricTitle = "Congestion"
 		elseif analyticsMetric == "money" then
 			table.insert(values, s.money)
-			label = "Treasury"
+			metricTitle = "Treasury"
 		else
 			table.insert(values, s.population)
-			label = "Population"
+			metricTitle = "Population"
 		end
 	end
 	local minV, maxV = values[1], values[1]
@@ -528,7 +905,7 @@ local function refreshAnalyticsChart(state: Types.CityStateSnapshot)
 	end
 	analyticsTitle.Text = string.format(
 		"Analytics — %s (%d samples)  [%s→%s]",
-		label,
+		metricTitle,
 		#values,
 		FormatUtil.compact(minV),
 		FormatUtil.compact(maxV)
@@ -565,6 +942,24 @@ local function formatTopFactors(list: { Types.DemandFactor }?, maxN: number): st
 	return table.concat(parts, " · ")
 end
 
+local function refreshViewHighlights()
+	local activeId: string? = if overlayKind then overlayKind elseif trafficOverlayOn then "Traffic" else cityView
+	for id, btn in viewToggleButtons do
+		Components.setSelected(btn, activeId == id)
+	end
+	if infoViewsDrawer then
+		infoViewsDrawer.setActiveView(activeId)
+	end
+	if infoViewsButton then
+		Components.setSelected(infoViewsButton, activeId ~= nil)
+		infoViewsButton.Text = if activeId then ("View: " .. activeId) else "Info Views (I)"
+	end
+	if infoViewsQuickBtn then
+		Components.setSelected(infoViewsQuickBtn, activeId ~= nil)
+		infoViewsQuickBtn.Text = if activeId then ("View: " .. activeId) else "Info Views (I)"
+	end
+end
+
 local function refreshDemandUI(state: Types.CityStateSnapshot)
 	local values = {
 		R = state.demand.residential,
@@ -580,16 +975,68 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 	local colors = { R = Theme.Colors.zoneRes, C = Theme.Colors.zoneCom, I = Theme.Colors.zoneInd }
 
 	for key, value in values do
-		local fill = demandBars[key]
-		local valLbl = demandValueLabels[key]
+		local fill = demandUI.bars[key]
+		local valLbl = demandUI.values[key]
+		local trend = demandUI.trends[key]
 		if fill then
 			TweenService:Create(fill, Theme.getTween("normal"), {
-				Size = UDim2.new(math.clamp(value / 100, 0, 1), 0, 1, 0),
+				Size = UDim2.fromScale(1, math.clamp(value / 100, 0, 1)),
 			}):Play()
 			fill.BackgroundColor3 = colors[key]
+			fill.BackgroundTransparency = if value >= Config.GROW_MIN_DEMAND then 0 else 0.28
 		end
 		if valLbl then
 			valLbl.Text = tostring(value)
+		end
+		if trend then
+			local net = 0
+			local list: { Types.DemandFactor }? = nil
+			if factors then
+				if key == "R" then
+					list = factors.residential
+				elseif key == "C" then
+					list = factors.commercial
+				else
+					list = factors.industrial
+				end
+			end
+			if list then
+				for _, f in list do
+					net += f.delta
+				end
+			end
+			if net > 1.5 then
+				trend.Text = "▲"
+				trend.TextColor3 = Theme.Colors.success
+			elseif net < -1.5 then
+				trend.Text = "▼"
+				trend.TextColor3 = Theme.Colors.danger
+			else
+				trend.Text = "·"
+				trend.TextColor3 = Theme.Colors.textMuted
+			end
+		end
+	end
+	if demandUI.summary then
+		local bestFactor: Types.DemandFactor? = nil
+		if factors then
+			for _, list in { factors.residential, factors.commercial, factors.industrial } do
+				if list then
+					for _, f in list do
+						if not bestFactor or math.abs(f.delta) > math.abs(bestFactor.delta) then
+							bestFactor = f
+						end
+					end
+				end
+			end
+		end
+		if bestFactor then
+			local sign = if bestFactor.delta >= 0 then "+" else ""
+			demandUI.summary.Text = string.format("%s%.0f  %s", sign, bestFactor.delta, bestFactor.label)
+			demandUI.summary.TextColor3 = if bestFactor.delta >= 0 then Theme.Colors.success else Theme.Colors.warning
+		else
+			demandUI.summary.Text = "Zone beside roads to spark R/C/I growth"
+			demandUI.summary.TextColor3 = Theme.Colors.textSecondary
 		end
 	end
 	if growthDetailsPanel and growthDetailsPanel.Visible and growthDetailsBody then
@@ -647,7 +1094,35 @@ local function refreshDemandUI(state: Types.CityStateSnapshot)
 			RoadUpgrade = { "Upgrade a busy road or give traffic another route.", "Select road upgrade" },
 		})[tool]
 		if growthAdvisorLabel then
-			growthAdvisorLabel.Text = advice[1]
+			local svc = state.services
+			local civicCount = if svc
+				then (
+					(svc.fireStations or 0)
+					+ (svc.policeStations or 0)
+					+ (svc.clinics or 0)
+					+ (svc.hospitals or 0)
+					+ (svc.schools or 0)
+					+ (svc.wasteFacilities or 0)
+				)
+				else 0
+			local devPts = if state.economyPolicy
+					and typeof(state.economyPolicy.devPointsAvailable) == "number"
+				then state.economyPolicy.devPointsAvailable
+				else 0
+			local tStats = state.traffic
+			local hint = FirstCityRules.nextHint({
+				roads = state.roadCount or 0,
+				zones = state.zoneCount or 0,
+				homes = state.aggregates.residentialBuildings,
+				population = state.population or 0,
+				powerMissing = if utilities then utilities.power.unsupplied else 0,
+				waterMissing = if utilities then utilities.water.unsupplied else 0,
+				civicCount = civicCount,
+				devPointsAvailable = devPts,
+				transitRoutes = if tStats then (tStats.activeRoutes or 0) else 0,
+				activeTrains = 0,
+			})
+			growthAdvisorLabel.Text = advice[1] .. "\nTip: " .. hint
 		end
 		advisorTool = tool
 		if growthAdvisorButton then
@@ -708,6 +1183,30 @@ local function refreshEconomyText(state: Types.CityStateSnapshot)
 				string.format("  %s  stock %.0f  +%.1f/−%.1f", r.displayName, r.stock, r.produced, r.consumed)
 			)
 		end
+	end
+	local goods = state.localGoodsLedger
+	if goods then
+		table.insert(lines, "")
+		table.insert(lines, "Local goods this session")
+		table.insert(
+			lines,
+			string.format(
+				"Produced %d · Dispatched %d · Delivered %d · Sold %d",
+				goods.produced,
+				goods.dispatched,
+				goods.delivered,
+				goods.sold
+			)
+		)
+		table.insert(
+			lines,
+			string.format(
+				"%d units in storage · %d on vans · %d returned to producers",
+				goods.stock,
+				goods.inTransit,
+				goods.returned
+			)
+		)
 	end
 	if tr then
 		table.insert(lines, "")
@@ -963,14 +1462,55 @@ function UIController.updateEconomy(snapshot: Types.EconomySnapshot)
 	if popLabel then
 		popLabel.Text = FormatUtil.compact(snapshot.population)
 	end
+	if quickHud.compactMoneyLabel then
+		quickHud.compactMoneyLabel.Text = "$" .. FormatUtil.compact(snapshot.money)
+		quickHud.compactMoneyLabel.TextColor3 = moneyLabel.TextColor3
+	end
+	if quickHud.compactPopulationLabel then
+		quickHud.compactPopulationLabel.Text = FormatUtil.compact(snapshot.population)
+	end
 end
 
 function UIController.updateCityState(state: Types.CityStateSnapshot)
+	PlacementController.setZoneDemand(state.demand)
 	lastState = state
+	if districtDashboard then
+		districtDashboard.update(state)
+	end
+	local selected = lastSelection
+	if
+		ReleaseConfig.ENABLE_LOCAL_ECONOMY
+		and selected
+		and selected.building
+		and selected.zoneType == "Commercial"
+		and not shopRefreshPending
+		and os.clock() >= shopRefreshAt
+	then
+		shopRefreshPending = true
+		shopRefreshAt = os.clock() + 2
+		task.spawn(function()
+			local ok, latestInfo = pcall(function()
+				return remotes.QuerySelection:InvokeServer(selected.x, selected.z)
+			end)
+			shopRefreshPending = false
+			if
+				ok
+				and typeof(latestInfo) == "table"
+				and typeof(latestInfo.kind) == "string"
+				and lastSelection == selected
+			then
+				showInspect(latestInfo)
+			end
+		end)
+	end
 
 	if moneyLabel then
 		moneyLabel.Text = FormatUtil.money(state.money)
 		moneyLabel.TextColor3 = if state.money < 5000 then Theme.Colors.danger else Theme.Colors.success
+	end
+	if quickHud.compactMoneyLabel then
+		quickHud.compactMoneyLabel.Text = "$" .. FormatUtil.compact(state.money)
+		quickHud.compactMoneyLabel.TextColor3 = moneyLabel.TextColor3
 	end
 	if constructionDock then
 		constructionDock.setMoney(state.money)
@@ -984,11 +1524,11 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 				FormatUtil.compact(state.budget.totalExpenses)
 			)
 			netLabel.TextColor3 = if state.budget.netIncome >= 0 then Theme.Colors.success else Theme.Colors.danger
-			if state.budget.netIncome < 0 and not lastNetWarned then
-				lastNetWarned = true
+			if state.budget.netIncome < 0 and not quickHud.lastNetWarned then
+				quickHud.lastNetWarned = true
 				Notify.push("City is running a deficit.", "warning")
 			elseif state.budget.netIncome >= 0 then
-				lastNetWarned = false
+				quickHud.lastNetWarned = false
 			end
 		end
 	elseif netLabel then
@@ -999,14 +1539,29 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 		local delta = state.populationDelta or 0
 		local suffix = if delta > 0 then " ↑" elseif delta < 0 then " ↓" else ""
 		popLabel.Text = FormatUtil.compact(state.population) .. suffix
+		if quickHud.compactPopulationLabel then
+			quickHud.compactPopulationLabel.Text = popLabel.Text
+		end
 	end
 
 	if happyLabel then
-		happyLabel.Text = tostring(math.floor(state.happiness + 0.5)) .. "%"
-		happyLabel.TextColor3 = if state.happiness < 40
+		local h = math.clamp(state.happiness, 0, 100)
+		happyLabel.Text = tostring(math.floor(h + 0.5)) .. "%"
+		local happyColor = if h < 40
 			then Theme.Colors.danger
-			elseif state.happiness > 65 then Theme.Colors.success
-			else Theme.Colors.text
+			elseif h > 65 then Theme.Colors.success
+			else Theme.Colors.warning
+		happyLabel.TextColor3 = happyColor
+		if happinessFill then
+			TweenService:Create(happinessFill, Theme.getTween("normal"), {
+				Size = UDim2.fromScale(math.clamp(h / 100, 0, 1), 1),
+			}):Play()
+			happinessFill.BackgroundColor3 = happyColor
+		end
+		if quickHud.compactHappinessLabel then
+			quickHud.compactHappinessLabel.Text = happyLabel.Text
+			quickHud.compactHappinessLabel.TextColor3 = happyColor
+		end
 	end
 
 	if dayLabel then
@@ -1015,11 +1570,199 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 	if envLabel and state.environment then
 		local e = state.environment
 		local tod = if e.isNight then "Night" else "Day"
-		envLabel.Text = string.format("%s · %s", e.weatherName or e.weatherId, tod)
+		if e.seasonName and e.temperatureC ~= nil then
+			envLabel.Text = string.format(
+				"%s · %d°C · %s · %s",
+				e.seasonName,
+				math.floor(e.temperatureC + 0.5),
+				e.weatherName or e.weatherId,
+				tod
+			)
+		else
+			envLabel.Text = string.format("%s · %s", e.weatherName or e.weatherId, tod)
+		end
+	end
+
+	if activeEventBanner then
+		local evName = state.activeDisaster
+		local ridingTrain = Players.LocalPlayer ~= nil and Players.LocalPlayer:GetAttribute("RidingTrainId") ~= nil
+		if typeof(evName) == "string" and evName ~= "" and not ridingTrain then
+			activeEventBanner.Text = "ACTIVE EVENT: " .. evName
+			activeEventBanner.Visible = true
+		else
+			activeEventBanner.Visible = false
+		end
+	end
+
+	if quickHud.lastObservedMoney ~= nil then
+		local moneyDelta = state.money - quickHud.lastObservedMoney
+		if math.abs(moneyDelta) >= 50 then
+			spawnCashDeltaPopup(moneyDelta)
+		end
+	end
+	quickHud.lastObservedMoney = state.money
+
+	if state.cityStage then
+		local curId = state.cityStage.id
+		if lastObservedStageId ~= nil and curId ~= lastObservedStageId then
+			local prevRank = STAGE_RANK[lastObservedStageId] or 0
+			local nextRank = STAGE_RANK[curId] or 0
+			if nextRank > prevRank then
+				Feedback.milestone()
+				showCelebration(
+					"CITY RANK UP",
+					state.cityStage.title,
+					"Your city reached a new development tier!",
+					nil,
+					Theme.Colors.accentPrimary
+				)
+			end
+		end
+		lastObservedStageId = curId
 	end
 
 	setSpeedSelected(state.simSpeed)
 	refreshDemandUI(state)
+
+	-- Count active trains for City XP and CityPulse citizen feed
+	local activeTrainCount = 0
+	if ReleaseConfig.ENABLE_TRAINS then
+		local Workspace = game:GetService("Workspace")
+		local cityFolder = Workspace:FindFirstChild(Config.FOLDER_CITY)
+		local railFolder = if cityFolder then cityFolder:FindFirstChild("Rail") else nil
+		local trainsFolder = if railFolder then railFolder:FindFirstChild("Trains") else nil
+		if trainsFolder then
+			for _, ch in trainsFolder:GetChildren() do
+				if ch:IsA("Folder") or (ch:IsA("Model") and ch:GetAttribute("ConsistIndex") == 1) then
+					activeTrainCount += 1
+				end
+			end
+		end
+	end
+
+	local buildingCount = if state.aggregates then state.aggregates.buildingCount else 0
+	local xp = CityProgressionRules.computeXp({
+		population = state.population or 0,
+		roadCount = state.roadCount or 0,
+		buildingCount = buildingCount,
+		happiness = state.happiness or 55,
+		activeTrains = activeTrainCount,
+	})
+	local lvl = CityProgressionRules.resolveLevel(xp)
+	if cityLevelUI.title then
+		cityLevelUI.title.Text = string.format("Lv.%d · %s", lvl.level, lvl.title)
+	end
+	if cityLevelUI.xpLabel then
+		cityLevelUI.xpLabel.Text = if lvl.isMax
+			then string.format("%d XP MAX", lvl.xp)
+			else string.format("%d / %d XP", lvl.xp, lvl.nextXp)
+	end
+	if cityLevelUI.fill then
+		TweenService:Create(cityLevelUI.fill, Theme.getTween("normal"), {
+			Size = UDim2.fromScale(math.clamp(lvl.progress01, 0, 1), 1),
+		}):Play()
+	end
+	if lastObservedCityLevel ~= nil and lvl.level > lastObservedCityLevel then
+		Feedback.milestone()
+		showCelebration(
+			"CITY LEVEL UP",
+			string.format("Lv.%d · %s", lvl.level, lvl.title),
+			"Your city reached a new progression tier!",
+			nil,
+			Theme.Colors.accentPrimary
+		)
+	end
+	lastObservedCityLevel = lvl.level
+
+	-- Live reactive CityPulse social feed
+	local util = state.utilities
+	local function utilPct(net: Types.UtilityNetworkStats?): number
+		if not net or net.demand <= 0 then
+			return 100
+		end
+		return math.clamp((net.supplied / math.max(1, net.demand)) * 100, 0, 100)
+	end
+	local polMap = if state.economyPolicy and state.economyPolicy.cityPolicies
+		then state.economyPolicy.cityPolicies
+		else nil
+	local freeTransit = polMap ~= nil and polMap.free_public_transit == true
+	local unlockedDevCount = if state.economyPolicy and state.economyPolicy.unlockedNodes
+		then #state.economyPolicy.unlockedNodes
+		else 0
+	local feed = CityPulseRules.generateFeed({
+		population = state.population,
+		happiness = state.happiness,
+		money = state.money,
+		netIncome = if state.budget then state.budget.netIncome else 0,
+		powerServed = utilPct(if util then util.power else nil),
+		waterServed = utilPct(if util then util.water else nil),
+		sewageServed = utilPct(if util then util.sewage else nil),
+		congestion = if state.businessOps then state.businessOps.congestion else 0,
+		taxRes = if state.taxRates then state.taxRates.residential else 9,
+		taxCom = if state.taxRates then state.taxRates.commercial else 9,
+		taxInd = if state.taxRates then state.taxRates.industrial else 9,
+		activeTrains = activeTrainCount,
+		isNight = if state.environment then state.environment.isNight else false,
+		weatherId = if state.environment then state.environment.weatherId else "Clear",
+		unemployment = if state.aggregates then state.aggregates.unemployment else 0,
+		cleanliness = if state.services then state.services.cleanliness else 70,
+		seasonId = if state.environment then state.environment.seasonId else nil,
+		temperatureC = if state.environment then state.environment.temperatureC else nil,
+		freeTransit = freeTransit,
+		unlockedDevCount = unlockedDevCount,
+		devPointsAvailable = if state.economyPolicy then state.economyPolicy.devPointsAvailable else nil,
+		activeEvent = state.activeDisaster,
+	}, 4)
+	if pulseSummaryLabel and #feed > 0 then
+		local topPost = feed[1]
+		pulseSummaryLabel.Text = string.format("%s %s: %s", topPost.handle, topPost.tag, topPost.text)
+		pulseSummaryLabel.TextColor3 = if topPost.mood == "warning"
+			then Theme.Colors.warning
+			elseif topPost.mood == "positive" then Theme.Colors.success
+			else Theme.Colors.textSecondary
+	end
+	if pulsePostsContainer then
+		for _, ch in pulsePostsContainer:GetChildren() do
+			if not ch:IsA("UIListLayout") then
+				ch:Destroy()
+			end
+		end
+		for idx, post in feed do
+			local card = Instance.new("Frame")
+			card.Name = "Post_" .. idx
+			card.LayoutOrder = idx
+			card.Size = UDim2.new(1, 0, 0, 34)
+			card.BackgroundColor3 = Theme.Colors.bg
+			card.BackgroundTransparency = 0.25
+			card.BorderSizePixel = 0
+			Theme.applyCorner(card, Theme.Radius.sm)
+			card.Parent = pulsePostsContainer
+			local hdr = label(
+				card,
+				"Hdr",
+				string.format("%s · %s", post.handle, post.tag),
+				UDim2.new(1, -8, 0, 13),
+				UDim2.fromOffset(4, 2)
+			)
+			hdr.Font = Theme.Font.bold
+			hdr.TextSize = 10
+			hdr.TextColor3 = if post.mood == "warning"
+				then Theme.Colors.warning
+				elseif post.mood == "positive" then Theme.Colors.success
+				else Theme.Colors.accent
+			local bodyLbl = label(card, "Body", post.text, UDim2.new(1, -8, 0, 17), UDim2.fromOffset(4, 15))
+			bodyLbl.TextSize = 10
+			bodyLbl.TextWrapped = true
+			bodyLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			bodyLbl.TextColor3 = Theme.Colors.text
+		end
+	end
+	if cityEconomyPanel then
+		cityEconomyPanel.update(state)
+	end
+	if infoViewsDrawer then
+		infoViewsDrawer.update(state)
+	end
 	if budgetOpen then
 		refreshBudgetText(state)
 		refreshEconomyText(state)
@@ -1036,12 +1779,12 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 	-- Refresh active overlays after sim updates
 	if overlayKind then
 		local kind = overlayKind
-		setOverlay(kind)
+		viewCtl.setOverlay(kind)
 	elseif trafficOverlayOn then
-		setTrafficOverlay(true)
+		viewCtl.setTrafficOverlay(true)
 	elseif cityView then
 		local v = cityView
-		setCityView(v)
+		viewCtl.setCityView(v)
 	end
 	if analyticsOpen then
 		refreshAnalyticsChart(state)
@@ -1076,11 +1819,12 @@ local function applyTaxRates()
 	end)
 end
 
-clearOverlay = function()
+viewCtl.clearOverlay = function()
 	if overlayFolder then
 		overlayFolder:ClearAllChildren()
 	end
 	overlayKind = nil
+	refreshViewHighlights()
 end
 
 local function ensureOverlayFolder(): Folder
@@ -1099,14 +1843,15 @@ local function ensureOverlayFolder(): Folder
 	return f
 end
 
-setOverlay = function(kind: Types.UtilityNetworkKind?)
-	clearOverlay()
-	clearCityView()
-	clearTrafficOverlay()
+viewCtl.setOverlay = function(kind: Types.UtilityNetworkKind?)
+	viewCtl.clearOverlay()
+	viewCtl.clearCityView()
+	viewCtl.clearTrafficOverlay()
 	if not kind then
 		return
 	end
 	overlayKind = kind
+	refreshViewHighlights()
 	local folder = ensureOverlayFolder()
 	local color = if kind == "Power"
 		then UtilityConfig.POWER_LINE_COLOR
@@ -1146,14 +1891,15 @@ setOverlay = function(kind: Types.UtilityNetworkKind?)
 	end
 end
 
-clearTrafficOverlay = function()
+viewCtl.clearTrafficOverlay = function()
 	if trafficOverlayFolder then
 		trafficOverlayFolder:ClearAllChildren()
 	end
 	trafficOverlayOn = false
+	refreshViewHighlights()
 end
 
-clearCityView = function()
+viewCtl.clearCityView = function()
 	if cityViewFolder then
 		cityViewFolder:ClearAllChildren()
 	end
@@ -1161,6 +1907,7 @@ clearCityView = function()
 	if cityViewLegend then
 		cityViewLegend.Visible = false
 	end
+	refreshViewHighlights()
 end
 
 local function statusViewColor(status: string): Color3
@@ -1169,7 +1916,10 @@ end
 
 local function landValueColor(v: number): Color3
 	local t = math.clamp(v / 100, 0, 1)
-	return Theme.Colors.overlayLow:Lerp(Theme.Colors.overlayHigh, t)
+	if t < 0.5 then
+		return Theme.Colors.overlayLow:Lerp(Theme.Colors.overlayMid, t * 2)
+	end
+	return Theme.Colors.overlayMid:Lerp(Theme.Colors.overlayHigh, (t - 0.5) * 2)
 end
 
 local function occupancyColor(occ: number, cap: number): Color3
@@ -1180,14 +1930,15 @@ local function occupancyColor(occ: number, cap: number): Color3
 	return Theme.Colors.overlayAlert:Lerp(Theme.Colors.overlayHigh, t)
 end
 
-setCityView = function(view: string?)
-	clearCityView()
-	clearOverlay()
-	clearTrafficOverlay()
+viewCtl.setCityView = function(view: string?)
+	viewCtl.clearCityView()
+	viewCtl.clearOverlay()
+	viewCtl.clearTrafficOverlay()
 	if not view then
 		return
 	end
 	cityView = view
+	refreshViewHighlights()
 	local Workspace = game:GetService("Workspace")
 	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
 	if not city then
@@ -1206,17 +1957,17 @@ setCityView = function(view: string?)
 
 	local legends = {
 		Occupancy = "Occupancy — orange empty → teal full (buildings)",
-		LandValue = "Land value — blue low → teal high",
+		LandValue = "Land value — blue low → amber mid → teal high",
 		Status = "Building status — colors match problem indicators",
-		Zoning = "Zoning — teal R / blue C / amber I",
+		Zoning = "Zoning — R/C/I overlay · empty lots brighter than built",
 		Density = "Population density — blue low → orange high residential",
-		Happiness = "City happiness tint — orange low → teal high",
+		Happiness = "Local happiness — land value, pollution & status vs city mood",
+		Crime = "Local crime risk — police coverage lowers risk; abandoned/low value raises it",
 		Fire = "Fire coverage — teal covered buildings, orange uncovered",
 		Police = "Police coverage — teal covered, orange uncovered",
 		Healthcare = "Healthcare coverage — teal covered, orange uncovered",
 		Education = "Education coverage — teal covered, orange uncovered",
 		Waste = "Waste collection coverage — teal covered, orange uncovered",
-		Crime = "Crime risk — teal low → orange high",
 		Districts = "District boundaries (existing district plates highlighted)",
 		RoadTypes = "Road hierarchy — color by road type (asphalt catalog)",
 		Slope = "Terrain slope — raised cells highlighted in amber",
@@ -1232,16 +1983,34 @@ setCityView = function(view: string?)
 		if not zones then
 			return
 		end
+		local buildings = city:FindFirstChild(Config.FOLDER_BUILDINGS)
+		local occupied: { [string]: boolean } = {}
+		if buildings then
+			for _, model in buildings:GetChildren() do
+				if model:IsA("Model") then
+					local bx = model:GetAttribute("GridX")
+					local bz = model:GetAttribute("GridZ")
+					if typeof(bx) == "number" and typeof(bz) == "number" then
+						occupied[GridUtil.cellKey(bx, bz)] = true
+					end
+				end
+			end
+		end
 		for _, zp in zones:GetChildren() do
 			if zp:IsA("BasePart") then
 				local zt = zp:GetAttribute("ZoneType")
 				local gx = zp:GetAttribute("GridX")
 				local gz = zp:GetAttribute("GridZ")
 				if typeof(gx) == "number" and typeof(gz) == "number" then
+					local built = occupied[GridUtil.cellKey(gx, gz)] == true
 					local color = if zt == "Residential"
-						then Theme.Colors.zoneRes
-						elseif zt == "Commercial" then Theme.Colors.zoneCom
-						elseif zt == "Industrial" then Theme.Colors.zoneInd
+						then (if built then Theme.Colors.overlayResidential else Theme.Colors.zoneRes)
+						elseif zt == "Commercial" then (if built
+							then Theme.Colors.overlayCommercial
+							else Theme.Colors.zoneCom)
+						elseif zt == "Industrial" then (if built
+							then Theme.Colors.overlayIndustrial
+							else Theme.Colors.zoneInd)
 						else Theme.Colors.textMuted
 					local plate = Instance.new("Part")
 					plate.Name = "ZOverlay"
@@ -1251,8 +2020,9 @@ setCityView = function(view: string?)
 					plate.CastShadow = false
 					plate.Material = Enum.Material.Neon
 					plate.Color = color
-					plate.Transparency = 0.55
-					plate.Size = Vector3.new(Config.GRID_SIZE * 0.9, 0.2, Config.GRID_SIZE * 0.9)
+					plate.Transparency = if built then 0.62 else 0.42
+					plate.Size =
+						Vector3.new(Config.GRID_SIZE * 0.9, if built then 0.16 else 0.24, Config.GRID_SIZE * 0.9)
 					plate.Position = GridUtil.gridToWorld(gx, gz, Config.MAP_HEIGHT + 0.55)
 					plate.Parent = cityViewFolder
 				end
@@ -1378,9 +2148,22 @@ setCityView = function(view: string?)
 	end
 
 	if view == "Crime" then
-		local risk = if lastState and lastState.services then lastState.services.crimeRisk else 40
-		local t = math.clamp(risk / 100, 0, 1)
-		local color = Theme.Colors.overlayHigh:Lerp(Theme.Colors.overlayAlert, t)
+		local baseRisk = if lastState and lastState.services then lastState.services.crimeRisk else 40
+		local policeStations = {}
+		local svcFolder = city:FindFirstChild(ServiceConfig.FOLDER_SERVICES)
+		if svcFolder then
+			for _, m in svcFolder:GetChildren() do
+				if m:IsA("Model") then
+					local kind = m:GetAttribute("CivicKind")
+					local def = if typeof(kind) == "string" then ServiceConfig.CIVIC[kind] else nil
+					local gx = m:GetAttribute("GridX")
+					local gz = m:GetAttribute("GridZ")
+					if def and def.category == "Police" and typeof(gx) == "number" and typeof(gz) == "number" then
+						table.insert(policeStations, { x = gx, z = gz, r = def.radius })
+					end
+				end
+			end
+		end
 		local buildings = city:FindFirstChild(Config.FOLDER_BUILDINGS)
 		if buildings then
 			for _, model in buildings:GetChildren() do
@@ -1390,14 +2173,49 @@ setCityView = function(view: string?)
 					if typeof(gx) ~= "number" or typeof(gz) ~= "number" then
 						gx, gz = GridUtil.worldToGrid(model.PrimaryPart.Position)
 					end
+					local covered = false
+					local nearest = 999
+					for _, st in policeStations do
+						local d = math.max(math.abs(st.x - gx), math.abs(st.z - gz))
+						if d < nearest then
+							nearest = d
+						end
+						if d <= st.r then
+							covered = true
+						end
+					end
+					local lv = model:GetAttribute("LandValue")
+					local st = model:GetAttribute("Status")
+					local zt = model:GetAttribute("ZoneType")
+					local localRisk = baseRisk
+					if covered then
+						localRisk -= 28
+					elseif nearest < 999 then
+						localRisk -= math.clamp(18 - nearest, 0, 18)
+					else
+						localRisk += 8
+					end
+					if typeof(lv) == "number" then
+						localRisk += (50 - lv) * 0.22
+					end
+					if st == "Abandoned" then
+						localRisk += 22
+					elseif st == "Vacant" then
+						localRisk += 8
+					end
+					if zt == "Industrial" then
+						localRisk += 6
+					end
+					local t = math.clamp(localRisk / 100, 0, 1)
 					local plate = Instance.new("Part")
+					plate.Name = "CrimeOverlay"
 					plate.Anchored = true
 					plate.CanCollide = false
 					plate.CanQuery = false
 					plate.CastShadow = false
 					plate.Material = Enum.Material.Neon
-					plate.Color = color
-					plate.Transparency = 0.55
+					plate.Color = Theme.Colors.overlayHigh:Lerp(Theme.Colors.overlayAlert, t)
+					plate.Transparency = 0.5
 					plate.Size = Vector3.new(Config.GRID_SIZE * 0.85, 0.2, Config.GRID_SIZE * 0.85)
 					plate.Position = GridUtil.gridToWorld(gx, gz, Config.MAP_HEIGHT + 0.58)
 					plate.Parent = cityViewFolder
@@ -1411,6 +2229,7 @@ setCityView = function(view: string?)
 	if not buildings then
 		return
 	end
+	local cityHappiness = if lastState then lastState.happiness else 55
 	for _, model in buildings:GetChildren() do
 		if model:IsA("Model") and model.PrimaryPart then
 			local gx = model:GetAttribute("GridX") or model.PrimaryPart:GetAttribute("GridX")
@@ -1443,8 +2262,24 @@ setCityView = function(view: string?)
 					color = Theme.Colors.bgAlt
 				end
 			elseif view == "Happiness" then
-				local h = if lastState then lastState.happiness else 55
-				local t = math.clamp(h / 100, 0, 1)
+				local localH = cityHappiness
+				local lv = model:GetAttribute("LandValue")
+				local ps = model:GetAttribute("PollutionScore")
+				local st = model:GetAttribute("Status")
+				if typeof(lv) == "number" then
+					localH += (lv - 50) * 0.28
+				end
+				if typeof(ps) == "number" then
+					localH -= ps * 22
+				end
+				if st == "Abandoned" then
+					localH -= 30
+				elseif st == "NoPower" or st == "NoWater" or st == "NoSewage" then
+					localH -= 18
+				elseif st == "Vacant" then
+					localH -= 8
+				end
+				local t = math.clamp(localH / 100, 0, 1)
 				color = Theme.Colors.overlayAlert:Lerp(Theme.Colors.overlayHigh, t)
 			elseif view == "LandValue" then
 				local lv = model:GetAttribute("LandValue")
@@ -1464,6 +2299,19 @@ setCityView = function(view: string?)
 				end
 			end
 
+			local fill = 0.5
+			if view == "Occupancy" then
+				local occ = model:GetAttribute("Occupied")
+				local cap = model:GetAttribute("Capacity")
+				if typeof(occ) == "number" and typeof(cap) == "number" and cap > 0 then
+					fill = math.clamp(occ / cap, 0, 1)
+				end
+			elseif view == "LandValue" then
+				local lv = model:GetAttribute("LandValue")
+				if typeof(lv) == "number" then
+					fill = math.clamp(lv / 100, 0, 1)
+				end
+			end
 			local plate = Instance.new("Part")
 			plate.Name = "InfoOverlay"
 			plate.Anchored = true
@@ -1472,15 +2320,15 @@ setCityView = function(view: string?)
 			plate.CastShadow = false
 			plate.Material = Enum.Material.Neon
 			plate.Color = color
-			plate.Transparency = 0.5
-			plate.Size = Vector3.new(Config.GRID_SIZE * 0.85, 0.22, Config.GRID_SIZE * 0.85)
+			plate.Transparency = math.clamp(0.62 - fill * 0.28, 0.28, 0.7)
+			plate.Size = Vector3.new(Config.GRID_SIZE * 0.85, 0.16 + fill * 0.22, Config.GRID_SIZE * 0.85)
 			plate.Position = GridUtil.gridToWorld(cx, cz, Config.MAP_HEIGHT + 0.58)
 			plate.Parent = cityViewFolder
 		end
 	end
 end
 
-setTrafficOverlay = function(enabled: boolean)
+viewCtl.setTrafficOverlay = function(enabled: boolean)
 	if trafficOverlayFolder then
 		trafficOverlayFolder:ClearAllChildren()
 	end
@@ -1488,9 +2336,10 @@ setTrafficOverlay = function(enabled: boolean)
 		trafficOverlayOn = false
 		return
 	end
-	clearOverlay()
-	clearCityView()
+	viewCtl.clearOverlay()
+	viewCtl.clearCityView()
 	trafficOverlayOn = true
+	refreshViewHighlights()
 	local Workspace = game:GetService("Workspace")
 	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
 	if not city then
@@ -1506,18 +2355,36 @@ setTrafficOverlay = function(enabled: boolean)
 		trafficOverlayFolder = f
 	end
 
-	-- Phase 12: prefer authoritative congestion from city snapshot
+	-- Prefer flow ratio (avgSpeed/speedLimit) when available; fall back to congestion %
 	local cells = if lastState then lastState.congestionOverlay else nil
 	if cells and #cells > 0 then
 		for _, cell in cells do
 			local cong = math.clamp(cell.congestion, 0, 100)
-			if cong < 8 then
+			local limit = cell.speedLimit
+			local avg = cell.avgSpeed
+			local flow = if typeof(limit) == "number"
+					and limit > 0
+					and typeof(avg) == "number"
+				then math.clamp(avg / limit, 0, 1.2)
+				else nil
+			if flow == nil and cong < 8 then
 				continue
 			end
-			local color = if cong < 40
-				then TrafficConfig.CONGESTION_LOW
-				elseif cong < 70 then TrafficConfig.CONGESTION_MED
-				else TrafficConfig.CONGESTION_HIGH
+			if flow ~= nil and flow > 0.88 and cong < 12 then
+				continue
+			end
+			local color: Color3
+			if flow ~= nil then
+				color = if flow >= 0.72
+					then TrafficConfig.CONGESTION_LOW
+					elseif flow >= 0.42 then TrafficConfig.CONGESTION_MED
+					else TrafficConfig.CONGESTION_HIGH
+			else
+				color = if cong < 40
+					then TrafficConfig.CONGESTION_LOW
+					elseif cong < 70 then TrafficConfig.CONGESTION_MED
+					else TrafficConfig.CONGESTION_HIGH
+			end
 			local plate = Instance.new("Part")
 			plate.Name = "TOverlay"
 			plate.Anchored = true
@@ -1526,7 +2393,8 @@ setTrafficOverlay = function(enabled: boolean)
 			plate.CastShadow = false
 			plate.Material = Enum.Material.Neon
 			plate.Color = color
-			plate.Transparency = TrafficConfig.OVERLAY_TRANSPARENCY
+			local alphaBoost = if flow ~= nil then math.clamp(1 - flow, 0, 1) * 0.12 else 0
+			plate.Transparency = math.clamp(TrafficConfig.OVERLAY_TRANSPARENCY - alphaBoost, 0.25, 0.75)
 			plate.Size = Vector3.new(Config.GRID_SIZE * 0.85, 0.2, Config.GRID_SIZE * 0.85)
 			plate.Position = GridUtil.gridToWorld(cell.x, cell.z, Config.MAP_HEIGHT + 0.65)
 			plate.Parent = trafficOverlayFolder
@@ -1582,6 +2450,15 @@ setTrafficOverlay = function(enabled: boolean)
 end
 
 local function closePanels()
+	if districtDashboard then
+		districtDashboard.close()
+	end
+	if cityEconomyPanel then
+		cityEconomyPanel.close()
+	end
+	if infoViewsDrawer then
+		infoViewsDrawer.setVisible(false)
+	end
 	budgetOpen = false
 	statsOpen = false
 	helpOpen = false
@@ -1670,7 +2547,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			else Theme.Colors.textSecondary
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.new(1, -90, 0, 18)
-		title.Position = UDim2.new(0, 8, 0, 4)
+		title.Position = UDim2.fromOffset(8, 4)
 		title.BackgroundTransparency = 1
 		title.Font = Theme.Font.bold
 		title.TextSize = Theme.TextSize.sm
@@ -1680,7 +2557,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 		title.Parent = row
 		local body = Instance.new("TextLabel")
 		body.Size = UDim2.new(1, -90, 0, 44)
-		body.Position = UDim2.new(0, 8, 0, 22)
+		body.Position = UDim2.fromOffset(8, 22)
 		body.BackgroundTransparency = 1
 		body.Font = Theme.Font.mono
 		body.TextSize = Theme.TextSize.caption
@@ -1759,7 +2636,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			Theme.applyCorner(row, Theme.Radius.sm)
 			local t = Instance.new("TextLabel")
 			t.Size = UDim2.new(1, -80, 1, -8)
-			t.Position = UDim2.new(0, 8, 0, 4)
+			t.Position = UDim2.fromOffset(8, 4)
 			t.BackgroundTransparency = 1
 			t.Font = Theme.Font.mono
 			t.TextSize = Theme.TextSize.caption
@@ -1769,7 +2646,7 @@ refreshEventCenterUI = function(state: Types.CityStateSnapshot?)
 			t.TextColor3 = Theme.Colors.textSecondary
 			t.Text = string.format(
 				"%s %s\n%s · %s · %s",
-				if g.claimed then "✓" elseif g.complete then "★" else "○",
+				if g.claimed then "[DONE]" elseif g.complete then "[CLAIM]" else "[ ]",
 				g.title,
 				g.progressLabel,
 				FormatUtil.money(g.rewardMoney),
@@ -1867,7 +2744,42 @@ local function pushSettingsToServer(silent: boolean?)
 	end)
 end
 
+quickHud.refreshQuickSave = function()
+	local state = SaveUiRules.quickSaveState(quickHud.lastSaveStatus, quickHud.manualSaveInFlight)
+	if saveLabel then
+		saveLabel.Text = state.statusText
+		saveLabel.TextColor3 = if state.tone == "danger"
+			then Theme.Colors.danger
+			elseif state.tone == "primary" then Theme.Colors.accent
+			else Theme.Colors.textDim
+	end
+	local btn = quickHud.quickSaveButton
+	if btn then
+		btn.Visible = state.visible
+		btn.Text = state.label
+		if state.tone == "primary" then
+			btn.BackgroundColor3 = Theme.Colors.accentPrimary
+			btn.TextColor3 = Color3.new(1, 1, 1)
+		elseif state.tone == "danger" then
+			btn.BackgroundColor3 = Theme.Colors.danger
+			btn.TextColor3 = Color3.new(1, 1, 1)
+		else
+			btn.BackgroundColor3 = Theme.Colors.surfaceRaised
+			btn.TextColor3 = Theme.Colors.textPrimary
+		end
+		Components.setEnabled(btn, state.visible and state.enabled)
+	end
+	local showQuick = state.visible
+	if quickHud.topContent then
+		quickHud.topContent.Size = UDim2.new(1, if showQuick then -182 else -108, 1, 0)
+	end
+	if quickHud.compactTop then
+		quickHud.compactTop.Size = UDim2.new(1, if showQuick then -168 else -94, 1, 0)
+	end
+end
+
 local function applySaveStatus(status: Types.SaveStatusSnapshot)
+	quickHud.lastSaveStatus = status
 	isCityOwner = status.isOwner == true
 	guestBuildAllowed = status.guestBuildAllowed == true
 	if guestBuildPermissionButton then
@@ -1892,19 +2804,8 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 	elseif cityNameLabel and status.ready then
 		cityNameLabel.Text = "City"
 	end
-	if saveLabel then
-		local host = if status.isOwner then "Host" else "Guest"
-		local saveTxt = if status.saving
-			then "Saving…"
-			elseif status.dirty then "Unsaved"
-			elseif status.lastSaveOk == false then "Save error"
-			elseif status.lastSaveAt then "Saved"
-			else "—"
-		saveLabel.Text = string.format("%s · %s", host, saveTxt)
-		saveLabel.TextColor3 = if status.lastSaveOk == false
-			then Theme.Colors.danger
-			elseif status.dirty then Theme.Colors.accent
-			else Theme.Colors.textDim
+	if quickHud.refreshQuickSave then
+		quickHud.refreshQuickSave()
 	end
 	if status.settings then
 		local resolvedSettings = table.clone(status.settings)
@@ -1924,6 +2825,17 @@ local function applySaveStatus(status: Types.SaveStatusSnapshot)
 end
 
 local function toggleBudget()
+	if cityEconomyPanel then
+		local open = not cityEconomyPanel.isOpen()
+		closePanels()
+		if open then
+			cityEconomyPanel.open("Taxation")
+			if lastState then
+				cityEconomyPanel.update(lastState)
+			end
+		end
+		return
+	end
 	local open = not budgetOpen
 	closePanels()
 	budgetOpen = open
@@ -1934,6 +2846,17 @@ local function toggleBudget()
 end
 
 local function toggleEconomy()
+	if cityEconomyPanel then
+		local open = not cityEconomyPanel.isOpen()
+		closePanels()
+		if open then
+			cityEconomyPanel.open("Overview")
+			if lastState then
+				cityEconomyPanel.update(lastState)
+			end
+		end
+		return
+	end
 	local open = not economyOpen
 	closePanels()
 	economyOpen = open
@@ -1997,10 +2920,57 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		return GameplayModeController.getMode() == "Citizen"
 	end)
 
+	local cPanel = panel(
+		gui,
+		"CelebrationBanner",
+		UDim2.fromOffset(380, 74),
+		UDim2.new(0.5, 0, 0, Theme.Layout.topBarHeight + 16),
+		true
+	)
+	cPanel.AnchorPoint = Vector2.new(0.5, 0)
+	cPanel.ZIndex = 45
+	cPanel.Visible = false
+	cPanel.ClipsDescendants = true
+	Theme.applyPadding(cPanel, Theme.Space.sm)
+	local cStripe = Instance.new("Frame")
+	cStripe.Position = UDim2.fromOffset(-Theme.Space.sm, -Theme.Space.sm)
+	cStripe.Size = UDim2.new(1, Theme.Space.sm * 2, 0, 3)
+	cStripe.BackgroundColor3 = Theme.Colors.warning
+	cStripe.BorderSizePixel = 0
+	cStripe.ZIndex = 46
+	cStripe.Parent = cPanel
+	local cKicker = label(cPanel, "Kicker", "MILESTONE UNLOCKED", UDim2.new(1, -96, 0, 14), UDim2.fromOffset(0, 2))
+	cKicker.Font = Theme.Font.bold
+	cKicker.TextSize = Theme.TextSize.caption
+	cKicker.TextColor3 = Theme.Colors.warning
+	cKicker.ZIndex = 46
+	local cTitle = label(cPanel, "Title", "", UDim2.new(1, -96, 0, 22), UDim2.fromOffset(0, 16))
+	cTitle.Font = Theme.Font.bold
+	cTitle.TextSize = Theme.TextSize.md
+	cTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	cTitle.ZIndex = 46
+	local cDesc = label(cPanel, "Desc", "", UDim2.new(1, -96, 0, 18), UDim2.fromOffset(0, 38))
+	cDesc.TextSize = Theme.TextSize.caption
+	cDesc.TextColor3 = Theme.Colors.textSecondary
+	cDesc.TextTruncate = Enum.TextTruncate.AtEnd
+	cDesc.ZIndex = 46
+	local cReward = label(cPanel, "Reward", "", UDim2.fromOffset(88, 32), UDim2.new(1, -88, 0.5, -16))
+	cReward.Font = Theme.Font.bold
+	cReward.TextSize = Theme.TextSize.md
+	cReward.TextXAlignment = Enum.TextXAlignment.Right
+	cReward.TextColor3 = Theme.Colors.success
+	cReward.ZIndex = 46
+	celebrationPanel = cPanel
+	celebrationStripe = cStripe
+	celebrationKicker = cKicker
+	celebrationTitle = cTitle
+	celebrationDesc = cDesc
+	celebrationReward = cReward
+
 	------------------------------------------------------------------
 	-- Phase 15 slim top information bar
 	------------------------------------------------------------------
-	local top = panel(gui, "TopBar", UDim2.new(1, -24, 0, Theme.Layout.topBarHeight), UDim2.new(0, 12, 0, 8), true)
+	local top = panel(gui, "TopBar", UDim2.new(1, -24, 0, Theme.Layout.topBarHeight), UDim2.fromOffset(12, 8), true)
 	top.ClipsDescendants = true
 	local topContent = Instance.new("ScrollingFrame")
 	topContent.Name = "Contents"
@@ -2012,17 +2982,19 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	topContent.ScrollBarImageColor3 = Theme.Colors.textMuted
 	topContent.ScrollingDirection = Enum.ScrollingDirection.X
 	topContent.AutomaticCanvasSize = Enum.AutomaticSize.X
-	topContent.CanvasSize = UDim2.new()
+	topContent.CanvasSize = UDim2.fromScale(0, 1)
 	topContent.Parent = top
 	local topLayout = Instance.new("UIListLayout")
 	topLayout.FillDirection = Enum.FillDirection.Horizontal
+	topLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	topLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	topLayout.Padding = UDim.new(0, Theme.Space.sm)
 	topLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topLayout.Parent = topContent
+	quickHud.topContent = topContent
 
 	local function topSeg(name: string, order: number): Frame
-		local seg = Components.segment(topContent, name)
+		local seg = Components.segment(topContent, name, 48)
 		seg.LayoutOrder = order
 		return seg
 	end
@@ -2053,6 +3025,17 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	cityNameLabel.Font = Theme.Font.bold
 	cityNameLabel.TextSize = Theme.TextSize.sm
 	cityNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	local identityHit = Instance.new("TextButton")
+	identityHit.Name = "QuickSaveIdentity"
+	identityHit.Size = UDim2.fromScale(1, 1)
+	identityHit.BackgroundTransparency = 1
+	identityHit.Text = ""
+	identityHit.Parent = citySeg
+	identityHit.Activated:Connect(function()
+		if quickHud.triggerManualSave then
+			quickHud.triggerManualSave()
+		end
+	end)
 
 	local moneySeg = topSeg("Money", 3)
 	moneyLabel, netLabel =
@@ -2060,14 +3043,111 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	moneyLabel.Font = Theme.Font.bold
 	moneyLabel.TextSize = Theme.TextSize.md
 	moneyLabel.TextColor3 = Theme.Colors.success
+	local moneyHit = Instance.new("TextButton")
+	moneyHit.Name = "OpenEconomy"
+	moneyHit.Size = UDim2.fromScale(1, 1)
+	moneyHit.BackgroundTransparency = 1
+	moneyHit.Text = ""
+	moneyHit.Parent = moneySeg
+	moneyHit.Activated:Connect(toggleEconomy)
 
 	local demoSeg = topSeg("Demo", 5)
 	popLabel = readout(demoSeg, "People", "Population", "0", 82)
 	happyLabel = readout(demoSeg, "Happiness", "Happiness", "55%", 72)
 	local happinessCell = happyLabel.Parent
+	if happinessCell and happinessCell:IsA("GuiObject") then
+		local track = Instance.new("Frame")
+		track.Name = "HappyTrack"
+		track.AnchorPoint = Vector2.new(0, 1)
+		track.Position = UDim2.new(0, 0, 1, -2)
+		track.Size = UDim2.new(1, 0, 0, 4)
+		track.BackgroundColor3 = Theme.Colors.bg
+		track.BorderSizePixel = 0
+		track.ZIndex = 3
+		Theme.applyCorner(track, 2)
+		track.Parent = happinessCell
+		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.Size = UDim2.fromScale(0.55, 1)
+		fill.BackgroundColor3 = Theme.Colors.success
+		fill.BorderSizePixel = 0
+		Theme.applyCorner(fill, 2)
+		fill.Parent = track
+		happinessFill = fill
+	end
+	local demoHit = Instance.new("TextButton")
+	demoHit.Name = "OpenHappyEconomy"
+	demoHit.Size = UDim2.fromScale(1, 1)
+	demoHit.BackgroundTransparency = 1
+	demoHit.Text = ""
+	demoHit.ZIndex = 4
+	demoHit.Parent = demoSeg
+	demoHit.Activated:Connect(function()
+		if cityEconomyPanel then
+			closePanels()
+			cityEconomyPanel.open("Overview")
+			if lastState then
+				cityEconomyPanel.update(lastState)
+			end
+		end
+	end)
 
 	local timeSeg = topSeg("Time", 7)
-	dayLabel, envLabel = readout(timeSeg, "Calendar", "Clear · Day", "Day 1", 110)
+	dayLabel, envLabel = readout(timeSeg, "Calendar", "Spring · 15°C · Clear", "Day 1", 150)
+
+	local compactTop = Instance.new("Frame")
+	compactTop.Name = "CompactMetrics"
+	compactTop.BackgroundTransparency = 1
+	compactTop.Position = UDim2.fromOffset(Theme.Space.sm, 0)
+	compactTop.Size = UDim2.new(1, -94, 1, 0)
+	compactTop.Visible = false
+	compactTop.Parent = top
+	quickHud.compactTop = compactTop
+	local function compactMetric(
+		name: string,
+		caption: string,
+		value: string,
+		start: number,
+		fraction: number
+	): TextLabel
+		local cell = Instance.new("Frame")
+		cell.Name = name
+		cell.BackgroundTransparency = 1
+		cell.Position = UDim2.new(start, 0, 0.5, -22)
+		cell.Size = UDim2.new(fraction, -3, 0, 44)
+		cell.Parent = compactTop
+		local main = label(cell, "Value", value, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 19))
+		main.Font = Theme.Font.bold
+		main.TextSize = Theme.TextSize.sm
+		main.TextTruncate = Enum.TextTruncate.AtEnd
+		local detail = label(cell, "Caption", caption, UDim2.new(1, 0, 0, 17), UDim2.fromOffset(0, 2))
+		detail.TextColor3 = Theme.Colors.textSecondary
+		detail.TextSize = Theme.TextSize.caption
+		return main
+	end
+	quickHud.compactMoneyLabel =
+		compactMetric("Treasury", "Treasury", "$" .. FormatUtil.compact(Config.STARTING_MONEY), 0, 0.28)
+	quickHud.compactPopulationLabel = compactMetric("Population", "Residents", "0", 0.28, 0.22)
+	quickHud.compactHappinessLabel = compactMetric("Happiness", "Happy", "55%", 0.50, 0.18)
+	quickHud.compactTimeLabel = compactMetric("Simulation", "Time", "Day 1 · 1×", 0.68, 0.32)
+
+	local evBanner = Instance.new("TextLabel")
+	evBanner.Name = "ActiveEventBanner"
+	evBanner.AnchorPoint = Vector2.new(0.5, 0)
+	evBanner.Position = UDim2.new(0.5, 0, 0, Theme.Layout.topBarHeight + 8)
+	evBanner.Size = UDim2.fromOffset(300, 28)
+	evBanner.BackgroundColor3 = Theme.Colors.warning
+	evBanner.BackgroundTransparency = 0.12
+	evBanner.TextColor3 = Theme.Colors.bg
+	evBanner.Font = Theme.Font.bold
+	evBanner.TextSize = Theme.TextSize.xs
+	evBanner.Text = ""
+	evBanner.Visible = false
+	evBanner.BorderSizePixel = 0
+	Theme.applyCorner(evBanner, Theme.Radius.sm)
+	Theme.applyStroke(evBanner, Theme.Colors.strokeStrong, 1)
+	evBanner.Parent = gui
+	activeEventBanner = evBanner
 
 	local speedCluster = Instance.new("Frame")
 	speedCluster.Name = "Speed"
@@ -2098,6 +3178,62 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end
 	setSpeedSelected(Config.DEFAULT_SIM_SPEED)
+
+	quickHud.triggerManualSave = function()
+		local okSave, reason = SaveUiRules.canManualSave(
+			isCityOwner,
+			quickHud.manualSaveInFlight,
+			os.clock(),
+			quickHud.lastManualSaveSuccessAt,
+			5
+		)
+		if not okSave then
+			Notify.push(reason or "Cannot save right now", if not isCityOwner then "warning" else "info")
+			return
+		end
+		quickHud.manualSaveInFlight = true
+		if quickHud.refreshQuickSave then
+			quickHud.refreshQuickSave()
+		end
+		task.spawn(function()
+			local callOk, result = pcall(function()
+				return remotes.RequestManualSave:InvokeServer()
+			end)
+			if callOk and typeof(result) == "table" and result.status then
+				applySaveStatus(result.status)
+			end
+			if callOk and typeof(result) == "table" and result.ok == true then
+				quickHud.lastManualSaveSuccessAt = os.clock()
+				Notify.push("City saved!", "success")
+			else
+				Notify.push(
+					if typeof(result) == "table" and result.message
+						then result.message
+						else "Could not save city right now",
+					"error"
+				)
+			end
+			quickHud.manualSaveInFlight = false
+			if quickHud.refreshQuickSave then
+				quickHud.refreshQuickSave()
+			end
+		end)
+	end
+
+	local quickBtn = Components.button(top, "QuickSave", "Save", UDim2.fromOffset(70, 44))
+	quickHud.quickSaveButton = quickBtn
+	quickBtn.AnchorPoint = Vector2.new(1, 0.5)
+	quickBtn.Position = UDim2.new(1, -96, 0.5, 0)
+	quickBtn.TextSize = Theme.TextSize.caption
+	quickBtn.Visible = false
+	quickBtn.Activated:Connect(function()
+		if quickHud.triggerManualSave then
+			quickHud.triggerManualSave()
+		end
+	end)
+	if quickHud.refreshQuickSave then
+		quickHud.refreshQuickSave()
+	end
 
 	local menuButton = Components.button(top, "CityMenu", "City menu", UDim2.fromOffset(84, 44), "primary")
 	menuButton.AnchorPoint = Vector2.new(1, 0.5)
@@ -2196,11 +3332,26 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 	mgmtBtn("Views", "Views", function()
-		if viewsToolbar then
+		if infoViewsDrawer then
+			local open = not infoViewsDrawer.isVisible()
+			closePanels()
+			infoViewsDrawer.setVisible(open)
+		elseif viewsToolbar then
 			viewsToolbar.Visible = not viewsToolbar.Visible
 		end
 	end, Theme.Colors.info)
-	mgmtBtn("Miles", "Goals", function()
+	openMilestonesPanel = function()
+		if cityEconomyPanel then
+			local open = not cityEconomyPanel.isOpen()
+			closePanels()
+			if open then
+				cityEconomyPanel.open("Progression")
+				if lastState then
+					cityEconomyPanel.update(lastState)
+				end
+			end
+			return
+		end
 		local open = not milestonesOpen
 		closePanels()
 		milestonesOpen = open
@@ -2229,7 +3380,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 							lines,
 							string.format(
 								"%s %s\n  %s\n  %s · reward %s",
-								if m.unlocked then "✓" else "○",
+								if m.unlocked then "[DONE]" else "[ ]",
 								m.title,
 								m.description,
 								m.progressLabel or "",
@@ -2240,6 +3391,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 					milestonesBody.Text = table.concat(lines, "\n\n")
 				end
 			end)
+		end
+	end
+	mgmtBtn("Miles", "Goals", function()
+		if openMilestonesPanel then
+			openMilestonesPanel()
 		end
 	end)
 	local bAlerts = mgmtBtn("Alerts", "Alerts", function()
@@ -2268,57 +3424,305 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		settingsPanel.Visible = open
 	end)
 	mgmtBtn("Help", "Help", toggleHelp)
+	mgmtBtn("SaveCity", "Save city", function()
+		if quickHud.triggerManualSave then
+			quickHud.triggerManualSave()
+		end
+	end, Theme.Colors.success)
+	if ReleaseConfig.ENABLE_PUBLIC_LOBBY then
+		local returningToLobby = false
+		local returnErrorConnection = player:GetAttributeChangedSignal("CityLobbyReturnError"):Connect(function()
+			local message = player:GetAttribute("CityLobbyReturnError")
+			if typeof(message) == "string" then
+				Notify.push(message, "warning")
+			end
+		end)
+		gui.Destroying:Once(function()
+			returnErrorConnection:Disconnect()
+		end)
+		mgmtBtn("Lobby", "Save & Lobby", function()
+			if returningToLobby then
+				Notify.push("Already saving and returning to lobby…", "info")
+				return
+			end
+			returningToLobby = true
+			Notify.push("Saving city and returning to Grand Plaza lobby…", "info")
+			task.spawn(function()
+				local ok, res = pcall(function()
+					return remotes.ReturnToLobby:InvokeServer()
+				end)
+				if ok and typeof(res) == "table" and res.ok == true then
+					Notify.push(res.message or "City saved! Returning to Grand Plaza lobby…", "success")
+				elseif ok and typeof(res) == "table" and res.saved == true then
+					Notify.push(res.message or "City saved, but could not return to lobby right now.", "info")
+				else
+					Notify.push(
+						if typeof(res) == "table" and res.message
+							then res.message
+							else "Could not save or return to lobby",
+						"warning"
+					)
+				end
+				returningToLobby = false
+			end)
+		end, Theme.Colors.accentPrimary)
+	end
 
 	------------------------------------------------------------------
-	-- Demand bars (left)
+	-- Bottom-Left Vertical R / C / I Demand + City Rank
 	------------------------------------------------------------------
-	local demandPanel = panel(
+	local dPanel = panel(
 		gui,
 		"DemandPanel",
-		UDim2.new(0, 248, 0, 140),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16),
+		UDim2.fromOffset(216, 136),
+		UDim2.new(0, Theme.Layout.sidePad, 1, -Theme.Space.lg),
 		true
 	)
-	Theme.applyPadding(demandPanel, Theme.Space.md)
-	local demandTitle = label(demandPanel, "Title", "Demand", UDim2.new(1, -98, 0, 44))
+	dPanel.AnchorPoint = Vector2.new(0, 1)
+	demandPanel = dPanel
+	Theme.applyPadding(dPanel, Theme.Space.sm)
+	local demandTitle = label(dPanel, "Title", "RCI Demand", UDim2.new(1, -76, 0, 24))
 	demandTitle.Font = Theme.Font.bold
-	local whyButton = Components.button(demandPanel, "WhyGrowthButton", "Next move", UDim2.fromOffset(90, 44))
-	whyButton.Position = UDim2.new(1, -90, 0, 0)
-	whyButton.TextSize = Theme.TextSize.caption
+	demandTitle.TextSize = Theme.TextSize.sm
+	local whyButton = Components.button(dPanel, "WhyGrowthButton", "Factors", UDim2.fromOffset(72, 26))
+	whyButton.Position = UDim2.new(1, -72, 0, 0)
+	whyButton.TextSize = 11
 
-	local function makeDemandRow(key: string, title: string, y: number, color: Color3)
-		label(demandPanel, key .. "T", title, UDim2.fromOffset(92, 18), UDim2.fromOffset(0, y)).TextSize =
-			Theme.TextSize.caption
+	local function makeDemandCol(key: string, shortLbl: string, xOffset: number, color: Color3)
+		local col = Instance.new("Frame")
+		col.Name = key .. "Col"
+		col.Position = UDim2.fromOffset(xOffset, 30)
+		col.Size = UDim2.fromOffset(58, 72)
+		col.BackgroundTransparency = 1
+		col.Parent = dPanel
+
 		local track = Instance.new("Frame")
 		track.Name = key .. "Track"
-		track.Size = UDim2.new(1, -122, 0, 7)
-		track.Position = UDim2.fromOffset(88, y + 6)
+		track.Position = UDim2.fromOffset(18, 0)
+		track.Size = UDim2.fromOffset(22, 46)
 		track.BackgroundColor3 = Theme.Colors.bg
 		track.BorderSizePixel = 0
-		Theme.applyCorner(track, 3)
-		track.Parent = demandPanel
+		Theme.applyCorner(track, 4)
+		track.Parent = col
+
 		local fill = Instance.new("Frame")
 		fill.Name = "Fill"
-		fill.Size = UDim2.new(0, 0, 1, 0)
+		fill.AnchorPoint = Vector2.new(0, 1)
+		fill.Position = UDim2.fromScale(0, 1)
+		fill.Size = UDim2.fromScale(1, 0)
 		fill.BackgroundColor3 = color
 		fill.BorderSizePixel = 0
-		Theme.applyCorner(fill, 3)
+		Theme.applyCorner(fill, 4)
 		fill.Parent = track
-		demandBars[key] = fill
-		local val = label(demandPanel, key .. "V", "—", UDim2.fromOffset(27, 18), UDim2.new(1, -27, 0, y))
+		demandUI.bars[key] = fill
+
+		local tag = label(col, key .. "T", shortLbl, UDim2.fromOffset(58, 12), UDim2.fromOffset(0, 48))
+		tag.Font = Theme.Font.bold
+		tag.TextSize = 11
+		tag.TextXAlignment = Enum.TextXAlignment.Center
+		tag.TextColor3 = color
+
+		local val = label(col, key .. "V", "—", UDim2.fromOffset(40, 12), UDim2.fromOffset(0, 59))
+		val.Font = Theme.Font.mono
+		val.TextSize = 10
 		val.TextXAlignment = Enum.TextXAlignment.Right
-		val.TextSize = Theme.TextSize.caption
-		demandValueLabels[key] = val
+		demandUI.values[key] = val
+
+		local trend = label(col, key .. "Trend", "·", UDim2.fromOffset(16, 12), UDim2.fromOffset(40, 59))
+		trend.Font = Theme.Font.bold
+		trend.TextSize = 10
+		trend.TextXAlignment = Enum.TextXAlignment.Left
+		trend.TextColor3 = Theme.Colors.textMuted
+		demandUI.trends[key] = trend
 	end
-	makeDemandRow("R", "Residential", 46, Theme.Colors.zoneRes)
-	makeDemandRow("C", "Commercial", 70, Theme.Colors.zoneCom)
-	makeDemandRow("I", "Industrial", 94, Theme.Colors.zoneInd)
+	makeDemandCol("R", "RES", 4, Theme.Colors.zoneRes)
+	makeDemandCol("C", "COM", 70, Theme.Colors.zoneCom)
+	makeDemandCol("I", "IND", 136, Theme.Colors.zoneInd)
+	demandUI.summary = label(
+		dPanel,
+		"FactorSummary",
+		"Zone beside roads to spark growth",
+		UDim2.new(1, 0, 0, 14),
+		UDim2.fromOffset(0, 105)
+	)
+	demandUI.summary.TextSize = 10
+	demandUI.summary.TextColor3 = Theme.Colors.textSecondary
+	demandUI.summary.TextTruncate = Enum.TextTruncate.AtEnd
+
+	------------------------------------------------------------------
+	-- City Level / XP card (bottom-left above RCI Demand)
+	------------------------------------------------------------------
+	local lvlPanel =
+		panel(gui, "CityLevelPanel", UDim2.fromOffset(216, 54), UDim2.new(0, Theme.Layout.sidePad, 1, -162), true)
+	lvlPanel.AnchorPoint = Vector2.new(0, 1)
+	Theme.applyPadding(lvlPanel, Theme.Space.sm)
+	cityLevelUI.panel = lvlPanel
+	local lvlTitle = label(lvlPanel, "Rank", "Lv.1 · Tiny Village", UDim2.new(1, -78, 0, 18), UDim2.fromOffset(0, 0))
+	lvlTitle.Font = Theme.Font.bold
+	lvlTitle.TextSize = Theme.TextSize.xs
+	lvlTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	cityLevelUI.title = lvlTitle
+	local lvlXp = label(lvlPanel, "Xp", "0 / 120 XP", UDim2.fromOffset(76, 18), UDim2.new(1, -76, 0, 0))
+	lvlXp.Font = Theme.Font.mono
+	lvlXp.TextSize = 10
+	lvlXp.TextXAlignment = Enum.TextXAlignment.Right
+	lvlXp.TextColor3 = Theme.Colors.textSecondary
+	cityLevelUI.xpLabel = lvlXp
+	local xpTrack = Instance.new("Frame")
+	xpTrack.Name = "XpTrack"
+	xpTrack.Position = UDim2.fromOffset(0, 22)
+	xpTrack.Size = UDim2.new(1, 0, 0, 7)
+	xpTrack.BackgroundColor3 = Theme.Colors.bg
+	xpTrack.BorderSizePixel = 0
+	Theme.applyCorner(xpTrack, 3)
+	xpTrack.Parent = lvlPanel
+	local xpFill = Instance.new("Frame")
+	xpFill.Name = "Fill"
+	xpFill.Size = UDim2.fromScale(0, 1)
+	xpFill.BackgroundColor3 = Theme.Colors.accentPrimary
+	xpFill.BorderSizePixel = 0
+	Theme.applyCorner(xpFill, 3)
+	xpFill.Parent = xpTrack
+	cityLevelUI.fill = xpFill
+	local lvlHit = Instance.new("TextButton")
+	lvlHit.Name = "OpenProgression"
+	lvlHit.Size = UDim2.fromScale(1, 1)
+	lvlHit.BackgroundTransparency = 1
+	lvlHit.Text = ""
+	lvlHit.Parent = lvlPanel
+	lvlHit.Activated:Connect(function()
+		if openMilestonesPanel then
+			openMilestonesPanel()
+		end
+	end)
+
+	-- Top-left Info Views trigger pill + modular drawer + unified Economy window
+	local ivQuick = Components.button(gui, "InfoViewsQuick", "Info Views (I)", UDim2.fromOffset(148, 44))
+	ivQuick.Position = UDim2.fromOffset(Theme.Layout.sidePad, Theme.Layout.topBarHeight + 10)
+	ivQuick.TextSize = Theme.TextSize.xs
+	infoViewsButton = ivQuick
+
+	cityEconomyPanel = CityEconomyPanel.mount(gui, remotes, {
+		onInspectIssue = function(service, x, z, connected)
+			closePanels()
+			viewCtl.clearTrafficOverlay()
+			viewCtl.clearOverlay()
+			viewCtl.setCityView(nil)
+			if service == "Road" then
+				Notify.push("Restore a street along the edge of this lot.", "warning")
+			else
+				viewCtl.setOverlay(service :: Types.UtilityNetworkKind)
+				local tip = if connected
+					then "Check supply and capacity on this section."
+					else "Connect this building to the network."
+				Notify.push(service .. " · " .. tip, "warning")
+			end
+			CameraController.focusOn(GridUtil.gridToWorld(x, z, Config.MAP_HEIGHT))
+			PlacementController.inspectAt(x, z)
+		end,
+		onNotify = function(msg, kind)
+			Notify.push(msg, kind)
+		end,
+		onSound = function(ok)
+			if ok then
+				Feedback.success()
+			else
+				Feedback.fail()
+			end
+		end,
+		onRequestMilestones = function()
+			task.spawn(function()
+				local ok, list = pcall(function()
+					return remotes.RequestMilestones:InvokeServer()
+				end)
+				if ok and list and cityEconomyPanel then
+					cityEconomyPanel.setMilestones(list)
+				end
+			end)
+		end,
+	})
+
+	infoViewsDrawer = InfoViewsDrawer.mount(gui, {
+		onSelectView = function(viewId)
+			if not viewId then
+				viewCtl.clearOverlay()
+				viewCtl.clearTrafficOverlay()
+				viewCtl.setCityView(nil)
+			elseif viewId == "Power" or viewId == "Water" or viewId == "Sewage" then
+				viewCtl.setOverlay(viewId :: Types.UtilityNetworkKind)
+			elseif viewId == "Traffic" then
+				viewCtl.setTrafficOverlay(true)
+			else
+				viewCtl.setCityView(viewId)
+			end
+			if infoViewsDrawer and lastState then
+				infoViewsDrawer.update(lastState)
+			end
+		end,
+	})
+	ivQuick.Activated:Connect(function()
+		if infoViewsDrawer then
+			local open = not infoViewsDrawer.isVisible()
+			closePanels()
+			infoViewsDrawer.setVisible(open)
+			if open and lastState then
+				infoViewsDrawer.update(lastState)
+			end
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- CityPulse collapsible live citizen social feed (bottom-right)
+	------------------------------------------------------------------
+	local pPanel =
+		panel(gui, "CityPulsePanel", UDim2.fromOffset(248, 66), UDim2.new(1, -Theme.Layout.sidePad, 1, -86), true)
+	pPanel.AnchorPoint = Vector2.new(1, 1)
+	pPanel.ClipsDescendants = true
+	Theme.applyPadding(pPanel, Theme.Space.sm)
+	pulsePanel = pPanel
+	local pTitle = label(pPanel, "Title", "CityPulse", UDim2.new(1, -50, 0, 18), UDim2.fromOffset(0, 2))
+	pTitle.Font = Theme.Font.bold
+	pTitle.TextSize = Theme.TextSize.xs
+	pTitle.TextColor3 = Theme.Colors.accent
+	local pToggle = Components.button(pPanel, "Toggle", "+", UDim2.fromOffset(44, 44))
+	pToggle.Position = UDim2.new(1, -44, 0, -4)
+	local pSummary = label(
+		pPanel,
+		"Summary",
+		"@mayor_desk #NewCity: Zone homes beside roads to welcome citizens!",
+		UDim2.new(1, -50, 0, 30),
+		UDim2.fromOffset(0, 20)
+	)
+	pSummary.TextSize = 10
+	pSummary.TextWrapped = true
+	pSummary.TextTruncate = Enum.TextTruncate.AtEnd
+	pSummary.TextColor3 = Theme.Colors.textSecondary
+	pulseSummaryLabel = pSummary
+	local pPosts = Instance.new("Frame")
+	pPosts.Name = "Posts"
+	pPosts.Position = UDim2.fromOffset(0, 46)
+	pPosts.Size = UDim2.new(1, 0, 1, -48)
+	pPosts.BackgroundTransparency = 1
+	pPosts.Visible = false
+	pPosts.Parent = pPanel
+	local pLayout = Instance.new("UIListLayout")
+	pLayout.Padding = UDim.new(0, 4)
+	pLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pLayout.Parent = pPosts
+	pulsePostsContainer = pPosts
+	pToggle.Activated:Connect(function()
+		pulseExpanded = not pulseExpanded
+		pToggle.Text = if pulseExpanded then "-" else "+"
+		pSummary.Visible = not pulseExpanded
+		pPosts.Visible = pulseExpanded
+		pPanel.Size = UDim2.fromOffset(248, if pulseExpanded then 212 else 66)
+	end)
 
 	growthDetailsPanel = panel(
 		gui,
 		"WhyGrowthPanel",
 		UDim2.fromOffset(340, 270),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + 16),
+		UDim2.fromOffset(Theme.Layout.sidePad, Theme.Layout.topBarHeight + 16),
 		true
 	)
 	growthDetailsPanel.Visible = false
@@ -2338,15 +3742,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		growthDetailsPanel,
 		"NextAction",
 		"NEXT: Waiting for city data…",
-		UDim2.new(1, -20, 0, 42),
+		UDim2.new(1, -20, 0, 56),
 		UDim2.fromOffset(10, 34)
 	)
 	growthAdvisorLabel.TextWrapped = true
 	growthAdvisorLabel.TextYAlignment = Enum.TextYAlignment.Top
 	growthAdvisorLabel.TextSize = Theme.TextSize.sm
 	growthAdvisorLabel.TextColor3 = Theme.Colors.accent
-	local growthScroll = Components.scrollArea(growthDetailsPanel, "GrowthDetails", UDim2.new(1, -20, 1, -136))
-	growthScroll.Position = UDim2.fromOffset(10, 80)
+	local growthScroll = Components.scrollArea(growthDetailsPanel, "GrowthDetails", UDim2.new(1, -20, 1, -150))
+	growthScroll.Position = UDim2.fromOffset(10, 94)
 	growthDetailsBody = Components.label(growthScroll, "Details", "Waiting for city data…", UDim2.new(1, -8, 0, 0))
 	growthDetailsBody.AutomaticSize = Enum.AutomaticSize.Y
 	growthDetailsBody.TextWrapped = true
@@ -2402,13 +3806,85 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Cost hint under top bar center
 	------------------------------------------------------------------
 	costHintLabel =
-		label(gui, "CostHint", "", UDim2.new(0, 220, 0, 22), UDim2.new(0.5, -110, 0, Theme.Layout.topBarHeight + 18))
+		label(gui, "CostHint", "", UDim2.fromOffset(0, 24), UDim2.new(0.5, 0, 0, Theme.Layout.topBarHeight + 10))
+	costHintLabel.AnchorPoint = Vector2.new(0.5, 0)
+	costHintLabel.AutomaticSize = Enum.AutomaticSize.X
 	costHintLabel.BackgroundColor3 = Theme.Colors.bgElevated
-	costHintLabel.BackgroundTransparency = 0.2
+	costHintLabel.BackgroundTransparency = 0.22
 	costHintLabel.TextXAlignment = Enum.TextXAlignment.Center
 	costHintLabel.TextSize = Theme.TextSize.sm
 	costHintLabel.Visible = false
 	Theme.applyCorner(costHintLabel, Theme.Radius.sm)
+	local costPad = Instance.new("UIPadding")
+	costPad.PaddingLeft = UDim.new(0, 10)
+	costPad.PaddingRight = UDim.new(0, 10)
+	costPad.Parent = costHintLabel
+
+	-- Cursor-cell readout while an info overlay is active (CS2-style tooltip feel)
+	local overlayHover = label(gui, "OverlayHover", "", UDim2.fromOffset(0, 22), UDim2.fromOffset(0, 0))
+	overlayHover.AnchorPoint = Vector2.new(0, 1)
+	overlayHover.AutomaticSize = Enum.AutomaticSize.X
+	overlayHover.BackgroundColor3 = Theme.Colors.bgElevated
+	overlayHover.BackgroundTransparency = 0.12
+	overlayHover.TextSize = Theme.TextSize.xs
+	overlayHover.TextColor3 = Theme.Colors.text
+	overlayHover.Visible = false
+	overlayHover.ZIndex = 25
+	Theme.applyCorner(overlayHover, Theme.Radius.sm)
+	Theme.applyPadding(overlayHover, 6)
+	local lastHoverKey = ""
+	local hoverAccum = 0
+	RunService.RenderStepped:Connect(function(dt)
+		if not cityView and not overlayKind and not trafficOverlayOn then
+			if overlayHover.Visible then
+				overlayHover.Visible = false
+			end
+			return
+		end
+		hoverAccum += dt
+		if hoverAccum < 0.12 then
+			return
+		end
+		hoverAccum = 0
+		local hx, hz = PlacementController.getHoverCell()
+		local key = string.format("%s:%d:%d", tostring(cityView or overlayKind or "Traffic"), hx, hz)
+		local mouse = UserInputService:GetMouseLocation()
+		overlayHover.Position = UDim2.fromOffset(mouse.X + 14, mouse.Y - 8)
+		if key == lastHoverKey and overlayHover.Visible then
+			return
+		end
+		lastHoverKey = key
+		local text = string.format("(%d, %d)", hx, hz)
+		local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+		local buildings = city and city:FindFirstChild(Config.FOLDER_BUILDINGS)
+		if buildings and cityView then
+			for _, model in buildings:GetChildren() do
+				if model:GetAttribute("GridX") == hx and model:GetAttribute("GridZ") == hz then
+					local name = model:GetAttribute("DisplayName") or model.Name
+					local status = model:GetAttribute("Status")
+					local lv = model:GetAttribute("LandValue")
+					local occ = model:GetAttribute("Occupied")
+					local cap = model:GetAttribute("Capacity")
+					if cityView == "LandValue" and typeof(lv) == "number" then
+						text = string.format("%s · Land %d", tostring(name), lv)
+					elseif cityView == "Occupancy" and typeof(occ) == "number" and typeof(cap) == "number" then
+						text = string.format("%s · %d/%d", tostring(name), occ, cap)
+					elseif cityView == "Status" and status then
+						text = string.format("%s · %s", tostring(name), tostring(status))
+					else
+						text = tostring(name)
+					end
+					break
+				end
+			end
+		elseif overlayKind then
+			text = string.format("%s · cell (%d, %d)", tostring(overlayKind), hx, hz)
+		elseif trafficOverlayOn then
+			text = string.format("Traffic · (%d, %d)", hx, hz)
+		end
+		overlayHover.Text = text
+		overlayHover.Visible = true
+	end)
 
 	------------------------------------------------------------------
 	-- Phase 15 construction dock
@@ -2441,10 +3917,32 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				end
 			end)
 		end,
+		onDistrictOverview = if ReleaseConfig.ENABLE_LOCAL_ECONOMY
+			then function()
+				if districtDashboard then
+					hideInspect()
+					PlacementController.setTool("None")
+					districtDashboard.open(nil)
+				end
+			end
+			else nil,
 		onRailLinesToggle = function()
 			if okTrainHud and TrainHudController and TrainHudController.toggleRailLinesDrawer then
 				TrainHudController.toggleRailLinesDrawer()
 			end
+		end,
+		onUndo = function()
+			if changeConstructionHistory then
+				changeConstructionHistory(false)
+			end
+		end,
+		onRedo = function()
+			if changeConstructionHistory then
+				changeConstructionHistory(true)
+			end
+		end,
+		onCitizenMode = function()
+			GameplayModeController.requestMode("Citizen")
 		end,
 	})
 	constructionDock.onCategoryChanged(function(category)
@@ -2485,16 +3983,36 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	vLayout.Padding = UDim.new(0, Theme.Space.xs)
 	vLayout.Parent = viewScroll
 
+	local function addCustomViewBtn(id: string, title: string, onActivated: () -> ())
+		local btn = button(viewScroll, id, title, UDim2.fromOffset(78, 44))
+		btn.TextSize = Theme.TextSize.xs
+		btn.Activated:Connect(onActivated)
+		viewToggleButtons[id] = btn
+	end
+	addCustomViewBtn("Power", "Power", function()
+		viewCtl.setOverlay(if overlayKind == "Power" then nil else "Power")
+	end)
+	addCustomViewBtn("Water", "Water", function()
+		viewCtl.setOverlay(if overlayKind == "Water" then nil else "Water")
+	end)
+	addCustomViewBtn("Sewage", "Sewage", function()
+		viewCtl.setOverlay(if overlayKind == "Sewage" then nil else "Sewage")
+	end)
+	addCustomViewBtn("Traffic", "Traffic", function()
+		viewCtl.setTrafficOverlay(not trafficOverlayOn)
+	end)
+
 	local function addViewToggle(id: string, title: string)
 		local btn = button(viewScroll, id, title, UDim2.fromOffset(80, 44))
 		btn.TextSize = Theme.TextSize.xs
 		btn.Activated:Connect(function()
 			if cityView == id then
-				setCityView(nil)
+				viewCtl.setCityView(nil)
 			else
-				setCityView(id)
+				viewCtl.setCityView(id)
 			end
 		end)
+		viewToggleButtons[id] = btn
 	end
 	addViewToggle("Occupancy", "Occupancy")
 	addViewToggle("LandValue", "Land value")
@@ -2515,7 +4033,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local clearViews = button(viewScroll, "ClearViews", "Off", UDim2.fromOffset(48, 44))
 	clearViews.TextSize = Theme.TextSize.xs
 	clearViews.MouseButton1Click:Connect(function()
-		setCityView(nil)
+		viewCtl.clearOverlay()
+		viewCtl.clearTrafficOverlay()
+		viewCtl.setCityView(nil)
 	end)
 
 	-- Construction history in the city menu
@@ -2546,7 +4066,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			constructionPanel.Visible = GameplayModeController.isManager() and (undoBtn.Visible or redoBtn.Visible)
 		end)
 	end
-	local function changeConstructionHistory(redo: boolean)
+	changeConstructionHistory = function(redo: boolean)
 		task.spawn(function()
 			local remote = if redo then remotes.RedoConstruction else remotes.UndoConstruction
 			local ok, result = pcall(function()
@@ -2562,17 +4082,21 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end
 	undoBtn.Activated:Connect(function()
-		changeConstructionHistory(false)
+		if changeConstructionHistory then
+			changeConstructionHistory(false)
+		end
 	end)
 	redoBtn.Activated:Connect(function()
-		changeConstructionHistory(true)
+		if changeConstructionHistory then
+			changeConstructionHistory(true)
+		end
 	end)
 
 	cityViewLegend = label(
 		gui,
 		"ViewLegend",
 		"",
-		UDim2.new(0, 420, 0, 22),
+		UDim2.fromOffset(420, 22),
 		UDim2.new(0.5, -210, 1, -(Theme.Layout.toolbarHeight + Theme.Layout.contextPanelHeight + 36))
 	)
 	cityViewLegend.AnchorPoint = Vector2.new(0.5, 1)
@@ -2650,8 +4174,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	inspectPanel = panel(
 		gui,
 		"Inspect",
-		UDim2.new(0, inspectW, 0, 280),
-		UDim2.new(0, Theme.Layout.sidePad, 0, Theme.Layout.topBarHeight + Theme.Target.minTouch + Theme.Space.xs)
+		UDim2.fromOffset(inspectW, 280),
+		UDim2.fromOffset(Theme.Layout.sidePad, Theme.Layout.topBarHeight + Theme.Target.minTouch + Theme.Space.xs)
 	)
 	inspectPanel.Visible = false
 	Theme.applyPanelStyle(inspectPanel, true)
@@ -2659,8 +4183,33 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	inspectTitle = label(inspectPanel, "Title", "Selection", UDim2.new(1, 0, 0, 22))
 	inspectTitle.Font = Theme.Font.bold
 	inspectTitle.TextSize = Theme.TextSize.md
-	local inspectScroll = Components.scrollArea(inspectPanel, "Details", UDim2.new(1, 0, 1, -80))
-	inspectScroll.Position = UDim2.fromOffset(0, 28)
+	local meterBar = Instance.new("Frame")
+	meterBar.Name = "InspectMeter"
+	meterBar.Position = UDim2.fromOffset(0, 24)
+	meterBar.Size = UDim2.new(1, 0, 0, 6)
+	meterBar.BackgroundColor3 = Theme.Colors.bg
+	meterBar.BorderSizePixel = 0
+	meterBar.Visible = false
+	Theme.applyCorner(meterBar, 3)
+	meterBar.Parent = inspectPanel
+	inspectMeterBar = meterBar
+	local meterFill = Instance.new("Frame")
+	meterFill.Name = "Fill"
+	meterFill.Size = UDim2.fromScale(0, 1)
+	meterFill.BackgroundColor3 = Theme.Colors.success
+	meterFill.BorderSizePixel = 0
+	Theme.applyCorner(meterFill, 3)
+	meterFill.Parent = meterBar
+	inspectMeterFill = meterFill
+	local inspectScroll = Components.scrollArea(inspectPanel, "Details", UDim2.new(1, 0, 1, -86))
+	inspectScroll.Position = UDim2.fromOffset(0, 34)
+	local scrollLayout = Instance.new("UIListLayout")
+	scrollLayout.Padding = UDim.new(0, 6)
+	scrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	scrollLayout.Parent = inspectScroll
+	scrollLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		inspectScroll.CanvasSize = UDim2.fromOffset(0, scrollLayout.AbsoluteContentSize.Y + 8)
+	end)
 	if ReleaseConfig.ENABLE_HUD_LAYOUT then
 		local tabs = Components.tabs(
 			inspectPanel,
@@ -2680,12 +4229,89 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		inspectScroll.Size = UDim2.new(1, 0, 1, -126)
 	end
 	inspectBody = label(inspectScroll, "Body", "", UDim2.new(1, -8, 0, 0))
+	inspectBody.LayoutOrder = 1
 	inspectBody.AutomaticSize = Enum.AutomaticSize.Y
 	inspectBody.TextColor3 = Theme.Colors.textDim
 	inspectBody.TextWrapped = true
 	inspectBody.TextYAlignment = Enum.TextYAlignment.Top
 	inspectBody.TextSize = Theme.TextSize.sm
 	inspectBody.Font = Theme.Font.regular
+
+	local upgFrame = Instance.new("Frame")
+	upgFrame.Name = "CivicUpgrades"
+	upgFrame.LayoutOrder = 2
+	upgFrame.Size = UDim2.new(1, -8, 0, 0)
+	upgFrame.AutomaticSize = Enum.AutomaticSize.Y
+	upgFrame.BackgroundTransparency = 1
+	upgFrame.Visible = false
+	upgFrame.Parent = inspectScroll
+	local upgLayout = Instance.new("UIListLayout")
+	upgLayout.Padding = UDim.new(0, 4)
+	upgLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	upgLayout.Parent = upgFrame
+	inspectUpgradesFrame = upgFrame
+	if ReleaseConfig.ENABLE_JUNCTION_RULES then
+		local junction = Instance.new("Frame")
+		junction.Name = "JunctionTurns"
+		junction.LayoutOrder = 3
+		junction.Size = UDim2.new(1, -8, 0, 0)
+		junction.AutomaticSize = Enum.AutomaticSize.Y
+		junction.BackgroundTransparency = 1
+		junction.Visible = false
+		junction.Parent = inspectScroll
+		inspectJunctionControls = junction
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 4)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = junction
+		local help = label(
+			junction,
+			"Instructions",
+			"Junction turns\nTurn rules apply to every approach. Cars, buses, and deliveries may take a detour.",
+			UDim2.fromScale(1, 0)
+		)
+		help.AutomaticSize = Enum.AutomaticSize.Y
+		help.TextWrapped = true
+		help.TextSize = Theme.TextSize.sm
+		local pending = false
+		for order, choice in
+			{
+				{ "AllTurns", "Allow all turns" },
+				{ "NoLeftTurns", "No left turns" },
+				{ "NoRightTurns", "No right turns" },
+			}
+		do
+			local rule = choice[1]
+			local control = button(junction, rule, choice[2], UDim2.new(1, 0, 0, Theme.Target.minTouch))
+			control.LayoutOrder = order
+			junctionRuleButtons[rule] = control
+			control.Activated:Connect(function()
+				local selected = lastSelection
+				if not selected or not selected.junctionTurnRule or selected.junctionTurnRule == rule or pending then
+					return
+				end
+				pending = true
+				local ok, result = pcall(function()
+					return remotes.PlaceTrafficControl:InvokeServer(rule, selected.x, selected.z)
+				end)
+				if ok and result and result.ok then
+					if lastSelection == selected then
+						selected.junctionTurnRule = rule
+						showInspect(selected)
+					end
+					Notify.push("Junction turns updated", "success")
+				else
+					Notify.push(
+						if ok and result
+							then result.message or "Could not update the junction"
+							else "Could not update the junction",
+						"error"
+					)
+				end
+				pending = false
+			end)
+		end
+	end
 
 	inspectBulldozeBtn = button(inspectPanel, "Bulldoze", "Demolish", UDim2.new(0.48, 0, 0, 44))
 	inspectBulldozeBtn.Position = UDim2.new(0, 0, 1, -44)
@@ -2713,17 +4339,43 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local closeInspect = button(inspectPanel, "Close", "Close", UDim2.new(0.48, 0, 0, 44))
 	closeInspect.Position = UDim2.new(0.52, 0, 1, -44)
 	closeInspect.Activated:Connect(hideInspect)
+	if ReleaseConfig.ENABLE_LOCAL_ECONOMY then
+		local districtFrame = panel(
+			gui,
+			"DistrictOverview",
+			UDim2.fromOffset(370, 488),
+			UDim2.fromOffset(12, Theme.Layout.topBarHeight + Theme.Space.md),
+			true
+		)
+		districtDashboard = DistrictDashboard.mount(districtFrame, remotes, function()
+			PlacementController.setTool("DistrictPaint")
+		end)
+		inspectBulldozeBtn.Size = UDim2.new(1 / 3, -4, 0, 44)
+		closeInspect.Size = inspectBulldozeBtn.Size
+		closeInspect.Position = UDim2.new(2 / 3, 4, 1, -44)
+		local districtButton = button(inspectPanel, "District", "District", inspectBulldozeBtn.Size)
+		districtButton.Position = UDim2.new(1 / 3, 0, 1, -44)
+		districtButton.Visible = false
+		inspectDistrictBtn = districtButton
+		districtButton.Activated:Connect(function()
+			local id = if lastSelection then lastSelection.districtId else nil
+			if id and districtDashboard then
+				hideInspect()
+				districtDashboard.open(id)
+			end
+		end)
+	end
 
 	------------------------------------------------------------------
 	-- Economy dashboard (Phase 9)
 	------------------------------------------------------------------
 	economyPanel =
-		panel(gui, "EconomyDash", UDim2.new(0, 380, 0, 560), UDim2.new(1, -392, 0, Theme.Layout.topBarHeight + 12))
+		panel(gui, "EconomyDash", UDim2.fromOffset(380, 560), UDim2.new(1, -392, 0, Theme.Layout.topBarHeight + 12))
 	economyPanel.Visible = false
 	Theme.applyPadding(economyPanel, Theme.Space.md)
 	label(economyPanel, "ET", "Economy Dashboard", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
 	economyBody =
-		label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -196), UDim2.new(0, 0, 0, 28))
+		label(economyPanel, "EBody", "Waiting for simulation…", UDim2.new(1, 0, 1, -196), UDim2.fromOffset(0, 28))
 	economyBody.TextXAlignment = Enum.TextXAlignment.Left
 	economyBody.TextYAlignment = Enum.TextYAlignment.Top
 	economyBody.TextWrapped = true
@@ -2770,7 +4422,8 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	-- Budget panel
 	------------------------------------------------------------------
-	budgetPanel = panel(gui, "Budget", UDim2.new(0, 340, 0, 560), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	budgetPanel =
+		panel(gui, "Budget", UDim2.fromOffset(340, 560), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	budgetPanel.Visible = false
 	Theme.applyPadding(budgetPanel, Theme.Space.md)
 	label(budgetPanel, "T", "City Budget", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
@@ -2779,7 +4432,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"TaxL",
 		"Tax rates %  (R / C / I)  clamped 0–20",
 		UDim2.new(1, 0, 0, 18),
-		UDim2.new(0, 0, 0, 28)
+		UDim2.fromOffset(0, 28)
 	).TextColor3 =
 		Theme.Colors.textMuted
 	taxResBox = textBox(
@@ -2787,24 +4440,24 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"TR",
 		tostring(Config.DEFAULT_TAX_RESIDENTIAL),
 		UDim2.fromOffset(56, Theme.Target.minTouch),
-		UDim2.new(0, 0, 0, 50)
+		UDim2.fromOffset(0, 50)
 	)
 	taxComBox = textBox(
 		budgetPanel,
 		"TC",
 		tostring(Config.DEFAULT_TAX_COMMERCIAL),
 		UDim2.fromOffset(56, Theme.Target.minTouch),
-		UDim2.new(0, 64, 0, 50)
+		UDim2.fromOffset(64, 50)
 	)
 	taxIndBox = textBox(
 		budgetPanel,
 		"TI",
 		tostring(Config.DEFAULT_TAX_INDUSTRIAL),
 		UDim2.fromOffset(56, Theme.Target.minTouch),
-		UDim2.new(0, 128, 0, 50)
+		UDim2.fromOffset(128, 50)
 	)
 	local applyBtn = button(budgetPanel, "Apply", "Apply", UDim2.fromOffset(72, Theme.Target.minTouch))
-	applyBtn.Position = UDim2.new(0, 196, 0, 50)
+	applyBtn.Position = UDim2.fromOffset(196, 50)
 	applyBtn.MouseButton1Click:Connect(applyTaxRates)
 
 	label(
@@ -2812,14 +4465,14 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		"SvcL",
 		"Service funding (affects coverage & costs)",
 		UDim2.new(1, 0, 0, 16),
-		UDim2.new(0, 0, 0, 100)
+		UDim2.fromOffset(0, 100)
 	).TextColor3 =
 		Theme.Colors.textMuted
 	local fundY = 120
 	for i, key in ServiceConfig.BUDGET_KEYS do
 		local bx = ((i - 1) % 5) * 62
 		local btn = button(budgetPanel, "Fund" .. key, key:sub(1, 4), UDim2.fromOffset(58, Theme.Target.minTouch))
-		btn.Position = UDim2.new(0, bx, 0, fundY)
+		btn.Position = UDim2.fromOffset(bx, fundY)
 		btn.TextSize = Theme.TextSize.xs
 		btn.MouseButton1Click:Connect(function()
 			task.spawn(function()
@@ -2840,7 +4493,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end
 
 	budgetBody =
-		label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -220), UDim2.new(0, 0, 0, 170))
+		label(budgetPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -220), UDim2.fromOffset(0, 170))
 	budgetBody.TextColor3 = Theme.Colors.textDim
 	budgetBody.TextWrapped = true
 	budgetBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2878,7 +4531,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Analytics charts (Phase 12)
 	------------------------------------------------------------------
 	analyticsPanel =
-		panel(gui, "Analytics", UDim2.new(0, 360, 0, 280), UDim2.new(1, -372, 0, Theme.Layout.topBarHeight + 20))
+		panel(gui, "Analytics", UDim2.fromOffset(360, 280), UDim2.new(1, -372, 0, Theme.Layout.topBarHeight + 20))
 	analyticsPanel.Visible = false
 	Theme.applyPadding(analyticsPanel, Theme.Space.md)
 	analyticsTitle = label(analyticsPanel, "T", "Analytics", UDim2.new(1, 0, 0, 22))
@@ -2886,7 +4539,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	local metricRow = Instance.new("Frame")
 	metricRow.BackgroundTransparency = 1
 	metricRow.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
-	metricRow.Position = UDim2.new(0, 0, 0, 28)
+	metricRow.Position = UDim2.fromOffset(0, 28)
 	metricRow.Parent = analyticsPanel
 	local mLayout = Instance.new("UIListLayout")
 	mLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -2906,7 +4559,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	analyticsChart.BackgroundColor3 = Theme.Colors.bgAlt
 	analyticsChart.BorderSizePixel = 0
 	analyticsChart.Size = UDim2.new(1, 0, 0, 136)
-	analyticsChart.Position = UDim2.new(0, 0, 0, 78)
+	analyticsChart.Position = UDim2.fromOffset(0, 78)
 	analyticsChart.Parent = analyticsPanel
 	local ac = Instance.new("UICorner")
 	ac.CornerRadius = UDim.new(0, Theme.Radius.sm)
@@ -2920,12 +4573,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 
-	statsPanel = panel(gui, "Stats", UDim2.new(0, 380, 0, 520), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	statsPanel = panel(gui, "Stats", UDim2.fromOffset(380, 520), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	statsPanel.Visible = false
 	Theme.applyPadding(statsPanel, Theme.Space.md)
 	label(statsPanel, "T", "City Overview", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
 	statsBody =
-		label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -80), UDim2.new(0, 0, 0, 30))
+		label(statsPanel, "Body", "Waiting for simulation tick…", UDim2.new(1, 0, 1, -80), UDim2.fromOffset(0, 30))
 	statsBody.TextColor3 = Theme.Colors.textDim
 	statsBody.TextWrapped = true
 	statsBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2941,11 +4594,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Infrastructure panel
 	------------------------------------------------------------------
-	infraPanel = panel(gui, "Infra", UDim2.new(0, 360, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	infraPanel = panel(gui, "Infra", UDim2.fromOffset(360, 460), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	infraPanel.Visible = false
 	Theme.applyPadding(infraPanel, Theme.Space.md)
 	label(infraPanel, "T", "Infrastructure", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	infraBody = label(infraPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -84), UDim2.new(0, 0, 0, 28))
+	infraBody = label(infraPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -84), UDim2.fromOffset(0, 28))
 	infraBody.TextColor3 = Theme.Colors.textDim
 	infraBody.TextWrapped = true
 	infraBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -2956,27 +4609,27 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	ovP.Position = UDim2.new(0, 0, 1, -46)
 	ovP.MouseButton1Click:Connect(function()
 		if overlayKind == "Power" then
-			setOverlay(nil)
+			viewCtl.setOverlay(nil)
 		else
-			setOverlay("Power")
+			viewCtl.setOverlay("Power")
 		end
 	end)
 	local ovW = button(infraPanel, "OvW", "Overlay W", UDim2.fromOffset(84, Theme.Target.minTouch))
 	ovW.Position = UDim2.new(0, 88, 1, -46)
 	ovW.MouseButton1Click:Connect(function()
 		if overlayKind == "Water" then
-			setOverlay(nil)
+			viewCtl.setOverlay(nil)
 		else
-			setOverlay("Water")
+			viewCtl.setOverlay("Water")
 		end
 	end)
 	local ovS = button(infraPanel, "OvS", "Overlay S", UDim2.fromOffset(84, Theme.Target.minTouch))
 	ovS.Position = UDim2.new(0, 176, 1, -46)
 	ovS.MouseButton1Click:Connect(function()
 		if overlayKind == "Sewage" then
-			setOverlay(nil)
+			viewCtl.setOverlay(nil)
 		else
-			setOverlay("Sewage")
+			viewCtl.setOverlay("Sewage")
 		end
 	end)
 	local closeI = button(infraPanel, "Close", "X", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
@@ -2984,37 +4637,71 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	closeI.MouseButton1Click:Connect(function()
 		infraOpen = false
 		infraPanel.Visible = false
-		clearOverlay()
+		viewCtl.clearOverlay()
 	end)
 
 	------------------------------------------------------------------
 	-- Traffic / transit panel
 	------------------------------------------------------------------
-	trafficPanel =
-		panel(gui, "Traffic", UDim2.new(0, 380, 0, 480), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	trafficPanel = panel(
+		gui,
+		"Traffic",
+		UDim2.fromOffset(380, 480),
+		UDim2.fromOffset(12, Theme.Layout.topBarHeight + Theme.Space.md)
+	)
 	trafficPanel.Visible = false
 	Theme.applyPadding(trafficPanel, Theme.Space.md)
 	label(trafficPanel, "T", "Traffic & Transit", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	trafficBody =
-		label(trafficPanel, "Body", "Waiting for simulation…", UDim2.new(1, 0, 1, -84), UDim2.new(0, 0, 0, 28))
+	local trafficScroll = Components.scrollArea(trafficPanel, "Details", UDim2.new(1, 0, 1, -80))
+	trafficScroll.Position = UDim2.fromOffset(0, 28)
+	quickHud.trafficDetails = trafficScroll
+	local focusRoad =
+		button(trafficPanel, "FocusRoad", "Inspect busiest road", UDim2.new(1, 0, 0, Theme.Target.minTouch))
+	focusRoad.Position = UDim2.fromOffset(0, 28)
+	focusRoad.Visible = false
+	quickHud.trafficHotspotButton = focusRoad
+	focusRoad.Activated:Connect(function()
+		local hotspot = lastState and lastState.traffic and lastState.traffic.hotspot
+		if not hotspot or hotspot.congestion <= 0 then
+			return
+		end
+		trafficOpen = false
+		trafficPanel.Visible = false
+		CameraController.focusOn(GridUtil.gridToWorld(hotspot.x, hotspot.z, Config.MAP_HEIGHT))
+		PlacementController.inspectAt(hotspot.x, hotspot.z)
+	end)
+	trafficBody = label(trafficScroll, "Body", "Waiting for simulation…", UDim2.new(1, -8, 0, 0))
+	trafficBody.AutomaticSize = Enum.AutomaticSize.Y
 	trafficBody.TextColor3 = Theme.Colors.textDim
 	trafficBody.TextWrapped = true
 	trafficBody.TextYAlignment = Enum.TextYAlignment.Top
 	trafficBody.Font = Theme.Font.mono
 	trafficBody.TextSize = Theme.TextSize.sm
 
-	local ovT = button(trafficPanel, "OvT", "Traffic Overlay", UDim2.fromOffset(130, Theme.Target.minTouch))
+	local ovT = button(
+		trafficPanel,
+		"OvT",
+		"Traffic Overlay",
+		UDim2.new(0.5, -Theme.Target.minTouch / 2 - 8, 0, Theme.Target.minTouch)
+	)
 	ovT.Position = UDim2.new(0, 0, 1, -46)
 	ovT.MouseButton1Click:Connect(function()
 		if trafficOverlayOn then
-			clearTrafficOverlay()
+			viewCtl.clearTrafficOverlay()
 		else
-			clearOverlay()
-			setTrafficOverlay(true)
+			viewCtl.clearOverlay()
+			viewCtl.setTrafficOverlay(true)
 		end
 	end)
-	local clearDraft = button(trafficPanel, "ClearDraft", "Clear draft", UDim2.fromOffset(110, Theme.Target.minTouch))
-	clearDraft.Position = UDim2.new(0, 138, 1, -46)
+	local clearDraft = button(
+		trafficPanel,
+		"ClearDraft",
+		"Clear draft",
+		UDim2.new(0.5, -Theme.Target.minTouch / 2 - 8, 0, Theme.Target.minTouch)
+	)
+	clearDraft.Position = UDim2.new(0.5, -Theme.Target.minTouch / 2 - 3, 1, -46)
+	clearDraft.TextWrapped = true
+	ovT.TextWrapped = true
 	clearDraft.MouseButton1Click:Connect(function()
 		PlacementController.clearRouteDraft()
 		Notify.push("Route draft cleared", "info")
@@ -3024,13 +4711,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	closeT.MouseButton1Click:Connect(function()
 		trafficOpen = false
 		trafficPanel.Visible = false
-		clearTrafficOverlay()
+		viewCtl.clearTrafficOverlay()
 	end)
 
 	------------------------------------------------------------------
 	-- Help
 	------------------------------------------------------------------
-	helpPanel = panel(gui, "Help", UDim2.new(0, 400, 0, 440), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+	helpPanel = panel(gui, "Help", UDim2.fromOffset(400, 440), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	helpPanel.Visible = false
 	Theme.applyPadding(helpPanel, Theme.Space.md)
 	label(helpPanel, "T", "Controls & Help", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
@@ -3045,7 +4732,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			"Top bar shows real treasury, income, expenses, population, and day.",
 		}, "\n"),
 		UDim2.new(1, 0, 1, -84),
-		UDim2.new(0, 0, 0, 28)
+		UDim2.fromOffset(0, 28)
 	)
 	helpBody.TextColor3 = Theme.Colors.textDim
 	helpBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -3087,7 +4774,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	loadingOverlay.Parent = gui
 	loadingLabel = Instance.new("TextLabel")
 	loadingLabel.Size = UDim2.new(0.6, 0, 0, 40)
-	loadingLabel.Position = UDim2.new(0.2, 0, 0.45, 0)
+	loadingLabel.Position = UDim2.fromScale(0.2, 0.45)
 	loadingLabel.BackgroundTransparency = 1
 	loadingLabel.Font = Theme.Font.bold
 	loadingLabel.TextSize = Theme.TextSize.xl or 22
@@ -3110,7 +4797,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	------------------------------------------------------------------
 	-- Tutorial banner
 	------------------------------------------------------------------
-	local tutorialBanner = panel(gui, "Tutorial", UDim2.fromOffset(476, 128), UDim2.new(), true)
+	local tutorialBanner = panel(
+		gui,
+		"Tutorial",
+		UDim2.fromOffset(304, 114),
+		UDim2.new(1, -Theme.Space.md, 0, Theme.Layout.topBarHeight + 12),
+		true
+	)
 	local draftPanel = panel(gui, "PlacementDraft", UDim2.fromOffset(288, 60), UDim2.new(0.5, 0, 1, -92), true)
 	draftPanel.AnchorPoint = Vector2.new(0.5, 1)
 	draftPanel.Visible = false
@@ -3121,22 +4814,23 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	confirmDraft.Position = UDim2.new(0.4, 4, 0, 0)
 	cancelDraft.Activated:Connect(PlacementController.cancelTouchDraft)
 	confirmDraft.Activated:Connect(PlacementController.confirmTouchDraft)
-	tutorialBanner.AnchorPoint = Vector2.new(0.5, 1)
+	tutorialBanner.AnchorPoint = Vector2.new(1, 0)
 	tutorialBanner.Visible = false
-	Theme.applyPadding(tutorialBanner, Theme.Space.md)
-	local tutorialTitle = label(tutorialBanner, "Title", "", UDim2.new(1, 0, 0, 22))
+	Theme.applyPadding(tutorialBanner, Theme.Space.sm)
+	local tutorialTitle = label(tutorialBanner, "Title", "", UDim2.new(1, 0, 0, 20))
 	tutorialTitle.Font = Theme.Font.bold
-	local tutorialLabel = label(tutorialBanner, "Instructions", "", UDim2.new(1, 0, 0, 36), UDim2.fromOffset(0, 22))
+	local tutorialLabel = label(tutorialBanner, "Instructions", "", UDim2.new(1, 0, 0, 32), UDim2.fromOffset(0, 20))
 	tutorialLabel.TextWrapped = true
 	tutorialLabel.TextYAlignment = Enum.TextYAlignment.Top
-	tutorialLabel.TextSize = Theme.TextSize.sm
+	tutorialLabel.TextSize = Theme.TextSize.xs
 	tutorialLabel.TextColor3 = Theme.Colors.textSecondary
-	local skipTut = button(tutorialBanner, "Skip", "Skip guide", UDim2.fromOffset(96, 44))
+	local skipTut = button(tutorialBanner, "Skip", "Skip", UDim2.fromOffset(62, 44))
 	skipTut.Position = UDim2.new(0, 0, 1, -44)
-	local nextTut = Components.button(tutorialBanner, "Action", "Continue", UDim2.fromOffset(152, 44), "primary")
-	nextTut.Position = UDim2.new(1, -152, 1, -44)
-	local visit = Components.button(tutorialBanner, "Visit", "Visit your first building", UDim2.fromOffset(176, 44))
-	visit.Position = UDim2.fromOffset(104, 0) + UDim2.new(0, 0, 1, -44)
+	local nextTut = Components.button(tutorialBanner, "Action", "Continue", UDim2.fromOffset(122, 44), "primary")
+	nextTut.Position = UDim2.new(1, -122, 1, -44)
+	nextTut.TextTruncate = Enum.TextTruncate.AtEnd
+	local visit = Components.button(tutorialBanner, "Visit", "Visit home", UDim2.fromOffset(86, 44))
+	visit.Position = UDim2.new(0, 68, 1, -44)
 	visit.Visible = false
 	local visitUsed = false
 	local function findVisitDoor(): Attachment?
@@ -3203,27 +4897,18 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	local readingReport = false
 	local function refreshTutorial()
-		local dock = constructionDock
-		local contextOpen = dock ~= nil and dock.context.Visible
-		local contextHeight = if contextOpen then Theme.Layout.contextPanelHeight + Theme.Space.sm else 0
-		local offset = Theme.Layout.toolbarHeight
-			+ math.max(Theme.Layout.dockBottomPad, Theme.Space.lg)
-			+ Theme.Space.md
-			+ contextHeight
-		local shortLandscape = gui.AbsoluteSize.Y < 440 and gui.AbsoluteSize.X >= 560
-		tutorialBanner.AnchorPoint = Vector2.new(if shortLandscape then 0 else 0.5, 1)
-		tutorialBanner.Position =
-			UDim2.new(if shortLandscape then 0 else 0.5, if shortLandscape then 12 else 0, 1, -offset)
-		tutorialBanner.Size = UDim2.fromOffset(if shortLandscape then 292 else 476, 128)
-		local fitsAboveContext = not contextOpen
-			or gui.AbsoluteSize.Y
-				>= offset + tutorialBanner.Size.Y.Offset + Theme.Layout.topBarHeight + Theme.Space.md
+		local narrow = gui.AbsoluteSize.X < 560 or gui.AbsoluteSize.Y < 460
+		tutorialBanner.AnchorPoint = Vector2.new(1, 0)
+		tutorialBanner.Position = UDim2.new(1, -Theme.Space.md, 0, Theme.Layout.topBarHeight + 12)
+		tutorialBanner.Size = UDim2.fromOffset(if narrow then 272 else 304, 114)
+		local railDrawer = gui:FindFirstChild("RailLinesDrawer")
+		local railDrawerOpen = railDrawer ~= nil and railDrawer:IsA("GuiObject") and railDrawer.Visible
 		tutorialBanner.Visible = tutorialVisible
 			and GameplayModeController.isManager()
 			and not readingReport
-			and fitsAboveContext
 			and not draftPanel.Visible
 			and not menu.Visible
+			and not railDrawerOpen
 			and not (viewsToolbar and viewsToolbar.Visible)
 		if not tutorialBanner.Visible then
 			return
@@ -3232,13 +4917,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		local state = lastState
 		visit.Visible = not visitUsed and state ~= nil and state.aggregates.residentialBuildings > 0
 
-		local narrow = gui.AbsoluteSize.X < 500 or gui.AbsoluteSize.Y < 440
-		skipTut.Text = if narrow then "Skip" else "Skip guide"
-		skipTut.Size = UDim2.fromOffset(if narrow then 52 else 96, 44)
-		visit.Text = if narrow then "Visit home" else "Visit your first building"
-		visit.Size = UDim2.fromOffset(if narrow then 84 else 176, 44)
-		visit.Position = UDim2.new(0, skipTut.Size.X.Offset + 8, 1, -44)
-		nextTut.Size = UDim2.fromOffset(if narrow then 108 else 152, 44)
+		skipTut.Text = "Skip"
+		skipTut.Size = UDim2.fromOffset(if narrow then 54 else 62, 44)
+		visit.Text = if narrow then "Home" else "Visit home"
+		visit.Size = UDim2.fromOffset(if narrow then 76 else 86, 44)
+		visit.Position = UDim2.new(0, skipTut.Size.X.Offset + 6, 1, -44)
+		local nextW = if visit.Visible then (if narrow then 112 else 122) else (if narrow then 140 else 152)
+		nextTut.Size = UDim2.fromOffset(nextW, 44)
 		nextTut.AnchorPoint = Vector2.new(1, 0)
 		nextTut.Position = UDim2.new(1, 0, 1, -44)
 		local utilities = state and state.utilities
@@ -3267,12 +4952,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			action = "Select road"
 		elseif step == 1 then
 			title = "Zone for homes"
-			instructions = "Paint residential lots directly alongside your road."
+			instructions = "Drag along your road to zone homes. Bright tiles have road access."
 			tutorialTool = "ZoneResidential"
 			action = "Select homes"
 		elseif step == 2 then
 			title = "Watch your first home"
-			instructions = "Homes grow on lots beside a road. Check that the simulation is running."
+			instructions =
+				"Homes grow beside roads while the simulation runs. Add a road next to any pale lots you want to develop."
 			action = "Waiting for growth"
 		elseif step == 3 then
 			title = "Connect electricity"
@@ -3375,13 +5061,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Settings panel (Phase 10 visuals)
 	------------------------------------------------------------------
 	settingsPanel =
-		panel(gui, "Settings", UDim2.new(0, 360, 0, 560), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+		panel(gui, "Settings", UDim2.fromOffset(360, 560), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	settingsPanel.Visible = false
 	Theme.applyPadding(settingsPanel, Theme.Space.md)
 	local settingsTitle = label(settingsPanel, "T", "Settings", UDim2.new(1, -90, 0, 22))
 	settingsTitle.Font = Theme.Font.bold
 	local versionLabel =
-		label(settingsPanel, "Version", "v" .. ReleaseConfig.VERSION, UDim2.new(0, 90, 0, 20), UDim2.new(1, -90, 0, 0))
+		label(settingsPanel, "Version", "v" .. ReleaseConfig.VERSION, UDim2.fromOffset(90, 20), UDim2.new(1, -90, 0, 0))
 	versionLabel.TextXAlignment = Enum.TextXAlignment.Right
 	versionLabel.TextColor3 = Theme.Colors.textDim
 	local settingsScroll = Components.scrollArea(settingsPanel, "SettingsScroll", UDim2.new(1, 0, 1, -112))
@@ -3404,7 +5090,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 	local function settingsRow(name: string, y: number, caption: string, onClick: (TextButton) -> ()): TextButton
 		local btn = button(settingsScroll, name, caption, UDim2.new(1, 0, 0, 44))
-		btn.Position = UDim2.new(0, 0, 0, y + 48)
+		btn.Position = UDim2.fromOffset(0, y + 48)
 		btn.Activated:Connect(function()
 			onClick(btn)
 		end)
@@ -3501,7 +5187,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local rebuildFurn = settingsRow("RebuildFurn", 384, "Rebuild street furniture", function()
+	settingsRow("RebuildFurn", 384, "Rebuild street furniture", function()
 		task.spawn(function()
 			local ok, result = pcall(function()
 				return remotes.RebuildStreetFurniture:InvokeServer()
@@ -3513,14 +5199,13 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		end)
 	end)
 
-	local saveBtn = settingsRow("SaveNow", 432, "Save city now", function()
-		task.spawn(function()
-			local result = remotes.RequestManualSave:InvokeServer()
-			Notify.push((result and result.message) or "Save", if result and result.ok then "success" else "error")
-		end)
+	settingsRow("SaveNow", 432, "Save city now", function()
+		if quickHud.triggerManualSave then
+			quickHud.triggerManualSave()
+		end
 	end)
 
-	local replayTut = settingsRow("ReplayTut", 480, "Replay city guide", function()
+	settingsRow("ReplayTut", 480, "Replay city guide", function()
 		task.spawn(submitTutorial, 0, false, false)
 	end)
 
@@ -3579,11 +5264,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Milestones panel
 	------------------------------------------------------------------
 	milestonesPanel =
-		panel(gui, "Milestones", UDim2.new(0, 380, 0, 460), UDim2.new(0, 12, 0, Theme.Layout.topBarHeight + 148))
+		panel(gui, "Milestones", UDim2.fromOffset(380, 460), UDim2.fromOffset(12, Theme.Layout.topBarHeight + 148))
 	milestonesPanel.Visible = false
 	Theme.applyPadding(milestonesPanel, Theme.Space.md)
 	label(milestonesPanel, "T", "City Goals", UDim2.new(1, 0, 0, 22)).Font = Theme.Font.bold
-	milestonesBody = label(milestonesPanel, "Body", "Loading…", UDim2.new(1, 0, 1, -80), UDim2.new(0, 0, 0, 28))
+	milestonesBody = label(milestonesPanel, "Body", "Loading…", UDim2.new(1, 0, 1, -80), UDim2.fromOffset(0, 28))
 	milestonesBody.TextColor3 = Theme.Colors.textDim
 	milestonesBody.TextWrapped = true
 	milestonesBody.TextYAlignment = Enum.TextYAlignment.Top
@@ -3600,23 +5285,23 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	-- Phase 14 Event Center
 	------------------------------------------------------------------
 	eventCenterPanel =
-		panel(gui, "EventCenter", UDim2.new(0, 420, 0, 520), UDim2.new(1, -432, 0, Theme.Layout.topBarHeight + 20))
+		panel(gui, "EventCenter", UDim2.fromOffset(420, 520), UDim2.new(1, -432, 0, Theme.Layout.topBarHeight + 20))
 	eventCenterPanel.Visible = false
 	Theme.applyPadding(eventCenterPanel, Theme.Space.md)
 	label(eventCenterPanel, "T", "Event Center", UDim2.new(1, -70, 0, 22)).Font = Theme.Font.bold
 	eventCenterBody =
-		label(eventCenterPanel, "Sub", "Alerts · incidents · goals", UDim2.new(1, -8, 0, 18), UDim2.new(0, 0, 0, 24))
+		label(eventCenterPanel, "Sub", "Alerts · incidents · goals", UDim2.new(1, -8, 0, 18), UDim2.fromOffset(0, 24))
 	eventCenterBody.TextColor3 = Theme.Colors.textDim
 	eventCenterBody.TextSize = Theme.TextSize.xs
 	eventCenterBody.TextXAlignment = Enum.TextXAlignment.Left
 	local scroll = Instance.new("ScrollingFrame")
 	scroll.Name = "List"
 	scroll.Size = UDim2.new(1, 0, 1, -100)
-	scroll.Position = UDim2.new(0, 0, 0, 48)
+	scroll.Position = UDim2.fromOffset(0, 48)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 4
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.CanvasSize = UDim2.new()
 	scroll.Parent = eventCenterPanel
 	eventCenterList = scroll
 	local closeE = button(eventCenterPanel, "Close", "Close", UDim2.fromOffset(72, Theme.Target.minTouch))
@@ -3637,6 +5322,16 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 
 		refreshTutorial()
 	end)
+	local function watchRailDrawer(inst: Instance)
+		if inst.Name == "RailLinesDrawer" and inst:IsA("GuiObject") then
+			inst:GetPropertyChangedSignal("Visible"):Connect(refreshTutorial)
+		end
+	end
+	local existingRailDrawer = gui:FindFirstChild("RailLinesDrawer")
+	if existingRailDrawer then
+		watchRailDrawer(existingRailDrawer)
+	end
+	gui.ChildAdded:Connect(watchRailDrawer)
 	PlacementController.onNotify(function(msg, kind)
 		Notify.push(msg, kind)
 		refreshConstructionHistory()
@@ -3704,9 +5399,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	remotes.MilestoneUnlocked.OnClientEvent:Connect(function(payload)
 		if typeof(payload) == "table" and payload.title then
 			Feedback.milestone()
-			if typeof(payload.rewardMoney) == "number" and payload.rewardMoney > 0 then
-				Notify.push(tostring(payload.title) .. " earned " .. FormatUtil.money(payload.rewardMoney), "success")
-			end
+			local descText = if typeof(payload.description) == "string"
+				then payload.description
+				else "City milestone achieved!"
+			local rewardNum = if typeof(payload.rewardMoney) == "number" then payload.rewardMoney else nil
+			showCelebration("MILESTONE UNLOCKED", tostring(payload.title), descText, rewardNum, Theme.Colors.warning)
 		end
 	end)
 
@@ -3727,19 +5424,28 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if
-			processed
-			or isTyping()
-			or Keybinds.isCapturing()
-			or input.UserInputType ~= Enum.UserInputType.Keyboard
-			or not GameplayModeController.isManager()
-		then
+		if processed or isTyping() or Keybinds.isCapturing() or input.UserInputType ~= Enum.UserInputType.Keyboard then
 			return
 		end
-		if Keybinds.matches("undo", input.KeyCode) then
+		if input.KeyCode == Enum.KeyCode.S then
+			local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl)
+				or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+				or UserInputService:IsKeyDown(Enum.KeyCode.LeftMeta)
+				or UserInputService:IsKeyDown(Enum.KeyCode.RightMeta)
+			if ctrl then
+				if quickHud.triggerManualSave then
+					quickHud.triggerManualSave()
+				end
+				return
+			end
+		end
+		if not GameplayModeController.isManager() then
+			return
+		end
+		if Keybinds.matches("undo", input.KeyCode) and changeConstructionHistory then
 			changeConstructionHistory(false)
 			return
-		elseif Keybinds.matches("redo", input.KeyCode) then
+		elseif Keybinds.matches("redo", input.KeyCode) and changeConstructionHistory then
 			changeConstructionHistory(true)
 			return
 		end
@@ -3823,8 +5529,15 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 			if open and lastState then
 				refreshInfraText(lastState)
 			end
-		elseif Keybinds.matches("views", input.KeyCode) then
-			if viewsToolbar then
+		elseif Keybinds.matches("views", input.KeyCode) or input.KeyCode == Enum.KeyCode.I then
+			if infoViewsDrawer then
+				local open = not infoViewsDrawer.isVisible()
+				closePanels()
+				infoViewsDrawer.setVisible(open)
+				if open and lastState then
+					infoViewsDrawer.update(lastState)
+				end
+			elseif viewsToolbar then
 				viewsToolbar.Visible = not viewsToolbar.Visible
 			end
 		elseif Keybinds.matches("services", input.KeyCode) then
@@ -3851,23 +5564,45 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		top.Visible = not ridingTrain
 		local manager = GameplayModeController.isManager()
 		local showDemand = width >= 880 and height >= 480
-		local inlineSpeed = width >= 990
-		local inlineCity = width >= 660
-		local inlineWeather = width >= 1060
-		demandPanel.Visible = manager
-			and showDemand
-			and not readingReport
-			and not menu.Visible
-			and not inspectVisible
-			and not (growthDetailsPanel and growthDetailsPanel.Visible)
+		local compact, inlineCity, inlineWeather, inlineSpeed =
+			require(ReplicatedStorage.Shared.CityDashboardRules).hudLayout(width)
+		local trayOpen = constructionDock ~= nil and constructionDock.getActiveCategory() ~= nil
+		if demandPanel then
+			demandPanel.Visible = manager
+				and showDemand
+				and not (width < 1240 and trayOpen)
+				and not readingReport
+				and not menu.Visible
+				and not inspectVisible
+				and not (cityEconomyPanel and cityEconomyPanel.isOpen())
+				and not (infoViewsDrawer and infoViewsDrawer.isVisible())
+				and not (growthDetailsPanel and growthDetailsPanel.Visible)
+		end
+		if cityLevelUI.panel and demandPanel then
+			cityLevelUI.panel.Visible = demandPanel.Visible
+		end
+		if pulsePanel and demandPanel then
+			pulsePanel.Visible = demandPanel.Visible and height >= 560
+		end
+		if infoViewsButton then
+			infoViewsButton.Visible = manager and not ridingTrain
+		end
 		demandShortcut.Visible = manager and not showDemand
+		topContent.Visible = not compact
+		compactTop.Visible = compact
+		moneySeg.Parent = if compact then menuScroll else topContent
+		demoSeg.Parent = if compact then menuScroll else topContent
+		moneySeg.LayoutOrder = if compact then 5 else 3
+		demoSeg.LayoutOrder = if compact then 6 else 5
+		moneySeg.Size = UDim2.fromOffset(0, if compact then 52 else 48)
+		demoSeg.Size = moneySeg.Size
 
-		citySeg.Size = UDim2.new(0, 0, if inlineCity then 1 else 0, if inlineCity then 0 else 52)
+		citySeg.Size = UDim2.fromOffset(0, if inlineCity then 48 else 52)
 		citySeg.Parent = if inlineCity then topContent else menuScroll
-		timeSeg.Size = UDim2.new(0, 0, if inlineWeather then 1 else 0, if inlineWeather then 0 else 52)
+		timeSeg.Size = UDim2.fromOffset(0, if inlineWeather then 48 else 52)
 		timeSeg.Parent = if inlineWeather then topContent else menuScroll
 		if happinessCell then
-			happinessCell.Parent = if inlineCity then demoSeg else timeSeg
+			happinessCell.Parent = if inlineCity or compact then demoSeg else timeSeg
 		end
 		speedCluster.Parent = if inlineSpeed then topContent else menuScroll
 		citySeg.LayoutOrder = if inlineCity then 1 else 4
@@ -3892,6 +5627,12 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		if viewsToolbar and not visible then
 			viewsToolbar.Visible = false
 		end
+		if not visible and infoViewsDrawer then
+			infoViewsDrawer.setVisible(false)
+		end
+		if not visible and cityEconomyPanel then
+			cityEconomyPanel.close()
+		end
 		updateHudLayout()
 	end
 	GameplayModeController.onModeChanged(function(mode)
@@ -3899,6 +5640,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		refreshTutorial()
 	end)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateHudLayout)
+	if constructionDock then
+		constructionDock.onCategoryChanged(function()
+			updateHudLayout()
+		end)
+	end
 	if Players.LocalPlayer then
 		Players.LocalPlayer:GetAttributeChangedSignal("RidingTrainId"):Connect(updateHudLayout)
 	end
@@ -3916,6 +5662,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		milestonesPanel,
 		inspectPanel,
 	}
+	if districtDashboard then
+		table.insert(reports, districtDashboard.frame)
+	end
 	local function refreshReportLayout()
 		readingReport = false
 		for _, report in reports do
@@ -3947,7 +5696,9 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	menu:GetPropertyChangedSignal("Visible"):Connect(refreshReportLayout)
 	updateHudLayout()
 
-	print("[UIController] City HUD ready")
+	pcall(function()
+		require(ReplicatedStorage.Shared.Log).debug("[UIController] City HUD ready")
+	end)
 end
 
 return UIController

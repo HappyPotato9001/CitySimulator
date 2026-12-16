@@ -2,13 +2,13 @@
 
 Run the persistence and migration cases only in a separate published test experience and disposable test accounts. Do not enable Studio API Services against the production experience or reuse live player keys.
 
-## Ordered RC Studio test sequence (run in this exact order — all Not run)
+## Ordered RC Studio test sequence
 
 Do not recommend or open public launch until every step below is executed by hand in Roblox Studio / private test experience and marked **Passed**.
 
 | Order | Step | Linked checks | Status |
 |---:|---|---|---|
-| 1 | **Slot and migration tests** (3-slot create/load/isolation, soft delete + 30-day backup/restore, lock contention, failed-load-no-write, legacy v1–v4 + corrupt copy to slot 1, double-run & crash recovery, retained staging metadata) | `SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `DS-3`, `TEXT-1`, `REM-1` | passed |
+| 1 | **Slot and migration tests** (3-slot create/load/isolation, soft delete + 30-day backup/restore, lock contention, failed-load-no-write, legacy v1–v4 + corrupt copy to slot 1, double-run & crash recovery, retained staging metadata) | `SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `DS-3`, `TEXT-1`, `REM-1` | Local suites passed. Private round trip still pending. |
 | 2 | **Tower save/load with flag on and off** (`ENABLE_LARGE_BUILDINGS = true`: 2×2 Commercial placement/rotation/frontage/refund + v5 save/load round trip + lazy v4 for ordinary cities; `ENABLE_LARGE_BUILDINGS = false`: v5 tower city refuses load cleanly with zero overwrite) | `TWR-1`, `TWR-2`, `TWR-3` | Not run |
 | 3 | **Entering buildings (desktop, mobile emulator, two clients)** (single-cell R/C entry, prompt + `F` + touch `Enter building` + persistent `Exit`, demolition evacuation, Normal 3/8 and Low 1/4 caps, spawn reuse, save-while-inside; optional `ENABLE_TOWER_INTERIORS = true` lift check) | `Single-cell interiors (Phase 18)` | Not run |
 | 4 | **Host leave** (two clients, one inside a building: host leaves with both successful and failed final saves; verify evacuation, `CitySessionEnded` modal + accurate save-result text, guest read-only lock, failed-save lease retention, and Return to Menu teleport in private published experience) | `MP-1`, `MP-2`, `MP-3`, `SLOT-9` | Not run |
@@ -417,6 +417,8 @@ Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an alre
 | Multi-client & Low tier | Test 2 clients boarding/contending for the cab, driver disconnect evacuation, and Low visual quality caps. | Not run |
 | Freight rail, multi-car consists, bridges & Train Depot | Place a **Train Depot** (`7×14`, `RailDepot`) and elevated bridge over a ground road; spawn **2/3/4-car Commuter/Express** (reversible rear `PowerCar` + passenger seats on 3–4 car consists) and **Freight** trains (`FreightLocomotive` + colored `ContainerFlatcar`s); verify `+25%` `TradeService` freight capacity bonus when running, clean multi-car 60 FPS motion, unobstructed `FreightLocomotive` Cab POV, and zero flag-OFF/v6 regressions. | Not run |
 | 10-train JR fleet catalog & liveries | Open the **Rail Lines** drawer, choose each of the 10 JR models (`E235-0 Yamanote`, `E233-0 Chuo`, `E233-1000 Keihin`, `E235-1000 Yokosuka`, `323 Series Osaka Loop`, `E259 Airport Express`, `E353 Alpine Express`, `N700S Supreme`, `E5 Hayabusa`, `E6 Komachi`) from the grouped selector (`Commuter`, `Limited Express`, `Shinkansen` + two-tone swatch pills & top speed), spawn each on connected track, and verify: **N700S** Dual Supreme Wing nose + 3 cobalt-blue horizontal side stripes; **E235-0** lime-green perimeter front frame + vertical door stripes; **E235-1000** royal-blue & cream bands; **E233 Chuo/Keihin** & **323 Series** sloped fronts + twin upper headlamps; **E259** matte-black upper / pure-white lower / crimson nose cap & roof; **E353** alpine-white / matte-black mask / amethyst-violet waist stripe; **E5** Tokiwa green / pearl-white / Hayate pink wedge needle nose; **E6** Akane crimson / pearl-white / silver wedge needle nose; warm-white/red lamp swaps on reversal; hollow 4-seat `TrailerCar` doors; and unobstructed first-person **Cab POV** forward and reverse on all 5 nose styles. | Not run |
+| Driver cockpit panels, bottom console & aviation windscreen HUD | Board any train as driver (`F`) in `Cab` mode; verify `RailDriverHud` is docked cleanly at **top-center** leaving the bottom 3D **JR glass-cockpit** console completely visible (light-grey composite side walls & ceiling liner, sun visor strip, wide matte glare-shield, **3 live LCDs**: `D-ATC SPEED`, `JR TIMS`, `ROUTE MONITOR`, left-hand T-bar Mascon handle, green Door Pilot Lamp, and red EB button), **Left/Right Cockpit Panels** clear of center, and the transparent **Aviation Windscreen HUD** scrolling speed tape up to `304–320 km/h` with speed-scaled FOV (`70°–88°`), subtle rail vibration, and peripheral speed streaks (`reducedMotion` disables them). Walk inside `TrailerCar` across **E235**, **E5**, and **N700S** to confirm JR moquette seats, white ceiling with LED cove strips, carpeted/tiled floor with yellow door thresholds, composite end bulkheads, and dual over-door LCDs. Toggle `View (V)` to `Orbit`/`Chase`/`Window` and confirm clean camera transitions. | Not run |
+| Driver cockpit panels, bottom console & aviation windscreen HUD | Board any train as driver (`F`) in `Cab` mode; verify `RailDriverHud` is docked cleanly at **top-center** leaving the bottom 3D **JR glass-cockpit** console completely visible (light-grey composite side walls & ceiling liner, sun visor strip, wide matte glare-shield, **3 live LCDs**: `D-ATC SPEED`, `JR TIMS`, `ROUTE MONITOR`, left-hand T-bar Mascon handle, green Door Pilot Lamp, and red EB button), **Left/Right Cockpit Panels** clear of center, and the transparent **Aviation Windscreen HUD** scrolling speed tape up to `304–320 km/h` with speed-scaled FOV (`70°–88°`), subtle rail vibration, and peripheral speed streaks (`reducedMotion` disables them). Walk inside `TrailerCar` across **E235**, **E5**, and **N700S** to confirm JR moquette seats, white ceiling with LED cove strips, carpeted/tiled floor with yellow door thresholds, composite end bulkheads, and dual over-door LCDs. Toggle `View (V)` to `Orbit`/`Chase`/`Window` and confirm clean camera transitions. | Not run |
 
 ## Nighttime visibility & readability — Not run
 
@@ -425,3 +427,156 @@ Run the server-side StudioScaleProbe on a stock R15 dummy and optionally an alre
 | Clear Night & Dusk/Dawn visibility | Let the cycle pass sunset (`17:00–19:00`), night (`22:00–02:00`), and dawn (`05:15–07:00`) in Clear weather; verify `Atmosphere` is cleared, terrain/roads/buildings remain clearly readable without turning pitch black, and `CityStreetLight`/`CityWindowGlow` glow cleanly in both **Manager** and **Citizen** modes. | Not run |
 | Storm / Fog / Heavy Rain readability | Trigger **Fog**, **Storm**, or **Heavy Rain** at midday and at night; verify `Lighting.FogColor`, `FogStart`, `FogEnd` (`>= 650` day / `>= 950` night), and `ExposureCompensation` keep distant structures silhouetted and readable rather than blinding or pitching black. | Not run |
 | Daytime lock (`dayNightEnabled = false`) | Toggle Day/Night off in Settings and verify `ClockTime` locks to `14.5` with clear daytime ambient lighting and night glow turned off. | Not run |
+
+## Building scale and zoning preview
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Street-level scale | Walk past adjacent homes, shops, and factories in Citizen mode. Enter and exit the homes and shops. Check door height, yard space, and roadside paths. | Not run |
+| Upper storeys | Grow or restore level 4 and 5 residential and commercial buildings. Check that upper-floor windows attach to the setback facade and adjacent lots leave a visible gap. | Not run |
+| Zone brush | Drag across a local road, empty land, and existing lots in both directions. Compare the price to the actual charge. Verify pale lots grow after adding a local road, and that a highway gives no frontage. Repeat with touch confirmation. | Not run |
+| Existing city | Open a private test copy with mixed zones and buildings. Confirm their positions, capacities, and balances survive save and reload. | Not run |
+
+## Player-scale release checks
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Walk the streets | Use a default R15 avatar and a wider avatar. Walk a straight street, bend, and intersection. Cross curb seams, enter Citizen mode, and check that the spawn avoids traffic. Repeat after loading a saved city. | Not run |
+| Use civic facilities | Check doorway, room, furniture and bench proportions at a home, shop, school, hospital and hotel. Walk up to the bus shelter, wait on its pad, and check roof clearance. | Not run |
+| Traffic and boarding | Drive a car through an intersection and pass oncoming traffic. Observe buses and trucks on ordinary and elevated roads. Board a commuter and high-speed train at a platform and check clearance through the door and down the aisle. | Not run |
+
+## NPC trips
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Walking and driving | Grow a populated road network with homes and businesses. Check that NPCs animate on connected sidewalks and drivers are visible through vehicle windows at normal quality. Delete a road and check that old walking routes clear. | Not run |
+| Train trip | Connect two station platforms with a passenger service and link each platform to nearby sidewalks. With residents near one end and jobs or shops near the other, look for an NPC walking to a platform, waiting for the doors, riding to the other end, and walking away. | Not run |
+| Train cleanup | Despawn a train with a rider and remove a station with an NPC waiting. Check that the figures clear and human players can still use the seats and board normally. | Not run |
+
+## Neighborhood pilot
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Density | Paint detached homes and apartments on separate streets. Compare models, capacity, utilities and growth. Verify clearing an empty lot allows a different density, and save and reload each type alongside legacy residential lots. | Not run |
+| Sample journeys | Connect homes and shops with sidewalks. Add a faster drive to more distant jobs. Build two passenger stations, a feeder bus to one, and shops near the other. Inspect a walk, a drive, and a bus-to-train transfer through the final walk. Delete the feeder road during a trip and inspect the reported failure or new route. | Not run |
+| Traffic and Transit on phones | At 360 × 640 portrait and 640 × 360 landscape, open Traffic & Transit. Confirm scroll, overlay toggle, clear and close are inside the safe area and meet touch-target size. Change a road or add a stop and verify the diagnostics update. | Not run |
+| Private release | Test guest permissions, save/rejoin, two clients on the same rail platform, and a larger city under MicroProfiler. | Not run |
+
+## Better Streets, Smarter Trips
+
+The local release suite exercises snapping, stop-to-signal changes and phase timing, a full curb with one space, and the change to three spaces after adding a lot. It covers the final walk, parking access loss, a bus-to-train transfer, and schema v4 reload with both a legacy tree and the new lot. The headless trip harness uses a small simulated street and mocked vehicle and rail movement.
+
+A separate Rojo build with `ENABLE_STREETS_PILOT` disabled succeeded. The Traffic & Transit layout calculations fit the panel, scrolling area, and 44-pixel controls at 320 × 568, 360 × 640, and 640 × 360. Roblox rendering and touch behavior still need the device emulator checks below.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Subdivision | Build detached homes, apartments, and shops around a local street, avenue, and pedestrian path. Extend from a road end and snap to a junction. Check touch confirmation, preview cost, blocked lots, and frontage gain or loss before placement or upgrade. | Not run |
+| Queues and parking | Connect a feeder bus to a passenger station. Use a stop sign at a busy junction and inspect the waiting approach. Switch to a light and compare the Traffic & Transit baseline. Fill a curb space, add a lot near shops, and watch someone park and complete the walk. | Not run |
+| Closures and saves | Remove a street while an NPC is driving to a full or newly disconnected lot. Verify rerouting or trip failure, space release, demolition, and save/rejoin with both old zoning and new parking. | Not run |
+| Phone layouts | Open Traffic & Transit and the Roads drawer on 320×568 and 640×360 safe areas. Verify readable previews, scrollable readings, and touch controls. Repeat in a private server with two clients. | Not run |
+
+## Player-Scale Streets & Living Neighborhoods
+
+Local headless suites verify standard & wider R15 doorway/interior/shelter clearances (`tests/StreetVehicleScale.test.luau`, `tests/PlayerScaleRules.test.luau`), deterministic exterior decoration budgets (`tests/Architecture.test.luau`), lot/storey scaling (`tests/CityLotRules.test.luau`), distinct Local/Standard/Avenue/Pedestrian layouts with Avenue medians and approach-aligned crosswalks (`tests/StreetVehicleScale.test.luau`), 6 vehicle kits plus playable car lane fit and 90-degree Bezier turn swept envelopes (`tests/StreetVehicleScale.test.luau`), and feature-flagged `ENABLE_LIVING_NEIGHBORHOODS` dwell + return routines (`Walking`, `Driving + parking`, `Bus + train` / `Train + bus`, continuous inspectability while riding, and flag-off parity in `tests/LivingNeighborhoods.test.luau`, `tests/CitizenTrips.test.luau`, `tests/NeighborhoodTrips.test.luau`). Live Roblox Studio rendering, R15 character collisions, and multiplayer sessions require manual verification below.
+
+`LivingNeighborhoods.test.luau` also checks walking continuously across several sidewalk cells, a stroll from the first occupied home, a visit that preserves its remaining time while paused, recovery when a bus fails to arrive or a train is removed, and six trips recovering from the same street change under the four-search budget.
+
+| Studio / Multiplayer check | What to verify | Status |
+| --- | --- | --- |
+| Street-level neighborhood walk (standard & wider R15) | In Citizen mode (`M`) with both standard R15 and a wider supported R15 avatar, build a neighborhood with detached homes, apartments, commercial shops, and civic buildings along a Local street, Avenue, and Pedestrian path. Walk through every entrance and interior staircase/aisle, and cross a junction crosswalk checking curb seams, canopies, signage, balconies, and furniture clearance. | Not run |
+| Scaled roads, vehicles & train boarding | Verify Compact, Sedan, Van, Truck, Bus, and Citizen-mode cars fit Local/Standard/Avenue lanes, pass oncoming traffic, turn 90-degree corners without clipping curbs or 14.4-stud buildings, park in oriented ParkingLot bays, dwell at BusStops, and board/exit trains cleanly at two connected stations. | Not run |
+| Living NPC routines (`ENABLE_LIVING_NEIGHBORHOODS` ON vs OFF) | With `ENABLE_LIVING_NEIGHBORHOODS = true`, press `C` to inspect and live-track one NPC walking home → shop dwell → return home, one driving and parking → dwelling → driving home, and one transferring Bus → Train → shop dwell → Train → Bus home (including while riding). Verify flag `false` preserves arrival-only trips without dwell/return. | Not run |
+| Resident movement and recovery | Watch a first resident walk along a connected street. In a larger neighborhood, follow several residents through sidewalk waypoints and remove a bus or train service while one waits. Verify movement, the reason shown in the inspector, and recovery along another connected route. Pause the city mid-visit and verify it resumes with time left. | Not run |
+| Existing save & private multiplayer check | Load an existing saved neighborhood (schema v4/v5/v6) and verify zero misplaced buildings, blocked doors, clipped vehicles, or broken routes. Test a private multiplayer server with 2+ clients inspecting citizens, entering/exiting interiors, driving, and riding trains concurrently. | Not run |
+
+## CS2-Style HUD, Info Views & Unified Economy Dashboard
+
+Local headless checks verify `CityDashboardRules` (tax sentiment bands, tax/service steppers, cashflow shares, sorted factor extraction, and all 20 Info View metric summaries under both populated and empty states in `tests/CityDashboardRules.test.luau`). Live Roblox Studio layout, responsiveness, and remote persistence require verification below.
+
+| Studio / Device check | What to verify | Status |
+| --- | --- | --- |
+| Full bottom construction dock | Open all 12 categories (`Select`, `Roads`, `Zoning`, `Power`, `Water`, `Services`, `Transit`, `Parks`, `Districts`, `Landmarks`, `Terrain`, `Bulldoze`) without needing a `"More tools"` submenu; verify `Undo`, `Redo`, and `Walk (M)` contextual header buttons and 44px touch targets on desktop and mobile (`360×640`, `640×360`). | Not run |
+| Bottom-left RCI Demand + Rank & bottom-right CityPulse | Verify vertical R/C/I demand columns grow smoothly upward, clickable Rank pill opens the `Progression` tab, and bottom-right `CityPulse` expands/collapses cleanly without overlapping center city view or construction dock. | Not run |
+| Left Info Views drawer & live legend (`I`) | Click `Info Views (I)` or press `I`; toggle all 20 views across Utilities, Mobility, Planning, Economy, Wellbeing, Services, and Environment; verify live citywide meter, 3-stop color legend, floating pill when drawer closes, and `Clear` button. | Not run |
+| Tabbed City Economy panel | Click Treasury, Happiness, or City menu Budget/Economy/Milestones; test `-1/+1` tax steppers + `Apply Tax Rates`, `-10%/+10%` service funding + Utility meters, Specialization cards + Auto-Trade toggle, Emergency Bond button, and 10-tier Rank + Milestones list. | Not run |
+
+## Character Scale & Building Proportions
+
+Local headless checks verify `PlayerScaleRules.PLAYER_CHARACTER_SCALE = 0.72`, `PlayerScaleRules.scaledAvatarSize`, `fitsAvatar` doorway/interior/shelter clearances against both standard and wide `0.72x` R15 dimensions, matching ambient NPC height (`CITIZEN_BODY_HEIGHT + CITIZEN_HEAD_HEIGHT`), and raised building-to-character height ratios in `tests/StreetVehicleScale.test.luau`, `tests/CityLotRules.test.luau`, and `tests/PlayerScaleRules.test.luau`. Live Roblox Studio rendering and physics require manual verification below.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Scaled R15 spawn & reload (`0.72x`) | Spawn and reset with standard R15 and wider R15 avatars (including accessories/appearance reload); confirm `CityCharacterScale = 0.72` applies without double-scaling and `WalkSpeed = 12.5` / `JumpPower = 42` feel grounded in Citizen mode (`M`) and while sprinting (`Shift`). | Not run |
+| Building-to-character proportions | Walk past Level 1 detached homes, apartments, commercial shops, civic buildings, and the 2×2 Office Tower at street level; confirm doorways (`3.6 × 5.6`), shopfronts, roofs, and ambient NPCs read cleanly to scale beside the `0.72x` character. | Not run |
+| Doorways, interiors & vehicle/train exits | Enter/exit homes, shops, and civic buildings (`F`), drive personal/fleet cars, and ride/exit trains; verify exit clearance box (`scaledAvatarSize(true)`) places the player cleanly outside doors and furniture heights match the `0.72x` character. | Not run |
+
+## Cities: Skylines 2 Mechanics (Upgrades, Seasons, Dev Tree & Policies)
+
+Local headless checks verify modular civic service upgrades across all 10 service kinds ([ServiceUpgradeRules.luau](file:///c:/Users/yuiin/Downloads/CitySimulator/src/shared/ServiceUpgradeRules.luau)), 60-day 4-season climate & temperature cycle ([CitySeasonRules.luau](file:///c:/Users/yuiin/Downloads/CitySimulator/src/shared/CitySeasonRules.luau)), 8-node prerequisite Development Tree & 5 Citywide Policies ([CityDevelopmentRules.luau](file:///c:/Users/yuiin/Downloads/CitySimulator/src/shared/CityDevelopmentRules.luau)), seasonal/policy `CityPulseRules` posts, and additive v4 save round-trip migration ([CitySkylines2Mechanics.test.luau](file:///c:/Users/yuiin/Downloads/CitySimulator/tests/CitySkylines2Mechanics.test.luau)). Live Roblox Studio visuals and multiplayer authority checks require verification below.
+
+| Studio / Multiplayer check | What to verify | Status |
+| --- | --- | --- |
+| Modular civic upgrades | Place Fire Station, Hospital, School, and Waste Facility; click each with **Select**, install both wing and roof modular upgrades from the Inspector, confirm 3D wing annexes/helipad/watchtower appear immediately without clipping roads, and confirm coverage radius, capacity, and upkeep update in Services tab and save/reload. | Not run |
+| 4-season weather & temperature | Watch TopBar Calendar display cycle across **Spring / Summer / Autumn / Winter** with diurnal `°C` swings; verify Winter turns precipitation into light snow flurries, seasonal tint stays crisp day and night, and tourism demand shifts by season. | Not run |
+| Development Tree & Policies | Reach Rank 2+ to earn Development Points + one-time Rank-Up cash grant; open **City Economy -> Progression** to unlock `Priority Bus Lanes` and follow-up nodes (`Intermodal Rail Freight` blocked until prereq met); open **Policies** tab to toggle `Free Public Transit`, `High-Tech Housing`, and `Citywide Recycling`, confirming upkeep/demand/happiness/CityPulse reactions and host-only guest denial. | Not run |
+
+
+## Expanded policies, tech nodes and seasonal events
+
+Local headless checks cover the 12-node tech tree, 8 citywide policies, Earthquake/Heatwave/Cold Snap/Blackout rules (`tests/CitySkylines2Mechanics.test.luau`), 10 zone-building looks per category, 12-train fleet (`tests/RailModelRules.test.luau`), and milestone onboarding hints (`tests/FirstCityRules.test.luau`). Studio checks below remain **Not run**.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Seasonal events & HUD pill | In any season after day 120, watch for Minor Earthquake / Heatwave / Cold Snap / Rolling Blackout notices, active HUD pill below TopBar, tremor/flood markers, reduced building activity + happiness delta, and full recovery when cleared. | Not run |
+| New policies and nodes | Toggle Green Spaces, Night Economy and Energy Saver; unlock the four tier-3 nodes; confirm upkeep, demand and the CityPulse unspent-points tip. | Not run |
+| Expanded buildings, 12 trains & hints | Grow Residential/Commercial/Industrial buildings across all 10 looks (skylight flat roofs, varied awnings, crown spires, sawtooth monitors); spawn Bayliner 400 and Vista 900 in Rail Lines; open Next move / Factors to confirm contextual onboarding tips. | Not run |
+
+## Living Districts & Local Economy
+
+`LocalEconomy.test.luau` runs district painting, the delivery service, road pathfinding, and traffic movement on a 16-stud neighborhood graph with an arterial, detour, detached home, apartments, industry, a shop, and a nearby transit stop. The Market district started with 0 units on shelves and a 2-tick restock wait under its daytime rule at night. After switching to all hours, one van delivered 8 units, the shop sold 1, and the measured stock rose to 7 with a 0-tick wait. The harness also checks a van that waits at a district boundary until morning, a closure with a usable detour, a closure that returns all 8 units to the producer, and a curb policy changing eligible supply from 0 to 5 without closing a parking lot. The save validator covers old schema v4 boundaries and new policy and stock rows under the same schema.
+
+The release script compiled 130 source files, passed all 32 Lune suites, verified both listing PNGs, and rebuilt `CitySimulator.rbxlx`. A separate Rojo build with `ENABLE_LOCAL_ECONOMY = false` also succeeded. Studio Play Solo reached the title menu and created a temporary city. Desktop district creation, paint, draft policies, applying both policies, and the before/after panel worked. On the landscape iPhone 7 preset (667 × 375), the panel fit inside the safe area, scrolled to both policies, and confirmed reversing the delivery policy.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Sample district | Use Districts to paint a rectangle over a detached home, apartments, an arterial, and a shop. Connect a staffed producer and an active bus route. Inspect the district and shop. Check transit proximity, occupied buildings, jobs, and reported stock against the map. | Not run |
+| Targeted change | At night, set daytime deliveries and wait for the shop to run low. Preview and apply all hours. Check the waiting notice, the before/after readings, and the arrival of a van. Repeat with the curb policy and inspect a citizen choosing a lot, walking farther, or switching mode. | Not run |
+| Closure and saves | Delete a road ahead of a van and observe a detour. Remove all alternatives and verify the reason and returned stock. Reload an older city and a city saved with both policies. Save during a delivery and check that rejoining returns in-flight goods to their producer. | Not run |
+| Phone and multiplayer | Verify brush confirmation in both orientations, small-device layout, and 44-pixel controls. In a private two-client test, check independent district brush selections and confirm guests cannot apply policies. | Landscape policy panel verified at 667 × 375. Touch brush, smaller or portrait screens, and multiplayer pending. |
+| Performance | Profile dispatch in a large city. Verify a maximum of four local delivery vehicles and six new dispatch searches per simulation tick. Check the DataStore size with existing large-city fixtures and local inventories. | Not run |
+
+## Junction turn rules
+
+The Lune traffic fixture verifies that a no-left rule changes a two-link trip to four links and reroutes a moving car. Closing the only legal detour reports no path. The fixture checks no-right, clearing a restriction, the old behavior with the flag off, and a stop sign coexisting with a saved restriction. The validator verifies an ordinary v4 save with the same equipment and restriction.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| Turn rules on mouse and touch | Inspect a three-way or four-way junction. Apply No Left Turns and No Right Turns, then Allow All Turns. Verify the selected rule, existing traffic control, and phone scroll layout. | Not run |
+| Bus and truck reroute | Send a bus route and an industrial delivery through the junction. Apply a restriction during the trip. Compare detours, junction queues, and trips before and after. Remove the only bypass and confirm the bus warning and return of undeliverable goods. | Not run |
+| Private permissions and reload | Have the host allow and revoke guest building. Verify that junction edits follow build permission and that restarting restores the rule alongside its signal or stop sign. | Not run |
+
+## Release HUD polish
+
+Local layout tests cover the compact HUD at 320 and 667 pixels and wider layouts at 820, 1024, and 1280 pixels. Check the viewport and controls in Studio before public release.
+
+| Studio check | What to verify | Status |
+| --- | --- | --- |
+| City bar and construction tray | On a phone, check that treasury, residents, and day/speed stay visible. Open the City menu for save status and other metrics. Verify the construction tray retains its title and that Undo, Redo, Walk, Help, and Close remain reachable. | Not run on this build |
+| Traffic report to junction | In a neighborhood with queues, choose **Inspect busiest road** in Traffic & Transit. Verify that the camera and inspector point to the same road. Change a turn rule and compare the before/after readings. | Not run on this build |
+
+## Public lobby and private city servers
+
+The current local release check compiled 143 Luau files, passed all 45 suites, rebuilt the place with Rojo, and verified the listing icon and thumbnail. Roblox Studio did not open a testable window for this build.
+
+`LobbyQueue.test.luau` exercises the routing rules (`isLobby`, FIFO ordering, queue position, stage counts) and `PublicLobbyService` / `LobbyPlaza` with mocked Roblox signals and teleports. It checks all 4 plaza spawns, the pavilion, Grand Fountain, Grand Central Terminal + Departure Board, 4 Departure Gates with `QueuePrompt`, the 6 plaza landmark buildings, water, lighting, and model budget (`<= 550`), along with FIFO order, live `CityLobbyPosition` / `Connecting` attributes, cancellation, a separate reservation request for each player, disconnect cleanup, timeout, retry after a failed teleport, and late-callback rejection.
+
+`LivingNeighborhoods.test.luau` checks home-to-destination walking, adjacent lots sharing road frontage, a school visit, park recreation, a neighborhood stroll, a reroute after a connection changes, and a trip that stops when the destination becomes unreachable. It also exercises driving, parking, a bus-to-train transfer and the reverse trip, and flag-off behavior.
+
+| Check | Expected behavior | Status |
+| --- | --- | --- |
+| Studio lobby preview | With `ENABLE_STUDIO_LOBBY_PREVIEW = true` in a local test copy, spawn in Grand Plaza, walk past Grand Fountain and the 6 flanking buildings to Grand Central Terminal, check Departure Board live text, trigger a Departure Gate `QueuePrompt`, collapse/reopen the queue HUD card, and check phone safe-area layout. | Not run |
+| Two public lobby users | In an isolated published test experience, join the same lobby with two test accounts. Walk into Departure Gates or ready up via UI; verify live `DepartureBoard`, overhead status badge, queue position `#1`/`#2`, separate reserved server IDs, and one player per city. | Not run |
+| Co-op guest arrives first | Start a party and have the guest enter ahead of a slow host. Verify the guest can refresh or return to the lobby, and the arriving party host still chooses a city slot. Repeat with a missing host and confirm a guest can choose their own slot after the 30-second grace period. | Arrival rules passed in Lune. Published transfer pending. |
+| Two-way Return to Lobby | From both the City Title Menu and in-game **City menu -> Lobby** in a published private city server, save automatically for the host and return cleanly to Grand Plaza lobby without losing city progress. | Not run |
+| Delayed lobby transfer failure | Surface a failure after the transfer request starts. Verify the saved-city confirmation reflects a successful save, the retry opens a new attempt, and callbacks from a previous attempt are ignored. Repeat from the title screen and during play. | Attempt matching and save messages passed in Lune. Published transfer pending. |
+| Slot save and rejoin | In a reserved server, create or load a city, build, and save. Leave and rejoin through the lobby. Ready up again and verify the same slot and saved construction load in the new private server. | Not run |

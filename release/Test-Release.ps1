@@ -30,14 +30,26 @@ try {
 
     Invoke-Checked $rojo @('build', 'default.project.json', '-o', 'CitySimulator.rbxlx')
 
-    Add-Type -AssemblyName System.Drawing.Common
+    $drawingLoaded = $false
+    foreach ($assemblyName in @('System.Drawing.Common', 'System.Drawing')) {
+        try {
+            Add-Type -AssemblyName $assemblyName -ErrorAction Stop
+            $drawingLoaded = $true
+            break
+        } catch {
+            continue
+        }
+    }
+    if (-not $drawingLoaded) {
+        throw 'Neither System.Drawing.Common nor System.Drawing could be loaded to verify listing PNGs.'
+    }
     foreach ($asset in @(@{ Name = 'icon.png'; Width = 512; Height = 512 }, @{ Name = 'thumbnail.png'; Width = 1920; Height = 1080 })) {
         $path = (Resolve-Path (Join-Path $PSScriptRoot $asset.Name)).Path
-        $image = [Drawing.Image]::FromFile($path)
+        $image = [System.Drawing.Image]::FromFile($path)
         try {
             if ($image.Width -ne $asset.Width -or $image.Height -ne $asset.Height -or
-                $image.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Png.Guid) {
-                throw "Unexpected format or dimensions for $($asset.Name)."
+                $image.RawFormat.Guid -ne [System.Drawing.Imaging.ImageFormat]::Png.Guid) {
+                throw "Expected $($asset.Name) to be a $($asset.Width)x$($asset.Height) PNG."
             }
             Write-Output "$($asset.Name): $($image.Width) × $($image.Height) PNG."
         } finally {

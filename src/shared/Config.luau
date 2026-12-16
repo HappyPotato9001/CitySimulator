@@ -205,6 +205,7 @@ Config.CAMERA_DEFAULT_DISTANCE = 480
 Config.CAMERA_MIN_PITCH = math.rad(20)
 Config.CAMERA_MAX_PITCH = math.rad(80)
 Config.CAMERA_DEFAULT_PITCH = math.rad(45)
+Config.CAMERA_STREET_PITCH = math.rad(32) -- auto-tilt when zoomed in (CS2 street feel)
 Config.CAMERA_PAN_SPEED = 1.15
 Config.CAMERA_ZOOM_SPEED = 36
 Config.CAMERA_ROTATE_SPEED = 0.005
@@ -213,6 +214,9 @@ Config.CAMERA_EDGE_PAN_SPEED = 240
 Config.CAMERA_BOUNDS_PADDING = 160
 Config.CAMERA_SMOOTHING = 12
 Config.CAMERA_ZOOM_SMOOTHING = 10
+Config.CAMERA_FOV_NEAR = 68 -- close / street
+Config.CAMERA_FOV_FAR = 52 -- bird's-eye
+Config.CAMERA_AUTO_TILT_STRENGTH = 0.22 -- soft CS2 zoom tilt; orbit drag still wins
 
 ----------------------------------------------------------------------
 -- Simulation

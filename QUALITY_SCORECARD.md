@@ -1,6 +1,6 @@
 # Quality and release scorecard
 
-Ratings describe the source and automated evidence verified in this workspace (`0.2.0` RC closeout on `rc/closeout`), not a Roblox Studio certification. All Studio, live DataStore, multiplayer, real-device, and MicroProfiler tests remain **Not run**.
+Ratings describe the source and automated evidence verified in this workspace (`1.0.0` RC), not a Roblox Studio certification. All Studio, live DataStore, multiplayer, real-device, and MicroProfiler tests remain **Not run**.
 
 | Area | Score | Evidence and limits |
 |---|---:|---|
@@ -10,8 +10,8 @@ Ratings describe the source and automated evidence verified in this workspace (`
 | World visuals | 3/5 | Procedural roads/buildings/vehicles with vehicle `Model` pooling, `StreetFurniture` & traffic quality-tier caps, cached window-glow culling, and default-OFF `FacadeStyle` LODs (`BUILDING_VARIANTS.md`); Studio MicroProfiler metrics remain **Not run**. |
 | Accessibility | 2/5 | Colorblind-safe overlay palettes, reduced-motion flash suppression, `CoreUISafeInsets`, `>= 44×44` controls, two-finger touch pan, first-run mobile Low quality default (preserving existing saves), and Settings Gamepad disclosure exist in source; real-device/screen-reader checks remain **Not run**. |
 | Security | 4/5 | Static audit & hardening cover all 69 remotes (58 RFs + 11 REs): recursive payload gate, centralized `worldGate` on all mutating remotes, owner-only default-deny, `RequestManualSave` 10s cooldown, `SetSimSpeed` readiness/session-ended guards, server caps, exclusive slot leases, and fail-closed `TextService` filtering (including legacy saves). Studio multiplayer/fuzz tests (`REM-1`) remain **Not run**. |
-| Documentation | 4/5 | Release runbooks, privacy/data storage notes (retained staging copies + 30-day backups), remote audit, save-key inventory, economy recovery options (`ECONOMY_RECOVERY_PROPOSAL.md`), observer sheet, and ordered 9-step Studio test plan are current and aligned with code (`VERSION = "0.2.0"`). |
-| Release readiness | 2/5 | All automated static, build, and pure-logic gates pass cleanly, all 7 experimental flags default `false`, and Lune save-size measurement shows Large at `14.95%` of 4 MiB; however, **zero** Roblox Studio, live DataStore, multiplayer, phone, or MicroProfiler tests have been executed (**No-Go for public launch** until hand-run Studio checks pass). |
+| Documentation | 4/5 | Release runbooks, privacy/data storage notes (retained staging copies + 30-day backups), remote audit, save-key inventory, economy recovery options (`ECONOMY_RECOVERY_PROPOSAL.md`), observer sheet, and ordered 9-step Studio test plan are current and aligned with code (`VERSION = "1.0.0"`). |
+| Release readiness | 3/5 | Automated gates + production kill-switches are green for a **private test publish**; **No-Go for public launch** until the ordered Studio / DataStore / device matrix is hand-run and marked Passed. |
 
 Studio verification is tracked in `TEST_PLAN.md` and `release/LISTING.md`; every Studio row remains **Not run**. Verified local checks on `rc/closeout`:
 - `git diff --check`: exit `0`.
@@ -21,7 +21,7 @@ Studio verification is tracked in `TEST_PLAN.md` and `release/LISTING.md`; every
 - `.tools/luau-analyze.exe`: **15/15** pure shared modules pass (exit `0`); **79** client/server/Roblox-shared files fail standalone only due to missing Roblox engine type definitions and Rojo require path mapping.
 - **All 8 Lune suites pass (exit `0`):** `FacadeStyle` (90 mappings + 3 groups), `FirstCityRules` (5 groups including mobile Low default), `InteriorRules` (**25** checks), `LargeBuildingRules` (**14** checks), `SaveValidator` (**28** checks including `visualQuality` preservation), `SlotDeletionCore` (**17** checks), `SlotMigrationCore` (**27** checks), `SlotStorageCore` (**28** checks).
 - **Lune synthetic save-size breakdown** (matching `tests/StudioSaveSizeHarness.server.luau`): Small `36,738` B (`0.88%`), Medium `231,784` B (`5.53%`), Large `626,922` B (`14.95%` of `4,194,304` B) — no compaction needed (`SIZE-1` in Studio remains **Not run**).
-- Version `0.2.0` marks source RC verification only, not Roblox Studio release approval.
+- Version `1.0.0` marks source RC verification only, not Roblox Studio public-launch approval.
 
 ## Known issues
 
@@ -45,7 +45,7 @@ Studio verification is tracked in `TEST_PLAN.md` and `release/LISTING.md`; every
 2. **Partial Gamepad support:** Menu navigation, right-stick camera, Citizen walking/driving, and `ButtonX` prompts work; virtual-cursor grid placement/road drag/terrain sculpt remain mouse/keyboard or touch only (explicitly disclosed in Settings and `PUBLISHING.md`).
 3. **Retained migration staging copies & 30-day delete backups:** Intentionally kept in `CitySimulator_City_v1` without auto-purge (`PUBLISHING.md` documents manual cleanup and right-to-erasure key inventory).
 4. **Selene non-bug style warnings (122 remaining outside `deprecated`):** 62 `roblox_manual_fromscale_or_fromoffset`, 45 `unused_variable`, 9 `shadowing`, 4 `empty_if` (comment-only), and 2 `manual_table_clone` — all audited, zero real bugs.
-5. **Single shared host city per server & TTL-based session leases (`90`s):** Architectural baseline for `0.2.0`; if a host's final save fails on leave, the lease intentionally expires naturally rather than stealing early.
+5. **Single shared host city per server & TTL-based session leases (`90`s):** Architectural baseline for `1.0.0`; if a host's final save fails on leave, the lease intentionally expires naturally rather than stealing early.
 6. **Unused `SlotStorageCore.deletedKey` helper:** Retained in `SlotStorageCore.luau` (`SlotDeletionCore.backupKey` is the active <=50-char backup key generator); zero runtime impact.
 
 ## Ordered Studio checks before any public launch

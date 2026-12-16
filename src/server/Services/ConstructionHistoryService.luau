@@ -4,6 +4,15 @@
 	Does not persist across saves. Clears on world load.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -61,7 +70,7 @@ function ConstructionHistoryService.getStatus(): { undo: number, redo: number, u
 	}
 end
 
-function ConstructionHistoryService.undo(player: Player): Types.ActionResult
+function ConstructionHistoryService.undo(_player: Player): Types.ActionResult
 	if #undoStack == 0 then
 		return { ok = false, message = "Nothing to undo" }
 	end
@@ -89,7 +98,7 @@ function ConstructionHistoryService.undo(player: Player): Types.ActionResult
 	}
 end
 
-function ConstructionHistoryService.redo(player: Player): Types.ActionResult
+function ConstructionHistoryService.redo(_player: Player): Types.ActionResult
 	if #redoStack == 0 then
 		return { ok = false, message = "Nothing to redo" }
 	end
@@ -166,7 +175,12 @@ function ConstructionHistoryService.recordRoadPlace(cells: { { x: number, z: num
 	})
 end
 
-function ConstructionHistoryService.recordZonePlace(cells: { { x: number, z: number } }, zoneType: string, cost: number)
+function ConstructionHistoryService.recordZonePlace(
+	cells: { { x: number, z: number } },
+	zoneType: string,
+	cost: number,
+	density: Types.ResidentialDensity?
+)
 	if #cells == 0 then
 		return
 	end
@@ -195,7 +209,7 @@ function ConstructionHistoryService.recordZonePlace(cells: { { x: number, z: num
 				return false
 			end
 			for _, c in copied do
-				ZoningService.restoreZoneCell(c.x, c.z, zoneType)
+				ZoningService.restoreZoneCell(c.x, c.z, zoneType, density)
 			end
 			return true
 		end,
@@ -249,7 +263,7 @@ end
 
 function ConstructionHistoryService.init()
 	ConstructionHistoryService.clear()
-	print("[ConstructionHistoryService] Undo/redo ready (session)")
+	debugLog("[ConstructionHistoryService] Undo/redo ready (session)")
 end
 
 return ConstructionHistoryService

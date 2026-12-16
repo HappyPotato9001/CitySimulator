@@ -4,7 +4,8 @@
 
 	Ownership model:
 	- One shared Workspace city per server.
-	- First joining player becomes session owner; their UserId keys the save.
+	- The party host has first choice of city slot in a reserved city.
+	- Otherwise the first available player chooses; their UserId keys the save.
 	- Guests may build on the shared city; only the owner's DataStore is written.
 	- Session lock (separate DataStore) prevents two servers from overwriting
 	  the same owner save. Stale locks expire after LOCK_TTL_SECONDS without refresh.
@@ -22,6 +23,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Log = require(ReplicatedStorage.Shared.Log)
 local SaveConfig = require(ReplicatedStorage.Shared.SaveConfig)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
+local LobbyQueue = require(ReplicatedStorage.Shared.LobbyQueue)
 local SaveValidator = require(ReplicatedStorage.Shared.SaveValidator)
 local SlotStorageCore = require(ReplicatedStorage.Shared.SlotStorageCore)
 local SlotDataIntegrity = require(ReplicatedStorage.Shared.SlotDataIntegrity)
@@ -50,6 +52,7 @@ local DisasterService = require(script.Parent.DisasterService)
 local TerrainService = require(script.Parent.TerrainService)
 local TrafficControlService = require(script.Parent.TrafficControlService)
 local SupplyChainService = require(script.Parent.SupplyChainService)
+local LocalEconomyService = require(script.Parent.LocalEconomyService)
 local TradeService = require(script.Parent.TradeService)
 local TourismService = require(script.Parent.TourismService)
 local EconomicPolicyService = require(script.Parent.EconomicPolicyService)
@@ -103,6 +106,8 @@ local sessionEnded = false
 local guestBuildAllowed = false
 local activeSlot: number? = nil
 local lobbyPlayer: Player? = nil
+local arrivalHostId: number? = nil
+local arrivalHostDeadline = 0
 local slotSummaryDirty = false
 local activeMigrationState: string? = nil
 local activeMigrationMarker: { sourceKey: string, sourceSchemaVersion: number, copyId: string }? = nil
@@ -435,6 +440,7 @@ local function captureBlob(): Types.SaveBlobV1
 		trafficControls = TrafficControlService.exportState(),
 		economyPolicy = EconomicPolicyService.exportState(),
 		resourceStocks = SupplyChainService.exportState(),
+		localGoods = LocalEconomyService.exportState(),
 		tradeState = TradeService.exportState(),
 		attractions = TourismService.exportState(),
 		attractionNextId = TourismService.getNextId(),
@@ -475,6 +481,7 @@ end
 
 local function clearWorld()
 	TrafficSimulationService.shutdown()
+	LocalEconomyService.restoreState(nil)
 	TransitService.clearAll()
 	TourismService.clearAll()
 	TradeService.clearAll()
@@ -580,6 +587,7 @@ local function applyBlob(blob: Types.SaveBlobV1)
 		PublicServiceService.setWasteBacklog(blob.wasteBacklog)
 	end
 	DistrictService.restoreDistricts(blob.districts)
+	LocalEconomyService.restoreState(blob.localGoods)
 	EnvironmentService.restoreState(blob.environment)
 	MegaProjectService.restoreState(blob.megaProjects, blob.megaNextId)
 	LandscapingService.restoreState(blob.landscaping)
@@ -954,6 +962,30 @@ local function finishReadySession(
 	end
 end
 
+local function claimLobbyHost(player: Player): boolean
+	if lobbyPlayer then
+		return lobbyPlayer == player
+	end
+	if
+		ReleaseConfig.ENABLE_PUBLIC_LOBBY
+		and not IS_STUDIO
+		and game.PrivateServerId ~= ""
+		and game.PrivateServerOwnerId == 0
+	then
+		if not arrivalHostId then
+			arrivalHostId = LobbyQueue.getArrivalHost(player:GetJoinData(), game.GameId, game.PlaceId)
+			if arrivalHostId then
+				arrivalHostDeadline = os.clock() + LobbyQueue.HOST_ARRIVAL_TIMEOUT
+			end
+		end
+		if not LobbyQueue.canClaimCitySlot(player.UserId, arrivalHostId, arrivalHostDeadline, os.clock()) then
+			return false
+		end
+	end
+	lobbyPlayer = player
+	return true
+end
+
 --- Studio / recovery: start a blank playable city so the loading overlay never sticks forever.
 function SaveDataService.beginSession(player: Player, requestedSlot: number?, action: string?): (boolean, string)
 	if not initialized or player.Parent ~= Players then
@@ -976,14 +1008,11 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 		EconomyService.notify(player, "Joined " .. cityName .. " (host: " .. ownerPlayer.Name .. ")", "info")
 		return true, "Joined the host city"
 	end
-	if not requestedSlot or (action ~= "Load" and action ~= "New") then
-		if lobbyPlayer == nil then
-			lobbyPlayer = player
-		end
-		return false, if lobbyPlayer == player then "Choose a city slot" else "Waiting for the host to choose a city"
-	end
-	if lobbyPlayer and lobbyPlayer ~= player then
+	if not claimLobbyHost(player) then
 		return false, "Waiting for the host to choose a city"
+	end
+	if not requestedSlot or (action ~= "Load" and action ~= "New") then
+		return false, "Choose a city slot"
 	end
 	if requestedSlot < 1 or requestedSlot > SlotStorageCore.SLOT_COUNT or requestedSlot % 1 ~= 0 then
 		return false, "Choose one of the available city slots"
@@ -1069,26 +1098,13 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 	if action == "New" and (summaryOccupied or (slotProbe ~= nil and verifiedDeleteTombstone == nil)) then
 		return false, "That slot is occupied. Load it or move it to recovery first."
 	end
-	lobbyPlayer = player
+	if player.Parent ~= Players or lobbyPlayer ~= player or ownerPlayer or loading or sessionEnded then
+		return false, "City selection was interrupted. Refresh your city list and try again."
+	end
 	activeSlot = requestedSlot
 	activeMigrationState = nil
 	activeMigrationMarker = nil
 	activeMigrationCleanup = nil
-	local preloadedIndex = SlotStorageService.getIndex(player)
-	if preloadedIndex then
-		activeMigrationState = preloadedIndex.slots[requestedSlot].migrationState
-		local selectedSummary = preloadedIndex.slots[requestedSlot]
-		if activeMigrationState == "complete" and selectedSummary.stagingKey then
-			activeMigrationCleanup = {
-				copyId = selectedSummary.copyId,
-				copyChecksum = selectedSummary.copyChecksum,
-				copySizeBytes = selectedSummary.copySizeBytes,
-				sourceSchemaVersion = selectedSummary.sourceSchemaVersion,
-				stagingKey = selectedSummary.stagingKey,
-				retained = selectedSummary.retained,
-			}
-		end
-	end
 
 	loading = true
 	loadingPlayer = player
@@ -1129,6 +1145,17 @@ function SaveDataService.beginSession(player: Player, requestedSlot: number?, ac
 		return false, lastMessage
 	end
 	local verifiedSummary = verifiedIndex.slots[requestedSlot]
+	activeMigrationState = verifiedSummary.migrationState
+	if activeMigrationState == "complete" and verifiedSummary.stagingKey then
+		activeMigrationCleanup = {
+			copyId = verifiedSummary.copyId,
+			copyChecksum = verifiedSummary.copyChecksum,
+			copySizeBytes = verifiedSummary.copySizeBytes,
+			sourceSchemaVersion = verifiedSummary.sourceSchemaVersion,
+			stagingKey = verifiedSummary.stagingKey,
+			retained = verifiedSummary.retained,
+		}
+	end
 	if (action == "New" and verifiedSummary.occupied) or (action == "Load" and not verifiedSummary.occupied) then
 		lastMessage = if action == "New"
 			then "That slot became occupied. Refresh and choose Load or Delete."
@@ -1402,11 +1429,8 @@ function SaveDataService.getSlotIndexFor(player: Player): any
 	if ownerPlayer and ownerPlayer ~= player then
 		return { ok = true, isGuest = true, waitingForHost = false }
 	end
-	if lobbyPlayer and lobbyPlayer ~= player then
+	if not claimLobbyHost(player) then
 		return { ok = true, isGuest = true, waitingForHost = true }
-	end
-	if lobbyPlayer == nil then
-		lobbyPlayer = player
 	end
 	if sessionEnded then
 		return {
@@ -1656,6 +1680,9 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 			SaveDataService.endSession(player)
 		elseif lobbyPlayer == player then
 			lobbyPlayer = nil
+			if player.UserId == arrivalHostId then
+				arrivalHostDeadline = 0
+			end
 			sessionEnded = false
 			for _, nextPlayer in Players:GetPlayers() do
 				if nextPlayer ~= player then

@@ -212,7 +212,7 @@ function RailDriverRules.stepTrainPhysics(
 	elseif atpOverLimit then
 		nextSpeed = math.max(limit, curSpeed - brakeRate * 0.65 * clampedDt)
 	elseif thr > 0 and (o.reverser or 1) ~= 0 then
-		local taper = math.clamp(1.0 - 0.55 * (curSpeed / math.max(1, limit)), 0.35, 1.0)
+		local taper = math.clamp(1.0 - 0.32 * (curSpeed / math.max(1, limit)), 0.55, 1.0)
 		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
 		local netAccel = accelRate * thr * taper + gradeAccel
 		nextSpeed = math.clamp(curSpeed + netAccel * clampedDt, 0, limit)

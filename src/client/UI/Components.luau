@@ -258,7 +258,7 @@ end
 function Components.segment(parent: Instance, name: string, height: number?): Frame
 	local f = Instance.new("Frame")
 	f.Name = name
-	f.Size = UDim2.new(0, 0, 1, 0)
+	f.Size = if height then UDim2.fromOffset(0, height) else UDim2.fromScale(0, 1)
 	f.AutomaticSize = Enum.AutomaticSize.X
 	f.BackgroundColor3 = Theme.Colors.bgAlt
 	f.BackgroundTransparency = 0.35
@@ -333,6 +333,15 @@ function Components.setSelected(btn: GuiObject, selected: boolean)
 	btn:SetAttribute("Selected", selected)
 	if btn:IsA("GuiButton") then
 		applyButtonState(btn)
+		local stroke = btn:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Color = if selected then Theme.Colors.accent else Theme.Colors.stroke
+			stroke.Thickness = if selected then Theme.Stroke.strong else Theme.Stroke.hairline
+		end
+		local swatch = btn:FindFirstChild("Swatch")
+		if swatch and swatch:IsA("Frame") then
+			swatch.BackgroundTransparency = if selected then 0 else 0.05
+		end
 	elseif btn:IsA("Frame") then
 		local target = if selected then Theme.Colors.bgActive else Theme.Colors.bgAlt
 		TweenService:Create(btn, Theme.getTween("fast"), { BackgroundColor3 = target }):Play()
@@ -596,7 +605,7 @@ function Components.tabs(
 		end
 	end
 	for index, item in items do
-		local button = Components.button(root, item, item, UDim2.new(0, 0, 0, Theme.Target.minTouch))
+		local button = Components.button(root, item, item, UDim2.fromOffset(0, Theme.Target.minTouch))
 		button.AutomaticSize = Enum.AutomaticSize.X
 		button.LayoutOrder = index
 		buttons[item] = button
@@ -702,7 +711,7 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 		img.Name = "Icon"
 		img.BackgroundTransparency = 1
 		img.Size = UDim2.new(1, -12, 1, if opts.caption then -20 else -12)
-		img.Position = UDim2.new(0, 6, 0, 4)
+		img.Position = UDim2.fromOffset(6, 4)
 		img.Image = imageId
 		img.ScaleType = Enum.ScaleType.Fit
 		img.Parent = btn
@@ -790,7 +799,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	local swatch = Instance.new("Frame")
 	swatch.Name = "Swatch"
 	swatch.Size = UDim2.fromOffset(28, 28)
-	swatch.Position = UDim2.new(0, 8, 0, 8)
+	swatch.Position = UDim2.fromOffset(8, 8)
 	swatch.BackgroundColor3 = opts.swatch or Theme.Colors.bgHover
 	swatch.BorderSizePixel = 0
 	Theme.applyCorner(swatch, Theme.Radius.sm)
@@ -809,7 +818,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	title.Name = "Title"
 	title.BackgroundTransparency = 1
 	title.Size = UDim2.new(1, -44, 0, 16)
-	title.Position = UDim2.new(0, 40, 0, 6)
+	title.Position = UDim2.fromOffset(40, 6)
 	title.Font = Theme.Font.medium
 	title.TextSize = Theme.TextSize.sm
 	title.TextColor3 = Theme.Colors.text
@@ -822,7 +831,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	cost.Name = "Cost"
 	cost.BackgroundTransparency = 1
 	cost.Size = UDim2.new(1, -44, 0, 14)
-	cost.Position = UDim2.new(0, 40, 0, 24)
+	cost.Position = UDim2.fromOffset(40, 24)
 	cost.Font = Theme.Font.mono
 	cost.TextSize = Theme.TextSize.caption
 	cost.TextXAlignment = Enum.TextXAlignment.Left
@@ -881,7 +890,7 @@ function Components.windowTitle(parent: Frame, title: string, onClose: (() -> ()
 
 	if onClose then
 		local close =
-			Components.button(bar, "Close", "✕", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
+			Components.button(bar, "Close", "X", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
 		close.Position = UDim2.new(1, -Theme.Target.minTouch, 0, 0)
 		close.TextSize = Theme.TextSize.sm
 		close.MouseButton1Click:Connect(onClose)
@@ -900,7 +909,7 @@ function Components.scrollGrid(parent: Instance, name: string, size: UDim2, cell
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 4
 	scroll.ScrollBarImageColor3 = Theme.Colors.strokeStrong
-	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	scroll.CanvasSize = UDim2.new()
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.Parent = parent
 

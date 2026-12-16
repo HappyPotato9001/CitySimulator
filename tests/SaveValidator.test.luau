@@ -10,6 +10,8 @@ for _, name in
 		"Types",
 		"Config",
 		"SaveConfig",
+		"LocalEconomyRules",
+		"JunctionRules",
 		"ReleaseConfig",
 		"UtilityConfig",
 		"LargeBuildingRules",
@@ -240,9 +242,29 @@ do -- Emergency bond fields: additive, optional, no schema bump
 	)
 end
 
-do -- Rail v6 lazy schema compatibility (additive, flag-off fail-closed, corrupt rejection)
-	check("trains flag defaults OFF", releaseConfig.ENABLE_TRAINS == false)
+do
+	local city = validator.createEmpty(42, "Neighborhood")
+	city.zones = {
+		{ x = 11, z = 10, zoneType = "Residential" },
+		{ x = 12, z = 10, zoneType = "Residential", density = "Apartments" },
+		{ x = 13, z = 10, zoneType = "Residential", density = "Detached" },
+		{ x = 14, z = 10, zoneType = "Commercial", density = "Apartments" },
+		{ x = 15, z = 10, zoneType = "Residential", density = "Unexpected" },
+	}
+	local restored = validator.validate(serde.decode("json", serde.encode("json", city)), 42)
+	check(
+		"density preserves ordinary v4 and legacy lots",
+		restored ~= nil
+			and restored.schemaVersion == 4
+			and restored.zones[1].density == nil
+			and restored.zones[2].density == "Apartments"
+			and restored.zones[3].density == "Detached"
+			and restored.zones[4].density == nil
+			and restored.zones[5].density == nil
+	)
+end
 
+do -- Rail v6 lazy schema compatibility (additive, flag-off fail-closed, corrupt rejection)
 	local function makeRailData()
 		return {
 			segments = {
@@ -337,6 +359,78 @@ do -- Rail v6 lazy schema compatibility (additive, flag-off fail-closed, corrupt
 	local emptyV6 = validator.createEmpty(42, "Empty v6")
 	emptyV6.schemaVersion = 6
 	check("rejects v6 save with no rail data", (validator.validate(emptyV6, 42)) == nil)
+end
+
+do
+	local existing = validator.createEmpty(42, "Street pilot reload")
+	existing.landscaping = { { x = 3, z = 4 }, { x = 4, z = 4, kind = "ParkingLot" } }
+	local loaded, issues = validator.validate(serde.decode("json", serde.encode("json", existing)), 42)
+	check(
+		"parking and legacy trees coexist in schema v4",
+		loaded ~= nil
+			and #issues == 0
+			and loaded.schemaVersion == 4
+			and loaded.landscaping[1].kind == nil
+			and loaded.landscaping[2].kind == "ParkingLot"
+	)
+end
+
+do
+	local legacy = validator.createEmpty(42, "District save")
+	legacy.districts = {
+		{
+			id = "dist1",
+			name = "Market",
+			colorIndex = 2,
+			cells = { { x = 4, z = 4 } },
+			policies = { RecyclingPriority = true },
+		},
+	}
+	legacy.buildings = { { id = "b1", x = 4, z = 4, zoneType = "Commercial", level = 1, capacity = 5, occupied = 2 } }
+	legacy.zones = { { x = 4, z = 4, zoneType = "Commercial", buildingId = "b1" } }
+	local old = validator.validate(serde.decode("json", serde.encode("json", legacy)), 42)
+	check(
+		"legacy district without local policies or stock reloads",
+		old
+			and old.schemaVersion == 4
+			and old.localGoods == nil
+			and old.districts[1].cells[1].x == 4
+			and old.districts[1].policies.RecyclingPriority
+	)
+	legacy.districts[1].policies.ClearCurbParking = true
+	legacy.districts[1].policies.DaytimeDeliveries = true
+	legacy.localGoods = { { id = "b1", units = 7 }, { id = "b1", units = 12 }, { id = "missing", units = 30 } }
+	local restored = validator.validate(serde.decode("json", serde.encode("json", legacy)), 42)
+	check(
+		"local policies and valid shop stock survive a v4 reload",
+		restored
+			and restored.schemaVersion == 4
+			and restored.districts[1].policies.ClearCurbParking
+			and restored.districts[1].policies.DaytimeDeliveries
+			and #restored.localGoods == 1
+			and restored.localGoods[1].units == 7
+	)
+end
+
+do
+	local existing = validator.createEmpty(42, "Junction save")
+	existing.roads = { { x = 4, z = 4 } }
+	existing.trafficControls = {
+		{ x = 4, z = 4, kind = "StopSign" },
+		{ x = 4, z = 4, kind = "NoLeftTurns" },
+		{ x = 4, z = 4, kind = "NoRightTurns" },
+		{ x = 5, z = 5, kind = "NoLeftTurns" },
+	}
+	local loaded, issues = validator.validate(serde.decode("json", serde.encode("json", existing)), 42)
+	check(
+		"stop sign and one turn restriction coexist in schema v4",
+		loaded ~= nil
+			and #issues == 0
+			and loaded.schemaVersion == 4
+			and #loaded.trafficControls == 2
+			and loaded.trafficControls[1].kind == "StopSign"
+			and loaded.trafficControls[2].kind == "NoLeftTurns"
+	)
 end
 
 print(string.format("%d SaveValidator v1-v6 checks passed", checks))

@@ -15,6 +15,13 @@ export type SegmentRef = {
 	elevation: number?,
 }
 
+export type StationRef = {
+	anchorX: number,
+	anchorZ: number,
+	heading: number,
+	kind: string?,
+}
+
 export type Point2D = { x: number, z: number, y: number? }
 
 export type Polyline = {
@@ -52,13 +59,65 @@ local function nextCell(x: number, z: number, heading: number, shape: string): (
 	return x + fx, z + fz, heading
 end
 
+local function isStraightLike(shape: string): boolean
+	return shape == "Straight" or shape == "LevelCrossing"
+end
+
 local function areConnected(segA: SegmentRef, segB: SegmentRef): boolean
 	local ax, az, ah = nextCell(segA.x, segA.z, segA.heading, segA.shape)
 	if ax == segB.x and az == segB.z and ah == segB.heading then
 		return true
 	end
 	local bx, bz, bh = nextCell(segB.x, segB.z, segB.heading, segB.shape)
-	return bx == segA.x and bz == segA.z and bh == segA.heading
+	if bx == segA.x and bz == segA.z and bh == segA.heading then
+		return true
+	end
+	-- Allow bidirectional connection between opposing Straight/LevelCrossing tracks along the same axis.
+	if isStraightLike(segA.shape) and isStraightLike(segB.shape) and math.abs(segA.heading - segB.heading) == 180 then
+		if ax == segB.x and az == segB.z then
+			return true
+		end
+		local fax, faz = headingVector(segA.heading)
+		if segA.x - fax == segB.x and segA.z - faz == segB.z then
+			return true
+		end
+	end
+	return false
+end
+
+function RailGraphRules.stationThroughSegments(stations: { StationRef }): { SegmentRef }
+	local out: { SegmentRef } = {}
+	for _, stn in stations do
+		local fx, fz = headingVector(stn.heading)
+		local maxFwd = if stn.kind == "Terminal" then 11 else 13
+		for fwd = 0, maxFwd do
+			table.insert(out, {
+				x = stn.anchorX + fx * fwd,
+				z = stn.anchorZ + fz * fwd,
+				heading = stn.heading,
+				shape = "Straight",
+				elevation = 0,
+			})
+		end
+	end
+	return out
+end
+
+function RailGraphRules.augmentWithStations(segments: { SegmentRef }, stations: { StationRef }): { SegmentRef }
+	local out: { SegmentRef } = {}
+	local occupied: { [string]: boolean } = {}
+	for _, seg in segments do
+		table.insert(out, seg)
+		occupied[seg.x .. "," .. seg.z] = true
+	end
+	for _, stnSeg in RailGraphRules.stationThroughSegments(stations) do
+		local key = stnSeg.x .. "," .. stnSeg.z
+		if not occupied[key] then
+			occupied[key] = true
+			table.insert(out, stnSeg)
+		end
+	end
+	return out
 end
 
 local function nearestSegmentIndex(segments: { SegmentRef }, tx: number, tz: number, maxDist: number): number?

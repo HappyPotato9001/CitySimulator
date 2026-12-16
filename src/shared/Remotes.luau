@@ -91,6 +91,10 @@ export type RemoteMap = {
 	DismissCityEvent: RemoteFunction,
 	ClaimGoal: RemoteFunction,
 	RequestEventCenter: RemoteFunction,
+	UpgradeCivic: RemoteFunction,
+	ToggleCityPolicy: RemoteFunction,
+	UnlockDevelopmentNode: RemoteFunction,
+	ReturnToLobby: RemoteFunction,
 }
 
 local function ensureFolder(): Folder
@@ -215,6 +219,10 @@ function Remotes.initServer(): RemoteMap
 		DismissCityEvent = ensureRemoteFunction(folder, "DismissCityEvent"),
 		ClaimGoal = ensureRemoteFunction(folder, "ClaimGoal"),
 		RequestEventCenter = ensureRemoteFunction(folder, "RequestEventCenter"),
+		UpgradeCivic = ensureRemoteFunction(folder, "UpgradeCivic"),
+		ToggleCityPolicy = ensureRemoteFunction(folder, "ToggleCityPolicy"),
+		UnlockDevelopmentNode = ensureRemoteFunction(folder, "UnlockDevelopmentNode"),
+		ReturnToLobby = ensureRemoteFunction(folder, "ReturnToLobby"),
 	}
 end
 
@@ -295,6 +303,10 @@ function Remotes.getClient(): RemoteMap
 		DismissCityEvent = waitForRemote(folder, "DismissCityEvent", "RemoteFunction") :: RemoteFunction,
 		ClaimGoal = waitForRemote(folder, "ClaimGoal", "RemoteFunction") :: RemoteFunction,
 		RequestEventCenter = waitForRemote(folder, "RequestEventCenter", "RemoteFunction") :: RemoteFunction,
+		UpgradeCivic = waitForRemote(folder, "UpgradeCivic", "RemoteFunction") :: RemoteFunction,
+		ToggleCityPolicy = waitForRemote(folder, "ToggleCityPolicy", "RemoteFunction") :: RemoteFunction,
+		UnlockDevelopmentNode = waitForRemote(folder, "UnlockDevelopmentNode", "RemoteFunction") :: RemoteFunction,
+		ReturnToLobby = waitForRemote(folder, "ReturnToLobby", "RemoteFunction") :: RemoteFunction,
 	}
 end
 

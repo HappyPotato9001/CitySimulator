@@ -6,11 +6,20 @@
 local Config = require(script.Parent.Config)
 local EmergencyBondRules = require(script.Parent.EmergencyBondRules)
 local SaveConfig = require(script.Parent.SaveConfig)
+local LocalEconomyRules = require(script.Parent.LocalEconomyRules)
+local JunctionRules = require(script.Parent.JunctionRules)
 local ReleaseConfig = require(script.Parent.ReleaseConfig)
 local UtilityConfig = require(script.Parent.UtilityConfig)
 local LargeBuildingRules = require(script.Parent.LargeBuildingRules)
 local RailSaveRules = require(script.Parent.RailSaveRules)
 local Types = require(script.Parent.Types)
+
+local okUpg, ServiceUpgradeRules = pcall(function()
+	return require(script.Parent.ServiceUpgradeRules)
+end)
+local okDev, CityDevelopmentRules = pcall(function()
+	return require(script.Parent.CityDevelopmentRules)
+end)
 
 local SaveValidator = {}
 
@@ -451,6 +460,10 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 							x = x,
 							z = zz,
 							zoneType = z.zoneType,
+							density = if z.zoneType == "Residential"
+									and (z.density == "Detached" or z.density == "Apartments")
+								then z.density
+								else nil,
 							buildingId = if typeof(z.buildingId) == "string" then z.buildingId else nil,
 						})
 					end
@@ -640,6 +653,35 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		end
 	end
 	blob.buildings = buildings
+	if typeof(blob.localGoods) == "table" then
+		local capacities: { [string]: number } = {}
+		for _, building in buildings do
+			if building.zoneType ~= "Residential" then
+				capacities[building.id] = if building.zoneType == "Commercial"
+					then LocalEconomyRules.SHOP_CAPACITY
+					else LocalEconomyRules.PRODUCER_CAPACITY
+			end
+		end
+		local stocks = {}
+		for _, row in blob.localGoods do
+			if typeof(row) == "table" and typeof(row.id) == "string" then
+				local capacity = capacities[row.id]
+				if capacity then
+					capacities[row.id] = nil
+					local units = clampInt(row.units, 0, capacity, 0)
+					if units > 0 then
+						table.insert(stocks, { id = row.id, units = units })
+					end
+				end
+			end
+			if #stocks >= SaveConfig.MAX_BUILDINGS then
+				break
+			end
+		end
+		blob.localGoods = if #stocks > 0 then stocks else nil
+	else
+		blob.localGoods = nil
+	end
 	if hasLargeBuilding then
 		for _, conduits in blob.utilities.conduits do
 			for _, cell in conduits do
@@ -753,16 +795,40 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		WastePlant = true,
 	}
 	if typeof(blob.services.civic) == "table" then
-		for _, c in blob.services.civic do
+		for _, civic in blob.services.civic do
 			if #civicList >= SaveConfig.MAX_CIVIC then
 				break
 			end
-			if typeof(c) == "table" and VALID_CIVIC[c.kind] then
-				local x = clampInt(c.x, 0, Config.MAP_CELLS - 1, -1)
-				local z = clampInt(c.z, 0, Config.MAP_CELLS - 1, -1)
-				local id = if typeof(c.id) == "string" then c.id else ("svc" .. tostring(#civicList + 1))
+			if typeof(civic) == "table" and VALID_CIVIC[civic.kind] then
+				local x = clampInt(civic.x, 0, Config.MAP_CELLS - 1, -1)
+				local z = clampInt(civic.z, 0, Config.MAP_CELLS - 1, -1)
+				local id = if typeof(civic.id) == "string" then civic.id else ("svc" .. tostring(#civicList + 1))
 				if x >= 0 and z >= 0 then
-					table.insert(civicList, { id = id, kind = c.kind, x = x, z = z })
+					local entry: { id: string, kind: any, x: number, z: number, upgrades: { string }? } = {
+						id = id,
+						kind = civic.kind,
+						x = x,
+						z = z,
+					}
+					if typeof(civic.upgrades) == "table" then
+						local cleanedUpg = {}
+						local seenUpg: { [string]: boolean } = {}
+						for _, upgId in civic.upgrades do
+							if
+								typeof(upgId) == "string"
+								and not seenUpg[upgId]
+								and #cleanedUpg < 4
+								and (not okUpg or ServiceUpgradeRules.isValidForKind(civic.kind, upgId))
+							then
+								seenUpg[upgId] = true
+								table.insert(cleanedUpg, upgId)
+							end
+						end
+						if #cleanedUpg > 0 then
+							entry.upgrades = cleanedUpg
+						end
+					end
+					table.insert(civicList, entry)
 				end
 			end
 		end
@@ -788,21 +854,24 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 						end
 					end
 				end
+				local policies = if typeof(d.policies) == "table"
+					then table.clone(d.policies)
+					else {
+						ResTaxAdj = 0,
+						ComTaxAdj = 0,
+						IndTaxAdj = 0,
+						EnergyConservation = false,
+						RecyclingPriority = false,
+						TransitPriority = false,
+					}
+				policies.ClearCurbParking = if policies.ClearCurbParking == true then true else nil
+				policies.DaytimeDeliveries = if policies.DaytimeDeliveries == true then true else nil
 				table.insert(districtList, {
 					id = d.id,
 					name = if typeof(d.name) == "string" then (truncateUtf8(d.name, 32) or d.id) else d.id,
 					colorIndex = clampInt(d.colorIndex, 1, 12, 1),
 					cells = cells,
-					policies = if typeof(d.policies) == "table"
-						then d.policies
-						else {
-							ResTaxAdj = 0,
-							ComTaxAdj = 0,
-							IndTaxAdj = 0,
-							EnergyConservation = false,
-							RecyclingPriority = false,
-							TransitPriority = false,
-						},
+					policies = policies,
 				})
 			end
 		end
@@ -831,28 +900,90 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	blob.terrain = terrainList
 
 	local controlList = {}
+	local restrictionCount = 0
+	local controlsCount = 0
+	local restrictionSeen: { [string]: boolean } = {}
+	local controlsTruncated = false
 	if typeof(blob.trafficControls) == "table" then
-		for _, c in blob.trafficControls do
-			if #controlList >= SaveConfig.MAX_TRAFFIC_CONTROLS then
-				table.insert(issues, "Traffic controls truncated")
-				break
-			end
-			if typeof(c) == "table" and (c.kind == "TrafficLight" or c.kind == "StopSign") then
-				local x = clampInt(c.x, 0, Config.MAP_CELLS - 1, -1)
-				local z = clampInt(c.z, 0, Config.MAP_CELLS - 1, -1)
-				if x >= 0 and z >= 0 and roadSeen[x .. "," .. z] then
-					table.insert(controlList, { x = x, z = z, kind = c.kind })
+		for _, ctrl in blob.trafficControls do
+			if typeof(ctrl) == "table" then
+				local x = clampInt(ctrl.x, 0, Config.MAP_CELLS - 1, -1)
+				local z = clampInt(ctrl.z, 0, Config.MAP_CELLS - 1, -1)
+				local key = x .. "," .. z
+				if x < 0 or z < 0 or not roadSeen[key] then
+					continue
+				end
+				if
+					JunctionRules.isRestriction(ctrl.kind)
+					and not restrictionSeen[key]
+					and restrictionCount < JunctionRules.LIMIT
+				then
+					restrictionSeen[key] = true
+					restrictionCount += 1
+					table.insert(controlList, { x = x, z = z, kind = ctrl.kind })
+				elseif ctrl.kind == "TrafficLight" or ctrl.kind == "StopSign" then
+					if controlsCount < SaveConfig.MAX_TRAFFIC_CONTROLS then
+						controlsCount += 1
+						table.insert(controlList, { x = x, z = z, kind = ctrl.kind })
+					else
+						controlsTruncated = true
+					end
 				end
 			end
 		end
 	end
+	if controlsTruncated then
+		table.insert(issues, "Traffic controls truncated")
+	end
 	blob.trafficControls = controlList
 
-	-- Phase 9
+	-- Phase 9 + additive citywide policies / development tree
 	if typeof(blob.economyPolicy) ~= "table" then
 		blob.economyPolicy = { specialization = "Balanced" }
-	elseif typeof(blob.economyPolicy.specialization) ~= "string" then
-		blob.economyPolicy.specialization = "Balanced"
+	else
+		if typeof(blob.economyPolicy.specialization) ~= "string" then
+			blob.economyPolicy.specialization = "Balanced"
+		end
+		if typeof(blob.economyPolicy.cityPolicies) == "table" then
+			local cleanedPol: { [string]: boolean } = {}
+			local hasPol = false
+			for polId, enabled in blob.economyPolicy.cityPolicies do
+				if
+					typeof(polId) == "string"
+					and enabled == true
+					and (not okDev or CityDevelopmentRules.getPolicy(polId) ~= nil)
+				then
+					cleanedPol[polId] = true
+					hasPol = true
+				end
+			end
+			blob.economyPolicy.cityPolicies = if hasPol then cleanedPol else nil
+		else
+			blob.economyPolicy.cityPolicies = nil
+		end
+		if typeof(blob.economyPolicy.unlockedNodes) == "table" then
+			local cleanedNodes = {}
+			local seenNode: { [string]: boolean } = {}
+			for _, nodeId in blob.economyPolicy.unlockedNodes do
+				if
+					typeof(nodeId) == "string"
+					and not seenNode[nodeId]
+					and #cleanedNodes < 32
+					and (not okDev or CityDevelopmentRules.getNode(nodeId) ~= nil)
+				then
+					seenNode[nodeId] = true
+					table.insert(cleanedNodes, nodeId)
+				end
+			end
+			blob.economyPolicy.unlockedNodes = if #cleanedNodes > 0 then cleanedNodes else nil
+		else
+			blob.economyPolicy.unlockedNodes = nil
+		end
+		if typeof(blob.economyPolicy.grantedRank) == "number" then
+			blob.economyPolicy.grantedRank = clampInt(blob.economyPolicy.grantedRank, 1, 10, 1)
+		else
+			blob.economyPolicy.grantedRank = nil
+		end
 	end
 	local stocks = {}
 	if typeof(blob.resourceStocks) == "table" then
@@ -983,7 +1114,10 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(t.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(t.z, 0, Config.MAP_CELLS - 1, -1)
 				if x >= 0 and z >= 0 then
-					table.insert(landscapeList, { x = x, z = z })
+					table.insert(
+						landscapeList,
+						{ x = x, z = z, kind = if t.kind == "ParkingLot" then "ParkingLot" else nil }
+					)
 				end
 			end
 		end

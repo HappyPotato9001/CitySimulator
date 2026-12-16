@@ -3,6 +3,15 @@
 	Phase 7 — fire / crime / medical incidents + emergency dispatch via road network.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -35,18 +44,24 @@ local function clearVisual(id: string)
 	if existing then
 		existing:Destroy()
 	end
+	for _, child in folder:GetChildren() do
+		if child:GetAttribute("IncidentId") == id then
+			child:Destroy()
+		end
+	end
 end
 
 local function attachVisual(inc: Types.CityIncident)
 	clearVisual(inc.id)
 	local folder = incidentFolder()
-	local y = Config.MAP_HEIGHT + 6
+	local y = Config.MAP_HEIGHT + 7.5
 	local pos = GridUtil.gridToWorld(inc.x, inc.z, y)
 
 	local bb = Instance.new("BillboardGui")
 	bb.Name = inc.id
-	bb.Size = UDim2.fromOffset(36, 36)
-	bb.StudsOffset = Vector3.new(0, 2, 0)
+	bb.Size = UDim2.fromOffset(28, 28)
+	bb.StudsOffset = Vector3.new(0, 1.5, 0)
+	bb.MaxDistance = 180
 	bb.AlwaysOnTop = true
 	bb.Parent = folder
 
@@ -64,7 +79,7 @@ local function attachVisual(inc: Types.CityIncident)
 
 	local label = Instance.new("TextLabel")
 	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 0.1
+	label.BackgroundTransparency = 0.08
 	label.Font = Enum.Font.GothamBold
 	label.TextScaled = true
 	label.TextColor3 = Color3.new(1, 1, 1)
@@ -72,30 +87,40 @@ local function attachVisual(inc: Types.CityIncident)
 	if inc.kind == "Fire" then
 		label.BackgroundColor3 = ServiceConfig.FIRE_ENGINE_COLOR
 		label.Text = "F"
-		-- Smoke / flame proxies
-		local smoke = Instance.new("Part")
-		smoke.Name = "Smoke"
-		smoke.Anchored = true
-		smoke.CanCollide = false
-		smoke.CanQuery = false
-		smoke.Material = Enum.Material.SmoothPlastic
-		smoke.Color = Color3.fromRGB(60, 60, 65)
-		smoke.Transparency = 0.45
-		smoke.Size = Vector3.new(2.5, 3.5, 2.5)
-		smoke.Position = GridUtil.gridToWorld(inc.x, inc.z, Config.MAP_HEIGHT + 5)
-		smoke.Parent = folder
-		smoke:SetAttribute("IncidentId", inc.id)
-		local flame = Instance.new("Part")
-		flame.Name = "Flame"
-		flame.Anchored = true
-		flame.CanCollide = false
-		flame.CanQuery = false
-		flame.Material = Enum.Material.Neon
-		flame.Color = Color3.fromRGB(255, 140, 40)
-		flame.Size = Vector3.new(1.2, 2.2, 1.2)
-		flame.Position = GridUtil.gridToWorld(inc.x, inc.z, Config.MAP_HEIGHT + 3.5)
-		flame.Parent = folder
-		flame:SetAttribute("IncidentId", inc.id)
+		local flameCore = Instance.new("Part")
+		flameCore.Name = "FlameCore"
+		flameCore.Anchored = true
+		flameCore.CanCollide = false
+		flameCore.CanQuery = false
+		flameCore.Material = Enum.Material.Neon
+		flameCore.Color = Color3.fromRGB(255, 118, 28)
+		flameCore.Transparency = 0.25
+		flameCore.Size = Vector3.new(2.2, 0.5, 2.2)
+		flameCore.Position = GridUtil.gridToWorld(inc.x, inc.z, Config.MAP_HEIGHT + 2.2)
+		flameCore:SetAttribute("IncidentId", inc.id)
+		flameCore.Parent = folder
+
+		pcall(function()
+			local fire = Instance.new("Fire")
+			fire.Heat = 12
+			fire.Size = 6
+			fire.Color = Color3.fromRGB(255, 162, 46)
+			fire.SecondaryColor = Color3.fromRGB(255, 68, 20)
+			fire.Parent = flameCore
+
+			local smoke = Instance.new("Smoke")
+			smoke.Opacity = 0.42
+			smoke.RiseVelocity = 6
+			smoke.Size = 4
+			smoke.Color = Color3.fromRGB(68, 70, 74)
+			smoke.Parent = flameCore
+
+			local glow = Instance.new("PointLight")
+			glow.Color = Color3.fromRGB(255, 148, 56)
+			glow.Brightness = 2
+			glow.Range = 22
+			glow.Parent = flameCore
+		end)
 	elseif inc.kind == "Crime" then
 		label.BackgroundColor3 = ServiceConfig.POLICE_CAR_COLOR
 		label.Text = "P"
@@ -104,8 +129,12 @@ local function attachVisual(inc: Types.CityIncident)
 		label.Text = "H"
 	end
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.2, 0)
+	corner.CornerRadius = UDim.new(0.28, 0)
 	corner.Parent = label
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(16, 20, 26)
+	stroke.Thickness = 1.5
+	stroke.Parent = label
 	label.Parent = bb
 end
 
@@ -147,9 +176,7 @@ local function tryDispatch(inc: Types.CityIncident): boolean
 	if not station then
 		return false
 	end
-	if not PublicServiceService.isCovered(category, inc.x, inc.z) then
-		-- Still allow if station exists but far — slower resolve
-	end
+	-- Still allow dispatch if station exists beyond coverage radius (slower resolve)
 
 	local sx, sz = nearestRoad(station.x, station.z)
 	local dx, dz = nearestRoad(inc.x, inc.z)
@@ -224,7 +251,7 @@ end
 function IncidentService.init(remoteMap: any?)
 	remotes = remoteMap
 	incidentFolder()
-	print("[IncidentService] Ready")
+	debugLog("[IncidentService] Ready")
 end
 
 function IncidentService.getIncidents(): { Types.CityIncident }

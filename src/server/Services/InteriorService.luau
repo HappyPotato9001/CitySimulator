@@ -3,9 +3,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local InteriorRules = require(ReplicatedStorage.Shared.InteriorRules)
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -23,6 +25,7 @@ type Room = {
 	origin: Vector3,
 	slot: number,
 	light: PointLight,
+	layout: PlayerScaleRules.RoomLayout,
 	occupants: number,
 	upper: Model?,
 	upstairs: number,
@@ -64,6 +67,12 @@ local function move(root: BasePart, cf: CFrame)
 	root.CFrame = cf
 end
 
+local function roomSpawn(origin: Vector3, depth: number, slot: number, root: BasePart, humanoid: Humanoid): CFrame
+	local x, z = InteriorRules.spawnOffset(slot, depth)
+	local y = InteriorRules.FLOOR_TOP + humanoid.HipHeight + root.Size.Y / 2 + 0.08
+	return CFrame.new(origin + Vector3.new(x, y, z)) * CFrame.Angles(0, math.pi, 0)
+end
+
 local function retryReturn(player: Player, character: Model?)
 	local pending = pendingReturns[player]
 	if not pending or character == pending.previousCharacter then
@@ -82,13 +91,14 @@ local function returnAt(door: Attachment, root: BasePart, character: Model): CFr
 	overlap.FilterType = Enum.RaycastFilterType.Exclude
 	overlap.FilterDescendantsInstances = { character }
 	overlap.RespectCanCollide = true
-	for _, distance in { 2.5, 4, 6 } do
+	for _, distance in { 3.2, 4.6, 6.2, 7.8 } do
 		local point = door.WorldPosition + facing * distance
 		local x, z = GridUtil.worldToGrid(point)
 		if GridUtil.inBounds(x, z) then
 			local y = TerrainService.getWorldY(x, z) + GameplayModeConfig.CITIZEN_SPAWN_HEIGHT
 			local cf = CFrame.lookAlong(Vector3.new(point.X, y, point.Z), facing)
-			if #workspace:GetPartBoundsInBox(cf, Vector3.new(2.6, 4.2, 2.6), overlap) == 0 then
+			local wideW, wideH = PlayerScaleRules.scaledAvatarSize(true)
+			if #workspace:GetPartBoundsInBox(cf, Vector3.new(wideW, wideH, wideW), overlap) == 0 then
 				return cf
 			end
 		end
@@ -202,7 +212,12 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 	button.Anchored = true
 	button.CanCollide = false
 	button.Size = Vector3.new(0.25, 2, 2)
-	button.Position = origin + Vector3.new(11.8, 3.5, 0)
+	button.Position = origin
+		+ Vector3.new(
+			room.layout.width / 2 - PlayerScaleRules.INTERIOR_WALL_THICKNESS - 0.15,
+			InteriorRules.FLOOR_TOP + 2.6,
+			0
+		)
 	button.Color = Color3.fromRGB(86, 120, 133)
 	button.Parent = model
 	local prompt = Instance.new("ProximityPrompt")
@@ -231,6 +246,10 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 			return
 		end
 		session.lastLift = os.clock()
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if not humanoid then
+			return
+		end
 		player:SetAttribute("InteriorNotice", nil)
 		local nextFloor = if floor == 1 then 2 else 1
 		local target = room.origin + Vector3.new(0, (nextFloor - 1) * 32, 0)
@@ -247,7 +266,7 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 			local upper = Instance.new("Model")
 			upper.Name = "Office floor"
 			local ok = pcall(function()
-				InteriorRoom.build(upper, target, "Office", "Office floor", seed, lowQuality)
+				InteriorRoom.build(upper, target, "Office", "Office floor", seed, lowQuality, room.layout)
 				installLift(room, upper, target, 2, seed)
 				upper.Parent = room.model
 			end)
@@ -260,20 +279,7 @@ local function installLift(room: Room, model: Model, origin: Vector3, floor: num
 		end
 		session.floor = nextFloor
 		room.upstairs = math.max(0, room.upstairs + if nextFloor == 2 then 1 else -1)
-		if
-			not pcall(
-				move,
-				root,
-				CFrame.new(
-					target
-						+ Vector3.new(
-							((session.spawnSlot - 1) % 4 - 1.5) * 2.6,
-							3.6,
-							if session.spawnSlot > 4 then -4 else -7
-						)
-				)
-			)
-		then
+		if not pcall(move, root, roomSpawn(target, room.layout.depth, session.spawnSlot, root, humanoid)) then
 			finish(player, false)
 			return
 		end
@@ -363,12 +369,16 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		elseif building and building.zoneType == "Industrial" then "Office"
 		else (if building.level >= 4 then "Office" else "Shop")
 	local title = if public then public.title else kind
-	local exterior = BuildingService.getBuildingModel(buildingId)
+	local exterior = if public then public.model else BuildingService.getBuildingModel(buildingId)
 	local modelName = exterior and exterior:GetAttribute("DisplayName")
+	local exteriorColor: Color3? = if exterior and exterior.PrimaryPart then exterior.PrimaryPart.Color else nil
+	if modelName == "Neighborhood Apartments" and kind == "Home" then
+		kind = "Apartments"
+	end
 	if typeof(modelName) == "string" then
 		title = modelName
 	end
-	if building.zoneType == "Industrial" then
+	if building and building.zoneType == "Industrial" then
 		title = "Factory office"
 	end
 	local returnCFrame = returnAt(door, root, character)
@@ -384,11 +394,32 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 		local origin = Vector3.new(slot * 64, GameplayModeConfig.INTERIOR_Y, 0)
 		local model = Instance.new("Model")
 		model.Name = "Interior_" .. buildingId
+		local shell = exterior and exterior.PrimaryPart
+		local leaf = door.Parent
+		local eastWest = math.abs(door.WorldCFrame.LookVector.X) > 0.5
+		local span = PlayerScaleRules.MIN_BUILDING_SPAN
+		local ground = exterior and exterior:GetAttribute("InteriorGroundHeight")
+		local layout = PlayerScaleRules.roomLayout(
+			if shell then (if eastWest then shell.Size.Z else shell.Size.X) else span,
+			if shell then (if eastWest then shell.Size.X else shell.Size.Z) else span,
+			if typeof(ground) == "number" then ground else 8.5,
+			if leaf and leaf:IsA("BasePart") then math.max(leaf.Size.X, leaf.Size.Z) else PlayerScaleRules.DOOR_WIDTH,
+			if leaf and leaf:IsA("BasePart") then leaf.Size.Y else PlayerScaleRules.DOOR_HEIGHT,
+			kind == "Home" or kind == "Apartments"
+		)
 		local ok, light = pcall(function()
-			local _, roomLight = InteriorRoom.build(model, origin, kind, title, seed, lowQuality)
+			local _, roomLight = InteriorRoom.build(model, origin, kind, title, seed, lowQuality, layout, exteriorColor)
 			roomLight.Brightness = if EnvironmentService.isNight() then 1.6 else 0.95
 			if not lowQuality and building and building.occupied > 0 then
-				CitizenPresentationService.addInteriorFigure(model, origin + Vector3.new(9, 1.6, -1))
+				CitizenPresentationService.addInteriorFigure(
+					model,
+					origin
+						+ Vector3.new(
+							0,
+							InteriorRules.FLOOR_TOP + SimulationConfig.PEDESTRIAN_Y,
+							layout.depth / 2 - 1.75
+						)
+				)
 			end
 			model.Parent = folder
 			return roomLight
@@ -403,6 +434,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 			origin = origin,
 			slot = slot,
 			light = light,
+			layout = layout,
 			occupants = 0,
 			upper = nil,
 			upstairs = 0,
@@ -427,9 +459,7 @@ function InteriorService.enter(player: Player, buildingId: any): Types.ActionRes
 	session.died = humanoid.Died:Connect(function()
 		finish(player, true)
 	end)
-	local x = ((spawnSlot - 1) % 4 - 1.5) * 2.6
-	local z = if spawnSlot > 4 then -4 else -7
-	local ok = pcall(move, root, CFrame.new(room.origin + Vector3.new(x, 3.6, z)) * CFrame.Angles(0, math.pi, 0))
+	local ok = pcall(move, root, roomSpawn(room.origin, room.layout.depth, spawnSlot, root, humanoid))
 	if not ok then
 		finish(player, false)
 		return { ok = false, message = "Could not enter this building" }
@@ -551,7 +581,7 @@ function InteriorService.init(getOwner: () -> Player?, isLow: () -> boolean, ses
 					finish(player, false)
 				else
 					local offset = root.Position - origin
-					if InteriorRules.onExitMat(offset.X, offset.Y, offset.Z) then
+					if InteriorRules.onExitMat(offset.X, offset.Y, offset.Z, session.room.layout.depth) then
 						finish(player, false)
 					else
 						session.room.light.Brightness = if night then 1.6 else 0.95

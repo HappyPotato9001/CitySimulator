@@ -7,11 +7,18 @@
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local StreetPlanningRules = require(ReplicatedStorage.Shared.StreetPlanningRules)
 local Config = require(ReplicatedStorage.Shared.Config)
+local okScaleRules, PlayerScaleRules = pcall(function()
+	return require(ReplicatedStorage.Shared.PlayerScaleRules)
+end)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Log = require(ReplicatedStorage.Shared.Log)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
+local okKinRules, VehicleKinematicsRules = pcall(function()
+	return require(ReplicatedStorage.Shared.VehicleKinematicsRules)
+end)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -47,10 +54,26 @@ type VehicleRecord = {
 	_stopCleared: boolean?,
 	dwellNext: boolean?,
 	visualCategory: string?,
+	trafficWait: string?,
+	junctionWait: number?,
+	localFreightAccess: ((Types.CellKey, Types.CellKey) -> boolean)?,
+	boundedReroutes: number?,
+	visualYaw: number?,
+	steerAngle: number?,
+	bodyPitch: number?,
+	bodyRoll: number?,
+	accelSigned: number?,
+	isBraking: boolean?,
+	emergencyKind: string?,
 }
 
+local tripObservers: { [string]: { (boolean) -> () } } = {}
 local vehicles: { [string]: VehicleRecord } = {}
 local nextId = 1
+local waitSamples: { number } = {}
+local waitSampleStart = 0
+local turnDetours = 0
+local turnFailures = 0
 local accumulator = 0
 local lastDebug = 0
 local completedTrips = 0
@@ -78,37 +101,76 @@ local function vehiclesFolder(): Folder
 	return f
 end
 
+local function cellLaneOffset(x: number, z: number): number
+	if RoadService.getLaneOffset then
+		return RoadService.getLaneOffset(x, z)
+	end
+	return TrafficConfig.LANE_OFFSET
+end
+
 local function worldOnRoad(
 	key: Types.CellKey,
 	nextKey: Types.CellKey?,
+	previousKey: Types.CellKey?,
 	progress: number,
-	lane: number
+	next2Key: Types.CellKey?
 ): (Vector3, number)
 	local x, z = GridUtil.parseKey(key)
-	local y = Config.MAP_HEIGHT + TrafficConfig.VEHICLE_Y
-	local from = GridUtil.gridToWorld(x, z, y)
-	if not nextKey or progress <= 0 then
+	local from = GridUtil.gridToWorld(x, z, RoadService.getRoadSurfaceY(x, z))
+	local target = nextKey or previousKey
+	if not target then
 		return from, 0
 	end
-	local nx, nz = GridUtil.parseKey(nextKey)
-	local to = GridUtil.gridToWorld(nx, nz, y)
-	local pos = from:Lerp(to, math.clamp(progress, 0, 1))
-	local dir = (to - from)
-	local yaw = 0
-	if dir.Magnitude > 0.01 then
-		yaw = math.atan2(-dir.X, -dir.Z)
-		-- Lane offset perpendicular
-		local right = Vector3.new(-dir.Z, 0, dir.X).Unit
-		pos = pos + right * (TrafficConfig.LANE_OFFSET * lane)
+	local nx, nz = GridUtil.parseKey(target)
+	local to = GridUtil.gridToWorld(nx, nz, RoadService.getRoadSurfaceY(nx, nz))
+	local p = math.clamp(progress, 0, 1)
+	local curOffset = cellLaneOffset(x, z)
+
+	-- Smooth corner turns inside intersections while preserving lane alignment on straight segments.
+	if okScaleRules and PlayerScaleRules and nextKey and p < 0.5 and previousKey then
+		local px, pz = GridUtil.parseKey(previousKey)
+		local inDx, inDz = x - px, z - pz
+		local outDx, outDz = nx - x, nz - z
+		if
+			(inDx ~= outDx or inDz ~= outDz)
+			and math.abs(inDx) + math.abs(inDz) == 1
+			and math.abs(outDx) + math.abs(outDz) == 1
+		then
+			local lx, lz, yaw =
+				PlayerScaleRules.sampleTurnArc(inDx, inDz, outDx, outDz, p + 0.5, curOffset, Config.GRID_SIZE)
+			return from + Vector3.new(lx, 0, lz), yaw
+		end
+	elseif okScaleRules and PlayerScaleRules and nextKey and p >= 0.5 and next2Key then
+		local n2x, n2z = GridUtil.parseKey(next2Key)
+		local inDx, inDz = nx - x, nz - z
+		local outDx, outDz = n2x - nx, n2z - nz
+		if
+			(inDx ~= outDx or inDz ~= outDz)
+			and math.abs(inDx) + math.abs(inDz) == 1
+			and math.abs(outDx) + math.abs(outDz) == 1
+		then
+			local nxtOffset = cellLaneOffset(nx, nz)
+			local lx, lz, yaw =
+				PlayerScaleRules.sampleTurnArc(inDx, inDz, outDx, outDz, p - 0.5, nxtOffset, Config.GRID_SIZE)
+			return to + Vector3.new(lx, 0, lz), yaw
+		end
 	end
-	return pos, yaw
+
+	local pos = if nextKey then from:Lerp(to, p) else from
+	local sign = if nextKey then 1 else -1
+	local dx, dz = (nx - x) * sign, (nz - z) * sign
+	local right = Vector3.new(-dz, 0, dx)
+	local lane = if nextKey then curOffset * (1 - p) + cellLaneOffset(nx, nz) * p else curOffset
+	return pos + right * lane, math.atan2(-dx, -dz)
 end
 
-local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?): Model?
+local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?, visualOverride: string?): Model?
 	if activeVisualCount >= visualCap and not forceEmergency and not v.emergencyIncidentId then
 		return nil
 	end
-	local cat = if forceEmergency or v.emergencyIncidentId then "Emergency" else v.category
+	local cat = visualOverride
+		or v.emergencyKind
+		or (if forceEmergency or v.emergencyIncidentId then "Emergency" else v.category)
 	local bucket = modelPool[cat]
 	local model: Model? = if bucket and #bucket > 0 then table.remove(bucket) else nil
 	if not model then
@@ -119,9 +181,11 @@ local function acquireVisual(v: VehicleRecord, forceEmergency: boolean?): Model?
 	model.Name = "Vehicle_" .. v.id
 	model:SetAttribute("VehicleId", v.id)
 	model:SetAttribute("Category", v.category)
+	model:SetAttribute("BodyStyle", cat)
 	model:SetAttribute("Emergency", if forceEmergency or v.emergencyIncidentId then true else nil)
 	model:SetAttribute("IncidentId", v.emergencyIncidentId)
-	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
+	model:SetAttribute("RiderCitizenId", nil)
+	if ReleaseConfig.ENABLE_VEHICLE_VISUALS and VehicleVisualKit.applyPaint then
 		VehicleVisualKit.applyPaint(model, v.id, v.color)
 	elseif model.PrimaryPart then
 		model.PrimaryPart.Color = v.color
@@ -138,8 +202,13 @@ local function releaseVisual(v: VehicleRecord)
 	if not model then
 		return
 	end
+	model:SetAttribute("RiderCitizenId", nil)
 	v.model = nil
 	v.visualWheelAngle = nil
+	v.visualYaw = nil
+	v.steerAngle = nil
+	v.bodyPitch = nil
+	v.bodyRoll = nil
 	activeVisualCount = math.max(0, activeVisualCount - 1)
 	local cat = v.visualCategory or v.category
 	v.visualCategory = nil
@@ -156,15 +225,47 @@ local function releaseVisual(v: VehicleRecord)
 	end
 end
 
-local function updateVisual(v: VehicleRecord)
+local function updateVisual(v: VehicleRecord, interpSeconds: number?, frameDt: number?)
 	if not v.model or not v.model.PrimaryPart then
 		return
 	end
 	local cur = v.route[v.routeIndex]
 	local nxt = v.route[v.routeIndex + 1]
-	local lane = if v.isBus then -1 else 1
-	local pos, yaw = worldOnRoad(cur, nxt, v.progress, lane)
-	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	local renderProg = v.progress
+	if v.status == "Moving" and nxt and interpSeconds and interpSeconds > 0 then
+		renderProg = math.min(0.999, v.progress + (v.speed * interpSeconds) / Config.GRID_SIZE)
+	end
+	local pos, yaw = worldOnRoad(cur, nxt, v.route[v.routeIndex - 1], renderProg, v.route[v.routeIndex + 2])
+	local clearance = if VehicleVisualKit.groundClearance
+		then VehicleVisualKit.groundClearance(v.model.PrimaryPart.Size)
+		else v.model.PrimaryPart.Size.Y / 2
+	pos += Vector3.new(0, clearance, 0)
+
+	local bodyStyle = v.visualCategory or v.category
+	local dtVis = math.clamp(frameDt or (1 / TrafficConfig.VEHICLE_STEP_HZ), 1 / 120, 0.25)
+	local targetSteer, targetPitch, targetRoll = 0, 0, 0
+	if v.visualYaw ~= nil and v.status == "Moving" and okKinRules and VehicleKinematicsRules then
+		targetSteer, targetPitch, targetRoll = VehicleKinematicsRules.computeMotionDynamics(
+			v.visualYaw,
+			yaw,
+			dtVis,
+			v.speed,
+			v.accelSigned or 0,
+			bodyStyle
+		)
+	elseif v.isBraking then
+		targetPitch = -0.012
+	end
+	v.visualYaw = yaw
+	local blend = math.clamp(dtVis * 12, 0.15, 1)
+	local steer = (v.steerAngle or 0) + (targetSteer - (v.steerAngle or 0)) * blend
+	local pitch = (v.bodyPitch or 0) + (targetPitch - (v.bodyPitch or 0)) * blend
+	local roll = (v.bodyRoll or 0) + (targetRoll - (v.bodyRoll or 0)) * blend
+	v.steerAngle = steer
+	v.bodyPitch = pitch
+	v.bodyRoll = roll
+
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, roll)
 	local night: boolean? = nil
 	local wheelAngle: number? = nil
 	if ReleaseConfig.ENABLE_VEHICLE_VISUALS then
@@ -172,20 +273,24 @@ local function updateVisual(v: VehicleRecord)
 		wheelAngle = v.visualWheelAngle or 0
 		if v.status ~= "Waiting" and v.status ~= "Dwell" and not lowDetailVisuals and v.visualWheelAngle ~= nil then
 			local distance = (cf.Position - v.model:GetPivot().Position).Magnitude
-			local radius = v.model.PrimaryPart.Size.X * 0.08
+			local radius = v.model.PrimaryPart.Size.X * 0.135
 			wheelAngle = (wheelAngle - distance / radius) % (2 * math.pi)
 		end
 		v.visualWheelAngle = wheelAngle
 	end
 	v.model:PivotTo(cf)
-	VehicleVisualKit.layoutAnchored(
-		v.model,
-		cf,
-		v.status == "Waiting" or v.status == "Dwell",
-		lowDetailVisuals,
-		night,
-		wheelAngle
-	)
+	if VehicleVisualKit.layoutAnchored then
+		VehicleVisualKit.layoutAnchored(
+			v.model,
+			cf,
+			v.isBraking == true or v.status == "Waiting" or v.status == "Dwell",
+			lowDetailVisuals,
+			night,
+			wheelAngle,
+			steer,
+			os.clock()
+		)
+	end
 end
 
 local function occupy(key: Types.CellKey, id: string)
@@ -224,6 +329,25 @@ local function destroyVehicle(v: VehicleRecord, failed: boolean)
 	RoadNetworkService.releaseAllForVehicle(v.id)
 	releaseVisual(v)
 	vehicles[v.id] = nil
+	if
+		ReleaseConfig.ENABLE_STREETS_PILOT
+		and not failed
+		and v.spawnTime >= waitSampleStart
+		and v.junctionWait
+		and v.junctionWait > 0
+	then
+		table.insert(waitSamples, v.junctionWait)
+		if #waitSamples > 32 then
+			table.remove(waitSamples, 1)
+		end
+	end
+	local callbacks = tripObservers[v.id]
+	tripObservers[v.id] = nil
+	if callbacks then
+		for _, callback in callbacks do
+			callback(not failed and v.routeIndex >= #v.route)
+		end
+	end
 	if failed then
 		failedTrips += 1
 	else
@@ -262,6 +386,7 @@ function TrafficSimulationService.spawnVehicle(
 		routeId: string?,
 		passengers: number?,
 		dwell: number?,
+		localFreightAccess: ((Types.CellKey, Types.CellKey) -> boolean)?,
 	}?
 ): string?
 	if #path < 2 then
@@ -290,7 +415,7 @@ function TrafficSimulationService.spawnVehicle(
 		route = path,
 		routeIndex = 1,
 		progress = 0,
-		speed = TrafficConfig.DEFAULT_SPEED_LIMIT,
+		speed = math.min(TrafficConfig.DEFAULT_SPEED_LIMIT * 0.45, 13),
 		destinationKey = path[#path],
 		spawnTime = os.clock(),
 		model = nil,
@@ -303,12 +428,66 @@ function TrafficSimulationService.spawnVehicle(
 		emergencyIncidentId = nil,
 		arrived = false,
 		speedMult = 1,
+		localFreightAccess = if opts then opts.localFreightAccess else nil,
 	}
-	v.model = acquireVisual(v)
+	local visualCat = if cat == "Car" and (nextId % 2 == 0) then "Compact" else cat
+	v.model = acquireVisual(v, false, visualCat)
 	occupy(startKey, id)
 	updateVisual(v)
 	vehicles[id] = v
 	return id
+end
+
+local function sameLaneGapStuds(v: VehicleRecord, cur: Types.CellKey, nxt: Types.CellKey, segLen: number): number
+	local bestGap = math.huge
+	local myLen = if VehicleVisualKit.bodySize then VehicleVisualKit.bodySize(v.visualCategory or v.category).Z else 8.2
+	for id, other in vehicles do
+		if id ~= v.id then
+			local oCur = other.route[other.routeIndex]
+			local oNxt = other.route[other.routeIndex + 1]
+			local centerDist: number? = nil
+			if oCur == cur and oNxt == nxt and other.progress > v.progress then
+				centerDist = (other.progress - v.progress) * segLen
+			elseif oCur == nxt and oNxt ~= cur then
+				centerDist = (1 - v.progress + other.progress) * segLen
+			end
+			if centerDist then
+				local oLen = if VehicleVisualKit.bodySize
+					then VehicleVisualKit.bodySize(other.visualCategory or other.category).Z
+					else 8.2
+				local freeGap = centerDist - (myLen + oLen) * 0.5 - 2.4
+				if freeGap < bestGap then
+					bestGap = freeGap
+				end
+			end
+		end
+	end
+	return bestGap
+end
+
+local function isCornerTransition(
+	prevKey: Types.CellKey?,
+	curKey: Types.CellKey,
+	nxtKey: Types.CellKey?,
+	n2Key: Types.CellKey?
+): boolean
+	if prevKey and nxtKey then
+		local px, pz = GridUtil.parseKey(prevKey)
+		local cx, cz = GridUtil.parseKey(curKey)
+		local nx, nz = GridUtil.parseKey(nxtKey)
+		if cx - px ~= nx - cx or cz - pz ~= nz - cz then
+			return true
+		end
+	end
+	if nxtKey and n2Key then
+		local cx, cz = GridUtil.parseKey(curKey)
+		local nx, nz = GridUtil.parseKey(nxtKey)
+		local n2x, n2z = GridUtil.parseKey(n2Key)
+		if nx - cx ~= n2x - nx or nz - cz ~= n2z - nz then
+			return true
+		end
+	end
+	return false
 end
 
 local function stepVehicle(v: VehicleRecord, dt: number)
@@ -318,9 +497,16 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	end
 
 	if v.status == "Dwell" then
+		v.speed = 0
+		v.accelSigned = 0
+		v.isBraking = true
+		if v.trafficWait == "Stop sign" then
+			v.junctionWait = (v.junctionWait or 0) + dt
+		end
 		v.dwellRemaining -= dt
 		if v.dwellRemaining <= 0 then
 			v.status = "Moving"
+			v.isBraking = false
 		else
 			return
 		end
@@ -330,6 +516,9 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	local nxt = v.route[v.routeIndex + 1]
 	if not nxt then
 		-- Arrived
+		v.speed = 0
+		v.accelSigned = 0
+		v.isBraking = true
 		if v.emergencyIncidentId and not v.arrived then
 			v.arrived = true
 			v.status = "Dwell"
@@ -340,7 +529,7 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 			if ok and IncidentService then
 				IncidentService.onEmergencyArrived(v.emergencyIncidentId)
 			end
-			updateVisual(v)
+			updateVisual(v, 0, dt)
 			return
 		end
 		if v.isBus and v.dwellRemaining <= 0 then
@@ -357,61 +546,120 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	-- Validate roads still exist — try one repath to destination before failing
 	local cx, cz = GridUtil.parseKey(cur)
 	local nx, nz = GridUtil.parseKey(nxt)
-	if not RoadService.hasRoad(cx, cz) or not RoadService.hasRoad(nx, nz) then
+	local access = v.localFreightAccess
+	local approach = v.route[v.routeIndex - 1]
+	local turnRestricted = ReleaseConfig.ENABLE_JUNCTION_RULES and not RoadNetworkService.canTurn(approach, cur, nxt)
+	local freightLinkClosed = access ~= nil and not table.find(RoadNetworkService.getNeighbors(cur), nxt)
+	if not RoadService.hasRoad(cx, cz) or not RoadService.hasRoad(nx, nz) or freightLinkClosed or turnRestricted then
 		local destKey = v.destinationKey
 		local dx, dz = GridUtil.parseKey(destKey)
-		local alt = RoadNetworkService.findPath(cx, cz, dx, dz)
+		local reroutes = v.boundedReroutes or 0
+		local bounded = access ~= nil or turnRestricted == true
+		local alt = if not bounded or reroutes < 3 then RoadNetworkService.findPath(cx, cz, dx, dz, approach) else nil
 		if alt and #alt >= 2 and RoadService.hasRoad(cx, cz) then
-			vacate(cur, v.id)
+			if turnRestricted then
+				turnDetours += 1
+			end
+			if bounded then
+				v.boundedReroutes = reroutes + 1
+			end
+			RoadNetworkService.releaseReservation(nxt, v.id)
+			if approach then
+				table.insert(alt, 1, approach)
+			end
 			v.route = alt
-			v.routeIndex = 1
+			v.routeIndex = if approach then 2 else 1
 			v.progress = 0
-			occupy(alt[1], v.id)
+			v.trafficWait = nil
+			v._stopCleared = nil
 			v.status = "Moving"
-			updateVisual(v)
+			updateVisual(v, 0, dt)
 			return
+		end
+		if turnRestricted then
+			turnFailures += 1
 		end
 		destroyVehicle(v, true)
 		return
 	end
 
-	-- Waiting for next cell capacity / intersection / traffic control
+	-- Waiting / kinematic stop-line braking for next cell capacity, intersections, & traffic control
+	local segLen = Config.GRID_SIZE
+	local bodyStyle = v.visualCategory or v.category
+	local prof = if okKinRules and VehicleKinematicsRules
+		then VehicleKinematicsRules.profileFor(bodyStyle)
+		else { accel = 24, brake = 44, cornerFactor = 0.65, maxSteerRad = 0.40 }
+	local distToStopLine = math.max(0, (0.85 - v.progress) * segLen)
+	local approachBlocked = false
+
+	v.trafficWait = nil
+	if access and not access(cur, nxt) then
+		v.status = "Waiting"
+		v.speed = 0
+		v.accelSigned = 0
+		v.isBraking = true
+		updateVisual(v, 0, dt)
+		return
+	end
+
+	local okTC, TrafficControlService = pcall(function()
+		return require(script.Parent.TrafficControlService)
+	end)
+	local signalRed = okTC and TrafficControlService and not TrafficControlService.canProceed(nx, nz, cx, cz)
+	local stopSignDwell = if okTC and TrafficControlService then TrafficControlService.getStopDwell(nx, nz) else 0
+	local needStopSign = stopSignDwell > 0 and v.dwellRemaining <= 0 and not v._stopCleared
+
 	if v.progress >= 0.85 then
-		if not RoadNetworkService.canEnter(nxt, v.id) then
+		if signalRed then
+			v.trafficWait = "Red signal"
+			v.junctionWait = (v.junctionWait or 0) + dt
 			v.status = "Waiting"
-			updateVisual(v)
+			v.speed = 0
+			v.accelSigned = 0
+			v.isBraking = true
+			updateVisual(v, 0, dt)
 			return
 		end
-		local okTC, TrafficControlService = pcall(function()
-			return require(script.Parent.TrafficControlService)
-		end)
-		if okTC and TrafficControlService then
-			if not TrafficControlService.canProceed(nx, nz, cx, cz) then
-				v.status = "Waiting"
-				updateVisual(v)
-				return
+		if needStopSign then
+			v.status = "Dwell"
+			v.dwellRemaining = stopSignDwell
+			v.trafficWait = "Stop sign"
+			v._stopCleared = true
+			v.speed = 0
+			v.accelSigned = 0
+			v.isBraking = true
+			updateVisual(v, 0, dt)
+			return
+		end
+		if not RoadNetworkService.canEnter(nxt, v.id) then
+			v.trafficWait = if RoadNetworkService.hasCapacity(nxt) then "Junction occupied" else "Downstream full"
+			if v.trafficWait == "Junction occupied" then
+				v.junctionWait = (v.junctionWait or 0) + dt
 			end
-			local dwell = TrafficControlService.getStopDwell(nx, nz)
-			if dwell > 0 and v.dwellRemaining <= 0 and not v._stopCleared then
-				v.status = "Dwell"
-				v.dwellRemaining = dwell
-				v._stopCleared = true
-				updateVisual(v)
-				return
-			end
+			v.status = "Waiting"
+			v.speed = 0
+			v.accelSigned = 0
+			v.isBraking = true
+			updateVisual(v, 0, dt)
+			return
 		end
 	else
 		v._stopCleared = nil
+		if v.progress >= 0.2 and (signalRed or needStopSign or not RoadNetworkService.canEnter(nxt, v.id)) then
+			approachBlocked = true
+		end
 	end
 
 	local m = RoadNetworkService.getMetrics(cur)
 	local speedLimit = if RoadService.getSpeedLimit
 		then RoadService.getSpeedLimit(cx, cz)
 		else TrafficConfig.DEFAULT_SPEED_LIMIT
-	local speed = if m then m.avgSpeed else speedLimit
-	-- Slow near intersections / turns
-	if RoadNetworkService.getDegree(cur) >= 3 or RoadNetworkService.getDegree(nxt) >= 3 then
-		speed *= 0.65
+	local desiredSpeed = if m then m.avgSpeed else speedLimit
+	-- Smoothly decelerate into intersections / 90-degree corners
+	if isCornerTransition(approach, cur, nxt, v.route[v.routeIndex + 2]) then
+		desiredSpeed *= prof.cornerFactor
+	elseif RoadNetworkService.getDegree(cur) >= 3 or RoadNetworkService.getDegree(nxt) >= 3 then
+		desiredSpeed *= 0.72
 	end
 	local weatherMult = 1
 	local okEnv, envSvc = pcall(function()
@@ -420,22 +668,47 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	if okEnv and envSvc and envSvc.getRoadSpeedMult then
 		weatherMult = envSvc.getRoadSpeedMult()
 	end
-	v.speed = speed * (v.speedMult or 1) * weatherMult
-	v.status = "Moving"
+	desiredSpeed *= (v.speedMult or 1) * weatherMult
 
-	local segLen = Config.GRID_SIZE
+	if approachBlocked then
+		desiredSpeed = if okKinRules and VehicleKinematicsRules
+			then VehicleKinematicsRules.computeStoppingTarget(desiredSpeed, distToStopLine, prof.brake)
+			else math.min(desiredSpeed, math.sqrt(math.max(0, 2 * prof.brake * distToStopLine)))
+	end
+	local headwayGap = sameLaneGapStuds(v, cur, nxt, segLen)
+	if headwayGap < math.huge then
+		desiredSpeed = if okKinRules and VehicleKinematicsRules
+			then VehicleKinematicsRules.computeStoppingTarget(desiredSpeed, headwayGap, prof.brake)
+			else math.min(desiredSpeed, math.sqrt(math.max(0, 2 * prof.brake * math.max(0, headwayGap))))
+	end
+
+	local nextSpeed, isBraking, accelSigned
+	if okKinRules and VehicleKinematicsRules then
+		nextSpeed, isBraking, accelSigned = VehicleKinematicsRules.stepSpeed(v.speed, desiredSpeed, dt, bodyStyle)
+	else
+		nextSpeed = desiredSpeed
+		isBraking = desiredSpeed <= 0.25
+		accelSigned = 0
+	end
+	v.speed = nextSpeed
+	v.accelSigned = accelSigned
+	v.isBraking = isBraking
+	v.status = if nextSpeed <= 0.15 and desiredSpeed <= 0.15 then "Waiting" else "Moving"
+
 	local delta = (v.speed * dt) / segLen
 	v.progress += delta
 
 	if v.progress >= 1 then
 		vacate(cur, v.id)
 		v.routeIndex += 1
-		v.progress = 0
+		v.progress = math.clamp(v.progress - 1, 0, 0.98)
 		occupy(nxt, v.id)
 		-- Bus dwell at stops — TransitService sets dwell via callback flag/attribute
 		if v.isBus and (v.dwellNext or (v.model and v.model:GetAttribute("DwellNext") == true)) then
 			v.dwellRemaining = TrafficConfig.BUS_DWELL_SECONDS
 			v.status = "Dwell"
+			v.speed = 0
+			v.isBraking = true
 			v.dwellNext = false
 			if v.model then
 				v.model:SetAttribute("DwellNext", false)
@@ -443,7 +716,7 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 		end
 	end
 
-	updateVisual(v)
+	updateVisual(v, 0, dt)
 end
 
 local function stepAll(dt: number)
@@ -584,6 +857,10 @@ function TrafficSimulationService.onRoadRemoved(x: number, z: number)
 	local key = GridUtil.cellKey(x, z)
 	local toKill = {}
 	for id, v in vehicles do
+		if v.localFreightAccess and v.route[v.routeIndex] ~= key then
+			-- Let freight try its remaining route against the updated road graph.
+			continue
+		end
 		for _, rk in v.route do
 			if rk == key then
 				table.insert(toKill, id)
@@ -627,24 +904,118 @@ function TrafficSimulationService.getStats(): Types.TrafficCityStats
 	}
 end
 
+function TrafficSimulationService.getStreetQueues(x: number?, z: number?): ({ string }, number, number)
+	local counts: { [string]: number } = {}
+	local waiting = 0
+	for _, vehicle in vehicles do
+		local reason = vehicle.trafficWait
+		local nextKey = vehicle.route[vehicle.routeIndex + 1]
+		local current = vehicle.route[vehicle.routeIndex]
+		if reason and nextKey and current then
+			local nx, nz = GridUtil.parseKey(nextKey)
+			local cx, cz = GridUtil.parseKey(current)
+			local entering = (not x or nx == x) and (not z or nz == z)
+			local leaving = reason == "Downstream full"
+				and x == cx
+				and z == cz
+				and RoadNetworkService.isIntersection(current)
+			if entering or leaving then
+				waiting += 1
+				local label = if leaving
+					then string.format("Exit to (%d, %d) · %s", nx, nz, reason)
+					else string.format(
+						"(%d, %d) %s · %s",
+						nx,
+						nz,
+						StreetPlanningRules.approach(nx, nz, cx, cz),
+						reason
+					)
+				counts[label] = (counts[label] or 0) + 1
+			end
+		end
+	end
+	local labels = {}
+	for label in counts do
+		table.insert(labels, label)
+	end
+	table.sort(labels, function(a, b)
+		return if counts[a] == counts[b] then a < b else counts[a] > counts[b]
+	end)
+	for index, label in labels do
+		labels[index] = tostring(counts[label]) .. " waiting · " .. label
+	end
+	local seconds = 0
+	for _, sample in waitSamples do
+		seconds += sample
+	end
+	return { table.unpack(labels, 1, math.min(#labels, 5)) },
+		waiting,
+		if #waitSamples > 0 then seconds / #waitSamples else 0
+end
+
+function TrafficSimulationService.resetStreetWaitSamples()
+	table.clear(waitSamples)
+	waitSampleStart = os.clock()
+	turnDetours, turnFailures = 0, 0
+end
+
+function TrafficSimulationService.getTurnOutcomes(): (number, number)
+	return turnDetours, turnFailures
+end
+
 function TrafficSimulationService.getVehicle(id: string): VehicleRecord?
 	return vehicles[id]
 end
 
 function TrafficSimulationService.setBusDwellFlag(vehicleId: string)
-	local v = vehicles[vehicleId]
-	if v then
-		v.dwellNext = true
-		if v.model then
-			v.model:SetAttribute("DwellNext", true)
-		end
+	local vehicle = vehicles[vehicleId]
+	if vehicle and vehicle.isBus and vehicle.routeIndex == 1 then
+		vehicle.status = "Dwell"
+		vehicle.dwellRemaining = TrafficConfig.BUS_DWELL_SECONDS
 	end
 end
 
---- Spawn fire/police/ambulance along an existing road path.
+function TrafficSimulationService.watchCitizenVehicle(vehicleId: string, callback: (boolean) -> ()): boolean
+	if not vehicles[vehicleId] then
+		return false
+	end
+	local callbacks = tripObservers[vehicleId]
+	if not callbacks then
+		callbacks = {}
+		tripObservers[vehicleId] = callbacks
+	end
+	if #callbacks >= 4 then
+		return false
+	end
+	table.insert(callbacks, callback)
+	return true
+end
+
+function TrafficSimulationService.getCitizenVehiclePosition(vehicleId: string): Vector3?
+	local v = vehicles[vehicleId]
+	if not v then
+		return nil
+	end
+	local pos, yaw = worldOnRoad(
+		v.route[v.routeIndex],
+		v.route[v.routeIndex + 1],
+		v.route[v.routeIndex - 1],
+		v.progress,
+		v.route[v.routeIndex + 2]
+	)
+	return (CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * CFrame.new(-1, 0, -2)).Position
+end
+
+function TrafficSimulationService.setCitizenRider(vehicleId: string, citizenId: string?)
+	local v = vehicles[vehicleId]
+	if v and v.model then
+		v.model:SetAttribute("RiderCitizenId", citizenId)
+	end
+end
+
 function TrafficSimulationService.spawnEmergency(
 	path: { Types.CellKey },
-	_hint: string,
+	hint: string,
 	color: Color3,
 	incidentId: string
 ): string?
@@ -656,14 +1027,24 @@ function TrafficSimulationService.spawnEmergency(
 	if not v then
 		return nil
 	end
+	local emergencyKind = if hint == "fire"
+		then "FireTruck"
+		elseif hint == "police" then "Police"
+		elseif hint == "ambulance" then "Ambulance"
+		else "Emergency"
 	v.color = color
 	v.emergencyIncidentId = incidentId
-	v.speedMult = 1.35
+	v.emergencyKind = emergencyKind
+	v.speedMult = if emergencyKind == "FireTruck"
+		then 1.30
+		elseif emergencyKind == "Police" then 1.48
+		elseif emergencyKind == "Ambulance" then 1.38
+		else 1.35
 	if v.model then
 		releaseVisual(v)
 	end
-	v.model = acquireVisual(v, true)
-	updateVisual(v)
+	v.model = acquireVisual(v, true, emergencyKind)
+	updateVisual(v, 0)
 	return id
 end
 
@@ -731,9 +1112,9 @@ function TrafficSimulationService.init()
 			return
 		end
 		accumulator += dt
-		-- Cap catch-up to avoid spiral
+		-- Cap catch-up to avoid spiral while interpolating visuals every frame
 		local guard = 0
-		while accumulator >= step and guard < 3 do
+		while accumulator >= step and guard < 4 do
 			accumulator -= step
 			stepAll(step)
 			guard += 1
@@ -741,9 +1122,14 @@ function TrafficSimulationService.init()
 		if accumulator > step * 3 then
 			accumulator = 0
 		end
+		for _, v in vehicles do
+			if v.model then
+				updateVisual(v, accumulator, dt)
+			end
+		end
 	end)
 
-	print("[TrafficSimulationService] Ready (centralized vehicles)")
+	Log.debug("[TrafficSimulationService] Ready (centralized vehicles)")
 end
 
 function TrafficSimulationService.shutdown()
@@ -765,6 +1151,8 @@ function TrafficSimulationService.shutdown()
 	activeVisualCount = 0
 	table.clear(vehicles)
 	table.clear(cellOccupancy)
+	table.clear(waitSamples)
+	turnDetours, turnFailures = 0, 0
 end
 
 return TrafficSimulationService

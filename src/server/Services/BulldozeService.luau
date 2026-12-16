@@ -22,7 +22,7 @@ local LandscapingService = require(script.Parent.LandscapingService)
 
 local BulldozeService = {}
 
-function BulldozeService.bulldoze(player: Player, x: number, z: number): Types.ActionResult
+function BulldozeService.bulldoze(_player: Player, x: number, z: number): Types.ActionResult
 	x = math.floor(x)
 	z = math.floor(z)
 

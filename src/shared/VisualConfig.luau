@@ -14,20 +14,20 @@ VisualConfig.QUALITY_MEDIUM = 2
 VisualConfig.QUALITY_HIGH = 3
 VisualConfig.DEFAULT_QUALITY = 2
 
-VisualConfig.MAX_STREET_LIGHTS = 120
-VisualConfig.MAX_STREET_TREES = 180
-VisualConfig.MAX_BENCHES = 60
-VisualConfig.FURNITURE_EVERY_N_CELLS = 3 -- sparse placement along roads
-VisualConfig.TREE_EVERY_N_CELLS = 4
-VisualConfig.LIGHT_EVERY_N_CELLS = 5
+VisualConfig.MAX_STREET_LIGHTS = 140
+VisualConfig.MAX_STREET_TREES = 220
+VisualConfig.MAX_BENCHES = 72
+VisualConfig.FURNITURE_EVERY_N_CELLS = 2 -- denser streetscape for a livelier city
+VisualConfig.TREE_EVERY_N_CELLS = 3
+VisualConfig.LIGHT_EVERY_N_CELLS = 4
 
-VisualConfig.PED_MAX_LOW = 15
-VisualConfig.PED_MAX_MED = 40
-VisualConfig.PED_MAX_HIGH = 55
+VisualConfig.PED_MAX_LOW = 18
+VisualConfig.PED_MAX_MED = 52
+VisualConfig.PED_MAX_HIGH = 70
 
-VisualConfig.VEHICLE_VISUAL_LOW = 30
-VisualConfig.VEHICLE_VISUAL_MED = 60
-VisualConfig.VEHICLE_VISUAL_HIGH = 80
+VisualConfig.VEHICLE_VISUAL_LOW = 36
+VisualConfig.VEHICLE_VISUAL_MED = 72
+VisualConfig.VEHICLE_VISUAL_HIGH = 96
 
 ----------------------------------------------------------------------
 -- Day / night (client Lighting driven from server clock fraction)

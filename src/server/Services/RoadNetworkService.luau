@@ -4,6 +4,15 @@
 	Builds on RoadService adjacency; tracks per-cell traffic metrics.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -12,6 +21,7 @@ local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local RoadService = require(script.Parent.RoadService)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 
 local RoadNetworkService = {}
 
@@ -28,6 +38,7 @@ local graphVersion = 0
 local pathCache: { [string]: { Types.CellKey } } = {}
 local pathFailCache: { [string]: boolean } = {}
 local pathCacheVersion = -1
+local restrictions: { [Types.CellKey]: string } = {}
 
 local function ensureMetrics(key: Types.CellKey): NodeMetrics
 	local m = metrics[key]
@@ -97,7 +108,7 @@ function RoadNetworkService.init()
 	table.clear(pathFailCache)
 	graphVersion = 0
 	pathCacheVersion = -1
-	print("[RoadNetworkService] Ready")
+	debugLog("[RoadNetworkService] Ready")
 end
 
 function RoadNetworkService.notifyGraphChanged()
@@ -143,6 +154,51 @@ function RoadNetworkService.isIntersection(key: Types.CellKey): boolean
 	return RoadNetworkService.getDegree(key) >= 3
 end
 
+function RoadNetworkService.canPostTurnRule(key: Types.CellKey): boolean
+	local neighbors = RoadService.getGraph()[key]
+	if not neighbors then
+		return false
+	end
+	local legs = 0
+	local outbound = RoadNetworkService.getNeighbors(key)
+	for cell in neighbors do
+		if table.find(outbound, cell) or table.find(RoadNetworkService.getNeighbors(cell), key) then
+			legs += 1
+		end
+	end
+	return legs >= 3
+end
+
+function RoadNetworkService.setTurnRule(key: Types.CellKey, restriction: string?)
+	if restrictions[key] ~= restriction then
+		restrictions[key] = restriction
+		RoadNetworkService.notifyGraphChanged()
+	end
+end
+
+function RoadNetworkService.clearTurnRules()
+	if next(restrictions) then
+		table.clear(restrictions)
+		RoadNetworkService.notifyGraphChanged()
+	end
+end
+
+function RoadNetworkService.canTurn(from: Types.CellKey?, at: Types.CellKey, to: Types.CellKey): boolean
+	local restriction = restrictions[at]
+	if not ReleaseConfig.ENABLE_JUNCTION_RULES or not restriction or not from then
+		return true
+	end
+	local JunctionRules = require(ReplicatedStorage.Shared.JunctionRules)
+	local x, z = GridUtil.parseKey(at)
+	local fromX, fromZ = GridUtil.parseKey(from)
+	local toX, toZ = GridUtil.parseKey(to)
+	return JunctionRules.allows(restriction :: JunctionRules.Restriction, x - fromX, z - fromZ, toX - x, toZ - z)
+end
+
+function RoadNetworkService.hasTurnRules(): boolean
+	return ReleaseConfig.ENABLE_JUNCTION_RULES == true and next(restrictions) ~= nil
+end
+
 function RoadNetworkService.getMetrics(key: Types.CellKey): NodeMetrics?
 	local g = RoadService.getGraph()
 	if not g[key] then
@@ -156,9 +212,14 @@ function RoadNetworkService.setVehicleCount(key: Types.CellKey, count: number)
 	m.vehicleCount = math.max(0, count)
 	local util = if m.capacity > 0 then m.vehicleCount / m.capacity else 0
 	m.congestion = math.clamp(math.floor(util * 100 + 0.5), 0, 100)
+	local x, z = GridUtil.parseKey(key)
+	local speedLimit = if RoadService.getSpeedLimit
+		then RoadService.getSpeedLimit(x, z)
+		else TrafficConfig.DEFAULT_SPEED_LIMIT
 	local floor = TrafficConfig.CONGESTION_SPEED_FLOOR
 	local t = math.clamp(util, 0, 1.5)
-	m.avgSpeed = TrafficConfig.DEFAULT_SPEED_LIMIT * math.max(floor, 1 - t * (1 - floor))
+	-- Congestion slows relative to THIS road's limit (highways stay faster than locals)
+	m.avgSpeed = speedLimit * math.max(floor, 1 - t * (1 - floor))
 end
 
 function RoadNetworkService.tryReserveIntersection(key: Types.CellKey, vehicleId: string): boolean
@@ -207,7 +268,13 @@ function RoadNetworkService.hasCapacity(key: Types.CellKey): boolean
 end
 
 --- A* shortest path. Returns ordered cell keys including start and goal, or nil.
-function RoadNetworkService.findPath(startX: number, startZ: number, goalX: number, goalZ: number): { Types.CellKey }?
+function RoadNetworkService.findPath(
+	startX: number,
+	startZ: number,
+	goalX: number,
+	goalZ: number,
+	approach: Types.CellKey?
+): { Types.CellKey }?
 	local startKey = GridUtil.cellKey(startX, startZ)
 	local goalKey = GridUtil.cellKey(goalX, goalZ)
 	local g = RoadService.getGraph()
@@ -218,7 +285,9 @@ function RoadNetworkService.findPath(startX: number, startZ: number, goalX: numb
 		return { startKey }
 	end
 
-	local cacheKey = startKey .. ">" .. goalKey
+	local directional = RoadNetworkService.hasTurnRules()
+	local startState = if directional then (approach or "") .. ">" .. startKey else startKey
+	local cacheKey = startState .. ">" .. goalKey
 	if pathCacheVersion == graphVersion then
 		if pathFailCache[cacheKey] then
 			return nil
@@ -229,11 +298,13 @@ function RoadNetworkService.findPath(startX: number, startZ: number, goalX: numb
 		end
 	end
 
-	local open: { Types.CellKey } = { startKey }
+	local open: { Types.CellKey } = { startState }
 	local cameFrom: { [Types.CellKey]: Types.CellKey } = {}
-	local gScore: { [Types.CellKey]: number } = { [startKey] = 0 }
-	local fScore: { [Types.CellKey]: number } = { [startKey] = heuristic(startKey, goalKey) }
-	local inOpen: { [Types.CellKey]: boolean } = { [startKey] = true }
+	local cellAt: { [Types.CellKey]: Types.CellKey } = { [startState] = startKey }
+	local distanceScale = if directional then 1 / 64 else 1
+	local gScore: { [Types.CellKey]: number } = { [startState] = 0 }
+	local fScore: { [Types.CellKey]: number } = { [startState] = heuristic(startKey, goalKey) * distanceScale }
+	local inOpen: { [Types.CellKey]: boolean } = { [startState] = true }
 	local closed: { [Types.CellKey]: boolean } = {}
 
 	local iterations = 0
@@ -257,14 +328,15 @@ function RoadNetworkService.findPath(startX: number, startZ: number, goalX: numb
 			end
 		end
 		local current = open[bestIdx]
+		local currentCell = cellAt[current]
 		table.remove(open, bestIdx)
 		inOpen[current] = nil
 
-		if current == goalKey then
-			local path = { current }
+		if currentCell == goalKey then
+			local path = { currentCell }
 			while cameFrom[current] do
 				current = cameFrom[current]
-				table.insert(path, 1, current)
+				table.insert(path, 1, cellAt[current])
 			end
 			pathCache[cacheKey] = path
 			pathCacheVersion = graphVersion
@@ -272,18 +344,25 @@ function RoadNetworkService.findPath(startX: number, startZ: number, goalX: numb
 		end
 
 		closed[current] = true
-		local neighbors = RoadNetworkService.getNeighbors(current)
-		local prev = cameFrom[current]
+		local neighbors = RoadNetworkService.getNeighbors(currentCell)
+		local prev = if cameFrom[current] then cellAt[cameFrom[current]] else approach
 		for _, nk in neighbors do
-			if not closed[nk] then
-				local tentative = (gScore[current] or math.huge) + edgeCost(current, nk, prev)
-				if tentative < (gScore[nk] or math.huge) then
-					cameFrom[nk] = current
-					gScore[nk] = tentative
-					fScore[nk] = tentative + heuristic(nk, goalKey)
-					if not inOpen[nk] then
-						inOpen[nk] = true
-						table.insert(open, nk)
+			local candidate = if directional then currentCell .. ">" .. nk else nk
+			local uTurn = directional and prev == nk and #neighbors > 1
+			if
+				not closed[candidate]
+				and not uTurn
+				and (not directional or RoadNetworkService.canTurn(prev, currentCell, nk))
+			then
+				local tentative = (gScore[current] or math.huge) + edgeCost(currentCell, nk, prev)
+				if tentative < (gScore[candidate] or math.huge) then
+					cameFrom[candidate] = current
+					cellAt[candidate] = nk
+					gScore[candidate] = tentative
+					fScore[candidate] = tentative + heuristic(nk, goalKey) * distanceScale
+					if not inOpen[candidate] then
+						inOpen[candidate] = true
+						table.insert(open, candidate)
 					end
 				end
 			end
@@ -376,14 +455,31 @@ function RoadNetworkService.getOverallCongestion(): number
 	return math.clamp(math.floor(sum / count + 0.5), 0, 100)
 end
 
-function RoadNetworkService.getOverlayData(): { { x: number, z: number, congestion: number } }
+function RoadNetworkService.getOverlayData(): {
+	{
+		x: number,
+		z: number,
+		congestion: number,
+		avgSpeed: number,
+		speedLimit: number,
+	}
+}
 	local list = {}
 	local g = RoadService.getGraph()
 	for key in g do
 		local m = ensureMetrics(key)
 		if m.vehicleCount > 0 or m.congestion > 5 then
 			local x, z = GridUtil.parseKey(key)
-			table.insert(list, { x = x, z = z, congestion = m.congestion })
+			local speedLimit = if RoadService.getSpeedLimit
+				then RoadService.getSpeedLimit(x, z)
+				else TrafficConfig.DEFAULT_SPEED_LIMIT
+			table.insert(list, {
+				x = x,
+				z = z,
+				congestion = m.congestion,
+				avgSpeed = m.avgSpeed,
+				speedLimit = speedLimit,
+			})
 		end
 	end
 	return list
@@ -414,6 +510,7 @@ function RoadNetworkService.getOverlayDataRich(): {
 		z: number,
 		congestion: number,
 		avgSpeed: number,
+		speedLimit: number,
 		utilization: number,
 		roadType: string?,
 	}
@@ -423,11 +520,15 @@ function RoadNetworkService.getOverlayDataRich(): {
 	for key in g do
 		local m = ensureMetrics(key)
 		local x, z = GridUtil.parseKey(key)
+		local speedLimit = if RoadService.getSpeedLimit
+			then RoadService.getSpeedLimit(x, z)
+			else TrafficConfig.DEFAULT_SPEED_LIMIT
 		table.insert(list, {
 			x = x,
 			z = z,
 			congestion = m.congestion,
 			avgSpeed = m.avgSpeed,
+			speedLimit = speedLimit,
 			utilization = if m.capacity > 0
 				then math.clamp(math.floor(100 * m.vehicleCount / m.capacity + 0.5), 0, 100)
 				else 0,

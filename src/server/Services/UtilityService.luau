@@ -9,6 +9,15 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local okLog, Log = pcall(function()
+	return require(ReplicatedStorage.Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local Config = require(ReplicatedStorage.Shared.Config)
 local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -370,7 +379,7 @@ function UtilityService.init(remoteMap: any?)
 	nextFacilityId = 1
 	markDirty()
 	lastAlertKeys = {}
-	print("[UtilityService] Ready (Power / Water / Sewage)")
+	debugLog("[UtilityService] Ready (Power / Water / Sewage)")
 end
 
 function UtilityService.getStats(): Types.UtilityCityStats

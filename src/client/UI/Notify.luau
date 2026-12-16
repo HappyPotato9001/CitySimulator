@@ -73,18 +73,20 @@ function Notify.mount(parent: Instance): Frame
 		end)
 	end
 	bindCamera()
-	frame.Destroying:Connect(function()
-		if host == frame then
-			host = nil
-			if viewportConnection then
-				viewportConnection:Disconnect()
-				viewportConnection = nil
+	pcall(function()
+		frame.Destroying:Connect(function()
+			if host == frame then
+				host = nil
+				if viewportConnection then
+					viewportConnection:Disconnect()
+					viewportConnection = nil
+				end
+				if cameraChangedConnection then
+					cameraChangedConnection:Disconnect()
+					cameraChangedConnection = nil
+				end
 			end
-			if cameraChangedConnection then
-				cameraChangedConnection:Disconnect()
-				cameraChangedConnection = nil
-			end
-		end
+		end)
 	end)
 
 	return frame
@@ -103,11 +105,11 @@ end
 
 local function kindMark(kind: string?): string
 	if kind == "error" then
-		return "!"
+		return "✕"
 	elseif kind == "success" then
 		return "✓"
 	elseif kind == "warning" then
-		return "△"
+		return "!"
 	end
 	return "i"
 end
@@ -162,16 +164,38 @@ function Notify.push(message: string, kind: string?)
 	Theme.applyCorner(stripe, 2)
 	stripe.Parent = toast
 
+	local badge = Instance.new("Frame")
+	badge.Name = "Badge"
+	badge.AnchorPoint = Vector2.new(0, 0.5)
+	badge.Position = UDim2.new(0, 16, 0.5, 0)
+	badge.Size = UDim2.fromOffset(22, 22)
+	badge.BackgroundColor3 = kindAccent(kind)
+	badge.BorderSizePixel = 0
+	badge.ZIndex = 52
+	Theme.applyCorner(badge, 11)
+	badge.Parent = toast
+
+	local badgeGlyph = Instance.new("TextLabel")
+	badgeGlyph.Name = "Glyph"
+	badgeGlyph.Size = UDim2.fromScale(1, 1)
+	badgeGlyph.BackgroundTransparency = 1
+	badgeGlyph.TextColor3 = Color3.new(1, 1, 1)
+	badgeGlyph.Font = Theme.Font.bold
+	badgeGlyph.TextSize = 13
+	badgeGlyph.Text = kindMark(kind)
+	badgeGlyph.ZIndex = 53
+	badgeGlyph.Parent = badge
+
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
-	label.Size = UDim2.new(1, -52, 0, Theme.Space.xxl)
+	label.Size = UDim2.new(1, -56, 0, Theme.Space.xxl)
 	label.AutomaticSize = Enum.AutomaticSize.Y
-	label.Position = UDim2.fromOffset(42, 6)
+	label.Position = UDim2.fromOffset(46, 6)
 	label.BackgroundTransparency = 1
 	label.TextColor3 = Theme.Colors.text
 	label.Font = Theme.Font.medium
 	label.TextSize = Theme.TextSize.sm
-	label.Text = kindMark(kind) .. "   " .. message
+	label.Text = message
 	label.TextWrapped = true
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.ZIndex = 52
@@ -179,20 +203,37 @@ function Notify.push(message: string, kind: string?)
 	label.TextYAlignment = Enum.TextYAlignment.Center
 
 	toast.BackgroundTransparency = 1
+	stripe.BackgroundTransparency = 1
+	badge.BackgroundTransparency = 1
+	badgeGlyph.TextTransparency = 1
 	label.TextTransparency = 1
-	TweenService:Create(toast, Theme.getTween("normal"), { BackgroundTransparency = 0.08 }):Play()
-	TweenService:Create(label, Theme.getTween("normal"), { TextTransparency = 0 }):Play()
+	pcall(function()
+		TweenService:Create(toast, Theme.getTween("normal"), { BackgroundTransparency = 0.08 }):Play()
+		TweenService:Create(stripe, Theme.getTween("normal"), { BackgroundTransparency = 0 }):Play()
+		TweenService:Create(badge, Theme.getTween("normal"), { BackgroundTransparency = 0 }):Play()
+		TweenService:Create(badgeGlyph, Theme.getTween("normal"), { TextTransparency = 0 }):Play()
+		TweenService:Create(label, Theme.getTween("normal"), { TextTransparency = 0 }):Play()
+	end)
 
 	task.delay(3.2, function()
 		if not toast.Parent then
 			return
 		end
-		local tw = TweenService:Create(toast, Theme.getTween("slow"), { BackgroundTransparency = 1 })
-		local tw2 = TweenService:Create(label, Theme.getTween("slow"), { TextTransparency = 1 })
-		tw:Play()
-		tw2:Play()
-		tw.Completed:Wait()
-		toast:Destroy()
+		local okTw, tw = pcall(function()
+			local t = TweenService:Create(toast, Theme.getTween("slow"), { BackgroundTransparency = 1 })
+			TweenService:Create(stripe, Theme.getTween("slow"), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(badge, Theme.getTween("slow"), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(badgeGlyph, Theme.getTween("slow"), { TextTransparency = 1 }):Play()
+			TweenService:Create(label, Theme.getTween("slow"), { TextTransparency = 1 }):Play()
+			t:Play()
+			return t
+		end)
+		if okTw and tw then
+			tw.Completed:Wait()
+		end
+		if toast.Parent then
+			toast:Destroy()
+		end
 	end)
 end
 

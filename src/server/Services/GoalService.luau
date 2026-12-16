@@ -4,6 +4,15 @@
 	Claims are one-shot (persisted via SaveDataService).
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GoalConfig = require(ReplicatedStorage.Shared.GoalConfig)
@@ -93,7 +102,7 @@ function GoalService.init(remoteMap: any?)
 	remotes = remoteMap
 	grantingEnabled = false
 	lastStageId = "settlement"
-	print("[GoalService] Optional goals ready")
+	debugLog("[GoalService] Optional goals ready")
 end
 
 function GoalService.onCityReady()

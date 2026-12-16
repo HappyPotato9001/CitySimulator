@@ -4,10 +4,21 @@
 	service budgets. Server-authoritative placement.
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
+local ServiceUpgradeRules = require(ReplicatedStorage.Shared.ServiceUpgradeRules)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -46,6 +57,9 @@ local coverageDirty = true
 
 local lastStats: Types.PublicServiceStats? = nil
 local beforeDemolish: ((string) -> ())? = nil
+local bonusRadiusFromDev = 0
+local wasteGenMult = 1
+local educationBonusFromDev = 0
 
 function PublicServiceService.setBeforeDemolish(callback: (string) -> ())
 	beforeDemolish = callback
@@ -68,16 +82,36 @@ local function createModel(data: Types.CivicBuildingData): Model
 	local model = Instance.new("Model")
 	model.Name = data.kind .. "_" .. data.id
 
-	local y = Config.MAP_HEIGHT + Config.BUILDING_Y_OFFSET
-	local center = GridUtil.gridToWorld(data.x, data.z, y + def.height / 2)
+	local terrain = require(script.Parent.TerrainService)
+	local y = terrain.getWorldY(data.x, data.z) + Config.BUILDING_Y_OFFSET
+	local storeys = math.ceil(def.height / 7)
+	local ground = if def.category == "Fire" or def.category == "Waste" then 8.5 else 7.5
+	local height = ground + (storeys - 1) * 6.75
+	local hasWing = false
+	for _, upgradeId in data.upgrades or {} do
+		local upgrade = ServiceUpgradeRules.getDef(data.kind, upgradeId)
+		if upgrade and upgrade.slot == "wing" then
+			hasWing = true
+			break
+		end
+	end
+	local wingW = 3
+	local width = if hasWing then Config.GRID_SIZE - wingW - 1 else Config.GRID_SIZE - 2.6
+	local faceDir = Architecture.roadDirection(data.x, data.z, 1)
+	local faceRight = Vector3.new(-faceDir.Z, 0, faceDir.X)
+	local center = GridUtil.gridToWorld(data.x, data.z, y + height / 2) - faceRight * (if hasWing then 1.45 else 0)
+	model:SetAttribute("Storeys", storeys)
+	model:SetAttribute("InteriorGroundHeight", ground)
 
 	local body = Instance.new("Part")
 	body.Name = "Body"
 	body.Anchored = true
 	body.CanCollide = true
-	body.Material = Enum.Material.SmoothPlastic
+	body.Material = if def.category == "Fire" or def.category == "Education"
+		then Enum.Material.Brick
+		else Enum.Material.SmoothPlastic
 	body.Color = if data.operational then def.color else def.color:Lerp(Color3.new(0.3, 0.3, 0.3), 0.5)
-	body.Size = Vector3.new(Config.GRID_SIZE * 0.85, def.height, Config.GRID_SIZE * 0.85)
+	body.Size = Vector3.new(width, height, width)
 	body.CFrame = CFrame.new(center)
 	body:SetAttribute("CivicId", data.id)
 	body:SetAttribute("CivicKind", data.kind)
@@ -85,14 +119,25 @@ local function createModel(data: Types.CivicBuildingData): Model
 	body:SetAttribute("GridZ", data.z)
 	body.Parent = model
 
+	local foundation = Instance.new("Part")
+	foundation.Name = "Foundation"
+	foundation.Anchored = true
+	foundation.CanCollide = true
+	foundation.CastShadow = false
+	foundation.Material = Enum.Material.Concrete
+	foundation.Color = Color3.fromRGB(115, 118, 124)
+	foundation.Size = Vector3.new(width * 1.08, 0.32, width * 1.08)
+	foundation.Position = Vector3.new(center.X, y - 0.16, center.Z)
+	foundation.Parent = model
+
 	local roof = Instance.new("Part")
 	roof.Name = "Roof"
 	roof.Anchored = true
 	roof.CanCollide = false
-	roof.Material = Enum.Material.Metal
+	roof.Material = if def.category == "Education" then Enum.Material.Slate else Enum.Material.Metal
 	roof.Color = def.color:Lerp(Color3.new(0, 0, 0), 0.25)
-	roof.Size = Vector3.new(Config.GRID_SIZE * 0.9, 0.4, Config.GRID_SIZE * 0.9)
-	roof.Position = center + Vector3.new(0, def.height / 2 + 0.2, 0)
+	roof.Size = Vector3.new(width * 1.08, 0.55, width * 1.08)
+	roof.Position = center + Vector3.new(0, height / 2 + 0.27, 0)
 	roof.Parent = model
 
 	local accent = Instance.new("Part")
@@ -100,19 +145,498 @@ local function createModel(data: Types.CivicBuildingData): Model
 	accent.Anchored = true
 	accent.CanCollide = false
 	accent.Material = Enum.Material.Neon
-	accent.Color = def.color:Lerp(Color3.new(1, 1, 1), 0.35)
-	accent.Size = Vector3.new(Config.GRID_SIZE * 0.3, 0.5, 0.15)
-	accent.Position = center + Vector3.new(0, -def.height * 0.15, Config.GRID_SIZE * 0.45)
+	accent.Color = if def.category == "Healthcare"
+		then Color3.fromRGB(220, 65, 65)
+		elseif def.category == "Police" then Color3.fromRGB(65, 145, 240)
+		else def.color:Lerp(Color3.new(1, 1, 1), 0.35)
+	accent.Size = Vector3.new(Config.GRID_SIZE * 0.28, 0.5, 0.14)
+	accent.CFrame = CFrame.lookAlong(center + faceDir * (width / 2 + 0.12) + Vector3.new(0, height * 0.34, 0), faceDir)
 	accent.Parent = model
+
+	local function addFeature(name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CastShadow = false
+		p.Size = size
+		p.CFrame = cf
+		p.Color = col
+		p.Material = mat
+		p.Parent = model
+		return p
+	end
+
+	-- Shared architectural corner pilasters & cornice trim for every civic facility
+	local trimStone = def.color:Lerp(Color3.fromRGB(228, 224, 214), 0.55)
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			addFeature(
+				"CivicPilaster",
+				Vector3.new(0.55, height, 0.55),
+				CFrame.lookAlong(
+					center + faceRight * (sx * (width * 0.5 - 0.12)) + faceDir * (sz * (width * 0.5 - 0.12)),
+					faceDir
+				),
+				trimStone,
+				Enum.Material.Concrete
+			)
+		end
+	end
+	addFeature(
+		"CivicCornice",
+		Vector3.new(width * 1.05, 0.36, width * 1.05),
+		CFrame.new(center + Vector3.new(0, height / 2 - 0.18, 0)),
+		trimStone,
+		Enum.Material.Concrete
+	)
+
+	if def.category == "Fire" then
+		-- Twin roll-up apparatus bay doors, yellow safety apron, station fascia & hose tower with roof
+		local bayH = math.min(height - 2.2, 6.4)
+		for _, bayOff in { -width * 0.25, width * 0.25 } do
+			addFeature(
+				"ApparatusBay",
+				Vector3.new(3.1, bayH, 0.2),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.1)
+						+ faceRight * bayOff
+						+ Vector3.new(0, -height / 2 + bayH / 2 + 0.2, 0),
+					faceDir
+				),
+				Color3.fromRGB(168, 44, 40),
+				Enum.Material.Metal
+			)
+			addFeature(
+				"BayIndicator",
+				Vector3.new(0.42, 0.26, 0.24),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.16)
+						+ faceRight * bayOff
+						+ Vector3.new(0, -height / 2 + bayH + 0.45, 0),
+					faceDir
+				),
+				Color3.fromRGB(245, 68, 54),
+				Enum.Material.Neon
+			)
+			addFeature(
+				"BayApron",
+				Vector3.new(3.3, 0.14, 1.4),
+				CFrame.lookAlong(
+					center + faceDir * (width / 2 + 0.72) + faceRight * bayOff + Vector3.new(0, -height / 2 + 0.08, 0),
+					faceDir
+				),
+				Color3.fromRGB(230, 185, 55),
+				Enum.Material.Concrete
+			)
+		end
+		addFeature(
+			"StationFascia",
+			Vector3.new(width * 0.78, 0.55, 0.26),
+			CFrame.lookAlong(
+				center + faceDir * (width / 2 + 0.14) + Vector3.new(0, -height / 2 + bayH + 0.95, 0),
+				faceDir
+			),
+			Color3.fromRGB(48, 52, 60),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"HoseTower",
+			Vector3.new(2.6, 5.2, 2.6),
+			CFrame.lookAlong(center - faceRight * (width * 0.28) + Vector3.new(0, height / 2 + 2.6, 0), faceDir),
+			Color3.fromRGB(154, 72, 58),
+			Enum.Material.Brick
+		)
+		addFeature(
+			"TowerRoof",
+			Vector3.new(3.1, 0.5, 3.1),
+			CFrame.lookAlong(center - faceRight * (width * 0.28) + Vector3.new(0, height / 2 + 5.4, 0), faceDir),
+			Color3.fromRGB(58, 66, 76),
+			Enum.Material.Slate
+		)
+		addFeature(
+			"FireBeacon",
+			Vector3.new(0.85, 0.75, 0.85),
+			CFrame.new(center - faceRight * (width * 0.28) + Vector3.new(0, height / 2 + 6.0, 0)),
+			Color3.fromRGB(240, 68, 56),
+			Enum.Material.Neon
+		)
+	elseif def.category == "Police" then
+		-- Stepped limestone portico, frieze crest, precinct globes, security bollards & rooftop radar
+		local pillarH = PlayerScaleRules.PUBLIC_DOOR_HEIGHT + 0.58
+		for _, side in { -1, 1 } do
+			addFeature(
+				"PorticoPillar",
+				Vector3.new(0.5, pillarH, 0.5),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.68)
+						+ faceRight * (side * (PlayerScaleRules.PUBLIC_DOOR_WIDTH / 2 + 0.68))
+						+ Vector3.new(0, -height / 2 + pillarH / 2, 0),
+					faceDir
+				),
+				Color3.fromRGB(224, 224, 228),
+				Enum.Material.Concrete
+			)
+			addFeature(
+				"PrecinctLamp",
+				Vector3.new(0.65, 0.65, 0.65),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.72)
+						+ faceRight * (side * (PlayerScaleRules.PUBLIC_DOOR_WIDTH / 2 + 0.68))
+						+ Vector3.new(0, -height / 2 + 2.4, 0),
+					faceDir
+				),
+				Color3.fromRGB(72, 162, 250),
+				Enum.Material.Neon
+			)
+			addFeature(
+				"CivicBollard",
+				Vector3.new(0.32, 1.35, 0.32),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 1.15)
+						+ faceRight * (side * (PlayerScaleRules.PUBLIC_DOOR_WIDTH / 2 + 1.15))
+						+ Vector3.new(0, -height / 2 + 0.68, 0),
+					faceDir
+				),
+				Color3.fromRGB(64, 72, 84),
+				Enum.Material.Metal
+			)
+		end
+		addFeature(
+			"PorticoRoof",
+			Vector3.new(PlayerScaleRules.PUBLIC_DOOR_WIDTH + 2.4, 0.48, 1.8),
+			CFrame.lookAlong(
+				center + faceDir * (width / 2 + 0.72) + Vector3.new(0, -height / 2 + pillarH + 0.24, 0),
+				faceDir
+			),
+			Color3.fromRGB(220, 222, 226),
+			Enum.Material.Concrete
+		)
+		addFeature(
+			"PrecinctCrest",
+			Vector3.new(PlayerScaleRules.PUBLIC_DOOR_WIDTH + 0.8, 0.42, 0.22),
+			CFrame.lookAlong(
+				center + faceDir * (width / 2 + 1.56) + Vector3.new(0, -height / 2 + pillarH + 0.24, 0),
+				faceDir
+			),
+			Color3.fromRGB(212, 175, 76),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"CommsMast",
+			Vector3.new(0.42, 4.6, 0.42),
+			CFrame.new(center + Vector3.new(0, height / 2 + 2.6, 0)),
+			Color3.fromRGB(96, 104, 114),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"RadarDome",
+			Vector3.new(1.55, 1.55, 1.55),
+			CFrame.new(center + faceRight * (width * 0.26) + Vector3.new(0, height / 2 + 1.25, 0)),
+			Color3.fromRGB(232, 236, 240),
+			Enum.Material.SmoothPlastic
+		).Shape =
+			Enum.PartType.Ball
+		addFeature(
+			"CommsBeacon",
+			Vector3.new(0.6, 0.6, 0.6),
+			CFrame.new(center + Vector3.new(0, height / 2 + 5.1, 0)),
+			Color3.fromRGB(68, 152, 245),
+			Enum.Material.Neon
+		)
+	elseif def.category == "Healthcare" then
+		-- Arrival canopy portico, glowing ER strip, facade louvers, Red Cross & Hospital helipad
+		local pillarH = PlayerScaleRules.PUBLIC_DOOR_HEIGHT + 0.58
+		for _, side in { -1, 1 } do
+			addFeature(
+				"PorticoPillar",
+				Vector3.new(0.48, pillarH, 0.48),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.68)
+						+ faceRight * (side * (PlayerScaleRules.PUBLIC_DOOR_WIDTH / 2 + 0.68))
+						+ Vector3.new(0, -height / 2 + pillarH / 2, 0),
+					faceDir
+				),
+				Color3.fromRGB(228, 232, 236),
+				Enum.Material.Concrete
+			)
+		end
+		addFeature(
+			"MedicalCanopy",
+			Vector3.new(PlayerScaleRules.PUBLIC_DOOR_WIDTH + 2.4, 0.42, 1.8),
+			CFrame.lookAlong(
+				center + faceDir * (width / 2 + 0.9) + Vector3.new(0, -height / 2 + pillarH + 0.2, 0),
+				faceDir
+			),
+			Color3.fromRGB(220, 228, 234),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"EmergencyStrip",
+			Vector3.new(PlayerScaleRules.PUBLIC_DOOR_WIDTH + 2.2, 0.16, 0.14),
+			CFrame.lookAlong(
+				center + faceDir * (width / 2 + 1.82) + Vector3.new(0, -height / 2 + pillarH + 0.2, 0),
+				faceDir
+			),
+			Color3.fromRGB(228, 56, 56),
+			Enum.Material.Neon
+		)
+		addFeature(
+			"SunshadeFin",
+			Vector3.new(width * 0.82, 0.18, 0.55),
+			CFrame.lookAlong(center + faceDir * (width / 2 + 0.28) + Vector3.new(0, height * 0.12, 0), faceDir),
+			Color3.fromRGB(186, 202, 214),
+			Enum.Material.Metal
+		)
+		local crossPos = center + faceDir * (width / 2 + 0.16) + Vector3.new(0, height * 0.28, 0)
+		addFeature(
+			"MedicalCrossH",
+			Vector3.new(2.2, 0.68, 0.22),
+			CFrame.lookAlong(crossPos, faceDir),
+			Color3.fromRGB(224, 52, 52),
+			Enum.Material.Neon
+		)
+		addFeature(
+			"MedicalCrossV",
+			Vector3.new(0.68, 2.2, 0.22),
+			CFrame.lookAlong(crossPos, faceDir),
+			Color3.fromRGB(224, 52, 52),
+			Enum.Material.Neon
+		)
+		addFeature(
+			"RoofPenthouse",
+			Vector3.new(width * 0.48, 1.8, width * 0.44),
+			CFrame.new(center + Vector3.new(0, height / 2 + 1.2, 0)),
+			Color3.fromRGB(196, 206, 214),
+			Enum.Material.Concrete
+		)
+		if data.kind == "Hospital" then
+			addFeature(
+				"HelipadMark",
+				Vector3.new(width * 0.36, 0.14, width * 0.36),
+				CFrame.new(center + Vector3.new(0, height / 2 + 2.15, 0)),
+				Color3.fromRGB(240, 198, 62),
+				Enum.Material.Neon
+			)
+		end
+	elseif def.category == "Education" then
+		-- Classical front pediment with clock dial, hipped roof cap, copper cupola & flagpole
+		addFeature(
+			"SchoolRoofCap",
+			Vector3.new(width * 0.84, 0.85, width * 0.84),
+			CFrame.new(center + Vector3.new(0, height / 2 + 0.85, 0)),
+			Color3.fromRGB(68, 78, 88),
+			Enum.Material.Slate
+		)
+		addFeature(
+			"Pediment",
+			Vector3.new(width * 0.62, 1.5, 1.1),
+			CFrame.lookAlong(center + faceDir * (width * 0.25) + Vector3.new(0, height / 2 + 1.4, 0), faceDir),
+			def.color:Lerp(Color3.fromRGB(232, 226, 212), 0.38),
+			Enum.Material.Concrete
+		)
+		addFeature(
+			"SchoolClock",
+			Vector3.new(1.15, 1.15, 0.25),
+			CFrame.lookAlong(center + faceDir * (width * 0.25 + 0.56) + Vector3.new(0, height / 2 + 1.45, 0), faceDir),
+			Color3.fromRGB(255, 226, 168),
+			Enum.Material.Neon
+		)
+		addFeature(
+			"BellCupola",
+			Vector3.new(2.4, 2.6, 2.4),
+			CFrame.new(center + Vector3.new(0, height / 2 + 2.2, 0)),
+			Color3.fromRGB(84, 140, 126),
+			Enum.Material.Metal
+		)
+		local polePos = center
+			+ faceDir * (width / 2 + 1.05)
+			- faceRight * (width * 0.36)
+			+ Vector3.new(0, -height / 2 + 4.0, 0)
+		addFeature(
+			"SchoolFlagpole",
+			Vector3.new(0.14, 8.0, 0.14),
+			CFrame.new(polePos),
+			Color3.fromRGB(218, 222, 228),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"SchoolPennant",
+			Vector3.new(1.4, 0.85, 0.08),
+			CFrame.lookAlong(polePos + faceRight * 0.72 + Vector3.new(0, 3.2, 0), faceDir),
+			Color3.fromRGB(58, 134, 208),
+			Enum.Material.Fabric
+		)
+		for _, side in { -1, 1 } do
+			addFeature(
+				"PorticoPillar",
+				Vector3.new(0.45, PlayerScaleRules.PUBLIC_DOOR_HEIGHT + 0.5, 0.45),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.58)
+						+ faceRight * (side * (PlayerScaleRules.PUBLIC_DOOR_WIDTH / 2 + 0.55))
+						+ Vector3.new(0, -height / 2 + (PlayerScaleRules.PUBLIC_DOOR_HEIGHT + 0.5) / 2, 0),
+					faceDir
+				),
+				Color3.fromRGB(232, 228, 218),
+				Enum.Material.Marble
+			)
+		end
+	elseif def.category == "Waste" then
+		-- Sawtooth monitor roof, twin exhaust stacks, tipping canopy, bollards & sorting hoppers
+		addFeature(
+			"RoofMonitor",
+			Vector3.new(width * 0.58, 1.9, width * 0.54),
+			CFrame.new(center + Vector3.new(0, height / 2 + 1.35, 0)),
+			Color3.fromRGB(82, 90, 96),
+			Enum.Material.Metal
+		)
+		addFeature(
+			"TippingCanopy",
+			Vector3.new(width * 0.72, 0.28, 1.4),
+			CFrame.lookAlong(center + faceDir * (width / 2 + 0.7) + Vector3.new(0, -height / 2 + 5.8, 0), faceDir),
+			Color3.fromRGB(68, 76, 86),
+			Enum.Material.Metal
+		)
+		local hopperColors = {
+			Color3.fromRGB(52, 132, 204),
+			Color3.fromRGB(64, 152, 86),
+			Color3.fromRGB(224, 168, 54),
+		}
+		for idx, col in hopperColors do
+			addFeature(
+				"RecyclingHopper",
+				Vector3.new(1.35, 1.45, 1.0),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (width / 2 + 0.75)
+						+ faceRight * ((idx - 2) * 2.2)
+						+ Vector3.new(0, -height / 2 + 0.72, 0),
+					faceDir
+				),
+				col,
+				Enum.Material.Metal
+			)
+		end
+		for _, sx in { -width * 0.24, width * 0.24 } do
+			addFeature(
+				"WasteStack",
+				Vector3.new(1.1, 4.2, 1.1),
+				CFrame.new(center + faceRight * sx + Vector3.new(0, height / 2 + 2.5, 0)),
+				Color3.fromRGB(98, 104, 110),
+				Enum.Material.Metal
+			)
+			addFeature(
+				"Bollard",
+				Vector3.new(0.42, 1.5, 0.42),
+				CFrame.lookAlong(
+					center + faceDir * (width / 2 + 0.65) + faceRight * sx + Vector3.new(0, -height / 2 + 0.75, 0),
+					faceDir
+				),
+				Color3.fromRGB(232, 186, 52),
+				Enum.Material.Metal
+			)
+		end
+	end
+
+	-- Modular civic service upgrades (wing annex + roof extension)
+	if data.upgrades and #data.upgrades > 0 then
+		for _, upgradeId in data.upgrades do
+			local upg = ServiceUpgradeRules.getDef(data.kind, upgradeId)
+			if not upg then
+				continue
+			end
+			if upg.slot == "wing" then
+				local wingH = ground - 0.25
+				local wingD = width * 0.56
+				local wingPos = center
+					+ faceRight * (width / 2 + wingW / 2 - 0.1)
+					+ Vector3.new(0, -height / 2 + wingH / 2, 0)
+				local wing = addFeature(
+					"UpgradeWing_" .. upg.id,
+					Vector3.new(wingW, wingH, wingD),
+					CFrame.lookAlong(wingPos, faceDir),
+					def.color:Lerp(Color3.fromRGB(230, 232, 236), 0.25),
+					body.Material
+				)
+				wing.CanCollide = true
+				addFeature(
+					"UpgradeWingRoof_" .. upg.id,
+					Vector3.new(wingW + 0.3, 0.35, wingD + 0.3),
+					CFrame.lookAlong(wingPos + Vector3.new(0, wingH / 2 + 0.17, 0), faceDir),
+					def.color:Lerp(Color3.new(0, 0, 0), 0.22),
+					Enum.Material.Metal
+				)
+				addFeature(
+					"UpgradeWingTrim_" .. upg.id,
+					Vector3.new(wingW * 0.72, 2.2, 0.14),
+					CFrame.lookAlong(
+						wingPos + faceDir * (wingD / 2 + 0.08) + Vector3.new(0, -wingH / 2 + 1.4, 0),
+						faceDir
+					),
+					Color3.fromRGB(52, 58, 66),
+					Enum.Material.Metal
+				)
+			elseif upg.slot == "roof" then
+				local roofTop = center + Vector3.new(0, height / 2 + 0.55, 0)
+				if data.kind == "Hospital" then
+					addFeature(
+						"UpgradeHelipad_" .. upg.id,
+						Vector3.new(width * 0.52, 0.35, width * 0.52),
+						CFrame.new(roofTop + Vector3.new(0, 0.25, 0)),
+						Color3.fromRGB(70, 82, 96),
+						Enum.Material.Concrete
+					)
+					addFeature(
+						"UpgradeHelipadRing_" .. upg.id,
+						Vector3.new(width * 0.34, 0.08, width * 0.34),
+						CFrame.new(roofTop + Vector3.new(0, 0.45, 0)),
+						Color3.fromRGB(240, 200, 70),
+						Enum.Material.Neon
+					)
+				elseif data.kind == "FireStation" or data.kind == "PoliceStation" then
+					addFeature(
+						"UpgradeTower_" .. upg.id,
+						Vector3.new(2.2, 4.6, 2.2),
+						CFrame.new(roofTop + faceRight * (-width * 0.24) + Vector3.new(0, 2.3, 0)),
+						Color3.fromRGB(210, 215, 222),
+						Enum.Material.Metal
+					)
+					addFeature(
+						"UpgradeBeacon_" .. upg.id,
+						Vector3.new(0.9, 0.8, 0.9),
+						CFrame.new(roofTop + faceRight * (-width * 0.24) + Vector3.new(0, 4.9, 0)),
+						if data.kind == "FireStation" then Color3.fromRGB(235, 80, 60) else Color3.fromRGB(65, 145, 240),
+						Enum.Material.Neon
+					)
+				else
+					addFeature(
+						"UpgradeRoofAnnex_" .. upg.id,
+						Vector3.new(width * 0.44, 2.2, width * 0.44),
+						CFrame.new(roofTop + faceRight * (-width * 0.16) + Vector3.new(0, 1.1, 0)),
+						def.color:Lerp(Color3.fromRGB(205, 215, 224), 0.3),
+						Enum.Material.Glass
+					)
+				end
+			end
+		end
+	end
 
 	model.PrimaryPart = body
 	model:SetAttribute("CivicId", data.id)
 	model:SetAttribute("CivicKind", data.kind)
 	model:SetAttribute("DisplayName", def.displayName)
-	Architecture.decorate(model, body, data.kind, def.displayName, data.x, data.z, 1, 1)
 	Architecture.addEntrance(model, body, "civic:" .. data.id, def.displayName, def.category, data.x, data.z, function()
 		return if data.operational then "Service operational" else "Service unavailable"
 	end)
+	Architecture.decorate(model, body, data.kind, def.displayName, data.x, data.z, 1, 1, nil, nil, faceDir)
 	model.Parent = folder()
 	return model
 end
@@ -146,7 +670,9 @@ local function rebuildCoverage()
 		if not def then
 			continue
 		end
-		local rad = math.floor(def.radius * (0.7 + 0.3 * budgetFor(def.category)))
+		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+		local rad =
+			math.floor((def.radius + upgBonus.radiusBonus + bonusRadiusFromDev) * (0.7 + 0.3 * budgetFor(def.category)))
 		if def.category == "Fire" then
 			paintCoverage(coverFire, c.x, c.z, rad)
 		elseif def.category == "Police" then
@@ -175,7 +701,7 @@ function PublicServiceService.init()
 	end
 	initialized = true
 	folder()
-	print("[PublicServiceService] Ready")
+	debugLog("[PublicServiceService] Ready")
 end
 
 function PublicServiceService.getBudgets(): Types.ServiceBudgets
@@ -198,6 +724,83 @@ function PublicServiceService.setBudget(key: string, value: number): (boolean, s
 	budgets[key :: Types.ServiceBudgetKey] = math.clamp(value, ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
 	markCoverageDirty()
 	return true, "Budget updated", PublicServiceService.getBudgets()
+end
+
+function PublicServiceService.setPolicyModifiers(radiusBonus: number, wasteMult: number, eduBonus: number?)
+	local changed = false
+	if radiusBonus ~= bonusRadiusFromDev then
+		bonusRadiusFromDev = radiusBonus
+		changed = true
+	end
+	wasteGenMult = math.clamp(wasteMult, 0.3, 2)
+	educationBonusFromDev = eduBonus or 0
+	if changed then
+		markCoverageDirty()
+	end
+end
+
+function PublicServiceService.getEffectiveRadius(c: Types.CivicBuildingData): number
+	local def = ServiceConfig.CIVIC[c.kind]
+	if not def then
+		return 0
+	end
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	return math.floor((def.radius + upgBonus.radiusBonus + bonusRadiusFromDev) * (0.7 + 0.3 * budgetFor(def.category)))
+end
+
+function PublicServiceService.getEffectiveCapacity(c: Types.CivicBuildingData): number
+	local def = ServiceConfig.CIVIC[c.kind]
+	if not def then
+		return 0
+	end
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	return math.floor((def.capacity + upgBonus.capacityBonus) * budgetFor(def.category) + 0.5)
+end
+
+function PublicServiceService.getEffectiveMaintenance(c: Types.CivicBuildingData): number
+	local def = ServiceConfig.CIVIC[c.kind]
+	if not def then
+		return 0
+	end
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	return (def.maintenance + upgBonus.maintenanceBonus) * budgetFor(def.category)
+end
+
+function PublicServiceService.upgradeCivic(_player: Player, civicId: string, upgradeId: string): Types.ActionResult
+	local data = civics[civicId]
+	if not data then
+		return { ok = false, message = "Civic building not found" }
+	end
+	local def = ServiceUpgradeRules.getDef(data.kind, upgradeId)
+	if not def then
+		return { ok = false, message = "Invalid upgrade for this service building" }
+	end
+	if ServiceUpgradeRules.hasUpgrade(data.upgrades, upgradeId) then
+		return { ok = false, message = def.name .. " already installed" }
+	end
+	if not EconomyService.canAfford(def.cost) then
+		return { ok = false, message = "Insufficient funds", cost = def.cost }
+	end
+	if not EconomyService.trySpend(def.cost, "Service upgrade: " .. def.name) then
+		return { ok = false, message = "Payment failed", cost = def.cost }
+	end
+
+	local nextList = if data.upgrades then table.clone(data.upgrades) else {}
+	table.insert(nextList, def.id)
+	data.upgrades = nextList
+
+	if models[civicId] then
+		Architecture.destroy(models[civicId])
+	end
+	models[civicId] = createModel(data)
+	markCoverageDirty()
+
+	return {
+		ok = true,
+		message = "Installed " .. def.name,
+		cost = def.cost,
+		money = EconomyService.getMoney(),
+	}
 end
 
 function PublicServiceService.setBudgets(raw: Types.ServiceBudgets?)
@@ -273,7 +876,7 @@ function PublicServiceService.spawnCompleted(kind: string, x: number, z: number)
 		return false
 	end
 	local occ = GridService.get(x, z)
-	if occ.buildingId and not string.find(occ.buildingId, "mega", 1, true) then
+	if occ.parking or (occ.buildingId and not string.find(occ.buildingId, "mega", 1, true)) then
 		return false
 	end
 	local id = string.format("svc%d", nextId)
@@ -294,7 +897,7 @@ function PublicServiceService.spawnCompleted(kind: string, x: number, z: number)
 	return true
 end
 
-function PublicServiceService.placeCivic(player: Player, kind: string, x: number, z: number): Types.ActionResult
+function PublicServiceService.placeCivic(_player: Player, kind: string, x: number, z: number): Types.ActionResult
 	local def = ServiceConfig.CIVIC[kind]
 	if not def then
 		return { ok = false, message = "Unknown civic building" }
@@ -376,7 +979,8 @@ function PublicServiceService.getMaintenanceByCategory(): { [string]: number }
 	for _, c in civics do
 		local def = ServiceConfig.CIVIC[c.kind]
 		if def and c.operational then
-			out[def.category] += def.maintenance * budgetFor(def.category)
+			local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+			out[def.category] += (def.maintenance + upgBonus.maintenanceBonus) * budgetFor(def.category)
 		end
 	end
 	return out
@@ -478,33 +1082,36 @@ function PublicServiceService.simulationTick(
 			continue
 		end
 		local eff = budgetFor(def.category)
+		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+		local effectiveCap = def.capacity + upgBonus.capacityBonus
 		if def.category == "Fire" then
 			counts.fire += 1
 		elseif def.category == "Police" then
 			counts.police += 1
 		elseif def.category == "Healthcare" then
-			healthCap += def.capacity * eff
+			healthCap += effectiveCap * eff
 			if c.kind == "Hospital" then
 				counts.hospital += 1
 			else
 				counts.clinic += 1
 			end
 		elseif def.category == "Education" then
-			eduCap += def.capacity * eff
+			eduCap += effectiveCap * eff
 			counts.school += 1
 		elseif def.category == "Waste" then
-			wasteCap += def.capacity * eff
+			wasteCap += effectiveCap * eff
 			counts.waste += 1
 			if c.kind == "RecyclingCenter" then
-				recycleCap += def.capacity * ServiceConfig.RECYCLE_EFFICIENCY * eff
+				recycleCap += effectiveCap * ServiceConfig.RECYCLE_EFFICIENCY * eff
 			end
 		end
 	end
 
 	local healthNeed = agg.population * ServiceConfig.HEALTH_NEED_PER_POP
 	local eduNeed = agg.population * ServiceConfig.EDU_NEED_PER_POP
-	local wasteGen = agg.population * ServiceConfig.WASTE_PER_RESIDENT
-		+ agg.totalJobsFilled * ServiceConfig.WASTE_PER_JOB
+	local wasteGen = (
+		agg.population * ServiceConfig.WASTE_PER_RESIDENT + agg.totalJobsFilled * ServiceConfig.WASTE_PER_JOB
+	) * wasteGenMult
 
 	local healthRatio = if healthNeed > 0 then math.clamp(healthCap / healthNeed, 0, 1.5) else 1
 	local eduRatio = if eduNeed > 0 then math.clamp(eduCap / eduNeed, 0, 1.5) else 0.5
@@ -515,7 +1122,7 @@ function PublicServiceService.simulationTick(
 	wasteBacklog = math.max(0, wasteBacklog + wasteGen - processed)
 
 	local healthTarget = math.clamp(35 + healthRatio * 50 + healthShare * 15, 0, 100)
-	local eduTarget = math.clamp(20 + eduRatio * 55 + eduShare * 20, 0, 100)
+	local eduTarget = math.clamp(20 + eduRatio * 55 + eduShare * 20 + educationBonusFromDev, 0, 100)
 	local cleanTarget = math.clamp(90 - wasteBacklog * 0.8 - (1 - wasteShare) * 25, 0, 100)
 
 	local unempRatio = if agg.availableWorkers > 0 then agg.unemployment / agg.availableWorkers else 0
@@ -635,12 +1242,21 @@ end
 
 function PublicServiceService.exportState(): {
 	budgets: Types.ServiceBudgets,
-	civic: { { id: string, kind: Types.CivicKind, x: number, z: number } },
+	civic: { { id: string, kind: Types.CivicKind, x: number, z: number, upgrades: { string }? } },
 	wasteBacklog: number,
 }
 	local list = {}
 	for _, c in civics do
-		table.insert(list, { id = c.id, kind = c.kind, x = c.x, z = c.z })
+		local entry: { id: string, kind: Types.CivicKind, x: number, z: number, upgrades: { string }? } = {
+			id = c.id,
+			kind = c.kind,
+			x = c.x,
+			z = c.z,
+		}
+		if c.upgrades and #c.upgrades > 0 then
+			entry.upgrades = table.clone(c.upgrades)
+		end
+		table.insert(list, entry)
 	end
 	return {
 		budgets = PublicServiceService.getBudgets(),
@@ -649,7 +1265,13 @@ function PublicServiceService.exportState(): {
 	}
 end
 
-function PublicServiceService.restoreCivic(raw: { id: string, kind: string, x: number, z: number }): boolean
+function PublicServiceService.restoreCivic(raw: {
+	id: string,
+	kind: string,
+	x: number,
+	z: number,
+	upgrades: { string }?,
+}): boolean
 	if not ServiceConfig.CIVIC[raw.kind] then
 		return false
 	end
@@ -658,6 +1280,24 @@ function PublicServiceService.restoreCivic(raw: { id: string, kind: string, x: n
 		return false
 	end
 	local id = raw.id
+	local upgrades: { string }? = nil
+	if typeof(raw.upgrades) == "table" and #raw.upgrades > 0 then
+		local validList = {}
+		local seen: { [string]: boolean } = {}
+		for _, upgId in raw.upgrades do
+			if
+				typeof(upgId) == "string"
+				and not seen[upgId]
+				and ServiceUpgradeRules.isValidForKind(raw.kind, upgId)
+			then
+				seen[upgId] = true
+				table.insert(validList, upgId)
+			end
+		end
+		if #validList > 0 then
+			upgrades = validList
+		end
+	end
 	local data: Types.CivicBuildingData = {
 		id = id,
 		kind = raw.kind :: Types.CivicKind,
@@ -665,6 +1305,7 @@ function PublicServiceService.restoreCivic(raw: { id: string, kind: string, x: n
 		z = z,
 		operational = true,
 		staffed = true,
+		upgrades = upgrades,
 	}
 	civics[id] = data
 	byCell[GridUtil.cellKey(x, z)] = id

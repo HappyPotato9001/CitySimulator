@@ -4,9 +4,19 @@
 	Unlocks once; rewards granted only on first unlock (not on load).
 ]]
 
+local okLog, Log = pcall(function()
+	return require(game:GetService("ReplicatedStorage").Shared.Log)
+end)
+local function debugLog(...: any)
+	if okLog and Log and Log.debug then
+		Log.debug(...)
+	end
+end
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
 local EconomyService = require(script.Parent.EconomyService)
@@ -76,6 +86,18 @@ local function evaluate(def: any): (boolean, number, string)
 	if def.requireBusRoutes then
 		local active = select(1, TransitService.getStatsExtras())
 		need(active, def.requireBusRoutes, "Routes")
+	end
+	if def.requireActiveTrains then
+		local activeTrains = 0
+		if ReleaseConfig.ENABLE_TRAINS then
+			local okSim, RailSimulationService = pcall(function()
+				return require(script.Parent.RailSimulationService)
+			end)
+			if okSim and RailSimulationService and RailSimulationService.getActiveCount then
+				activeTrains = RailSimulationService.getActiveCount()
+			end
+		end
+		need(activeTrains, def.requireActiveTrains, "Trains")
 	end
 	if def.requireHappiness then
 		need(HappinessService.get(), def.requireHappiness, "Happy")
@@ -151,7 +173,7 @@ end
 function ProgressionService.init(remoteMap: any)
 	remotes = remoteMap
 	grantingEnabled = false
-	print("[ProgressionService] Ready")
+	debugLog("[ProgressionService] Ready")
 end
 
 return ProgressionService

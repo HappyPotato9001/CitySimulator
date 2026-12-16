@@ -16,7 +16,7 @@ end
 check("stoppingDistance(16) == 16", Rules.stoppingDistance(16) == 16)
 check("stoppingDistance(0) == 0", Rules.stoppingDistance(0) == 0)
 check("stoppingDistance(NaN) == 0", Rules.stoppingDistance(0 / 0) == 0)
-check("train caps match budget", Rules.MAX_TRAINS_NORMAL == 2 and Rules.MAX_TRAINS_LOW == 1)
+check("train caps match budget", Rules.MAX_TRAINS_NORMAL == 6 and Rules.MAX_TRAINS_LOW == 2)
 
 -- Full accel -> cruise -> station stop convergence without overshoot
 local pos, speed, arrived = 0, 0, false
@@ -200,9 +200,9 @@ local expProf = Rules.profileForType("Express")
 local subProf = Rules.profileForType("Subway")
 check(
 	"Express > Commuter > Subway in top & curve speeds while Subway accelerates faster",
-	expProf.cruiseSpeed == 52
-		and comProf.cruiseSpeed == 32
-		and subProf.cruiseSpeed == 24
+	expProf.cruiseSpeed == 76
+		and comProf.cruiseSpeed == 40
+		and subProf.cruiseSpeed == 34
 		and expProf.curveSpeed > comProf.curveSpeed
 		and comProf.curveSpeed > subProf.curveSpeed
 		and subProf.accel > comProf.accel
@@ -256,13 +256,30 @@ check(
 )
 local frtProf = Rules.profileForType("Freight")
 check(
-	"Freight profile (14 cruise / 11 curve / 2.8 accel / 5.5 brake) and trade bonus",
-	frtProf.cruiseSpeed == 14
-		and frtProf.curveSpeed == 11
-		and frtProf.accel == 2.8
-		and frtProf.brake == 5.5
+	"Freight profile (24 cruise / 18 curve / 5.5 accel / 10.0 brake) and trade bonus",
+	frtProf.cruiseSpeed == 24
+		and frtProf.curveSpeed == 18
+		and frtProf.accel == 5.5
+		and frtProf.brake == 10.0
 		and Rules.freightTradeBonus(0) == 0
 		and math.abs(Rules.freightTradeBonus(1) - 0.25) < 1e-6
+)
+
+-- Multi-train spatial block quantization and track-corridor separation
+check(
+	"spatialBlockId is deterministic, separates elevation levels, and sanitizes NaN",
+	Rules.spatialBlockId(33, 2, -5) == Rules.spatialBlockId(40, 4, -2)
+		and Rules.spatialBlockId(33, 2, 0) ~= Rules.spatialBlockId(33, 14, 0)
+		and Rules.spatialBlockId(0 / 0, 2, 0) == "b:0,0,0"
+)
+local leadP = { x = 0, y = 2, z = 0 }
+local leadF = { x = 0, y = 0, z = 1 }
+check(
+	"computeSeparationDistance returns exact bumper gap ahead and ignores parallel, elevated, or trailing trains",
+	math.abs(Rules.computeSeparationDistance(leadP, leadF, { { x = 1, y = 2, z = 78 } }) - 50) < 1e-6
+		and Rules.computeSeparationDistance(leadP, leadF, { { x = 16, y = 2, z = 60 } }) == math.huge
+		and Rules.computeSeparationDistance(leadP, leadF, { { x = 0, y = 14, z = 60 } }) == math.huge
+		and Rules.computeSeparationDistance(leadP, leadF, { { x = 0, y = 2, z = -30 } }) == math.huge
 )
 
 print(string.format("RailSimulationRules: %d checks passed", checks))

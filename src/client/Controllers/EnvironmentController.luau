@@ -5,17 +5,19 @@
 
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local SoundService = game:GetService("SoundService")
 
 local CollectionService = game:GetService("CollectionService")
 local Config = require(ReplicatedStorage.Shared.Config)
+local CitySeasonRules = require(ReplicatedStorage.Shared.CitySeasonRules)
 local EnvironmentLightingRules = require(ReplicatedStorage.Shared.EnvironmentLightingRules)
 local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local okLog, Log = pcall(function()
+	return require(ReplicatedStorage.Shared.Log)
+end)
 
 local EnvironmentController = {}
 
@@ -25,10 +27,157 @@ local rainEmitter: ParticleEmitter? = nil
 local rainHost: BasePart? = nil
 local dayNightEnabled = true
 local weatherEnabled = true
-local ambientAudioEnabled = false
 local quality = VisualConfig.DEFAULT_QUALITY
-local ambientSound: Sound? = nil
 local updateAccum = 0
+local bloomFx: BloomEffect? = nil
+local colorFx: ColorCorrectionEffect? = nil
+local sunRaysFx: SunRaysEffect? = nil
+local cloudsFx: Instance? = nil
+
+local function ensurePostProcessing()
+	if not bloomFx or not bloomFx.Parent then
+		local existing = Lighting:FindFirstChild("CityBloom")
+		if existing and existing:IsA("BloomEffect") then
+			bloomFx = existing
+		else
+			local b = Instance.new("BloomEffect")
+			b.Name = "CityBloom"
+			b.Size = 18
+			b.Threshold = 1.15
+			b.Intensity = 0.24
+			b.Parent = Lighting
+			bloomFx = b
+		end
+	end
+	if not colorFx or not colorFx.Parent then
+		local existing = Lighting:FindFirstChild("CityColorCorrection")
+		if existing and existing:IsA("ColorCorrectionEffect") then
+			colorFx = existing
+		else
+			local c = Instance.new("ColorCorrectionEffect")
+			c.Name = "CityColorCorrection"
+			c.Parent = Lighting
+			colorFx = c
+		end
+	end
+	if not sunRaysFx or not sunRaysFx.Parent then
+		local existing = Lighting:FindFirstChild("CitySunRays")
+		if existing and existing:IsA("SunRaysEffect") then
+			sunRaysFx = existing
+		else
+			local s = Instance.new("SunRaysEffect")
+			s.Name = "CitySunRays"
+			s.Intensity = 0.08
+			s.Spread = 0.65
+			s.Parent = Lighting
+			sunRaysFx = s
+		end
+	end
+end
+
+local function ensureClouds()
+	if cloudsFx and cloudsFx.Parent then
+		return
+	end
+	pcall(function()
+		local terrain = Workspace.Terrain
+		if not terrain then
+			return
+		end
+		local existing = terrain:FindFirstChild("CityClouds")
+		if existing then
+			cloudsFx = existing
+		else
+			local c = Instance.new("Clouds")
+			c.Name = "CityClouds"
+			c.Cover = 0.42
+			c.Density = 0.55
+			c.Color = Color3.fromRGB(246, 248, 252)
+			c.Parent = terrain
+			cloudsFx = c
+		end
+	end)
+end
+
+local function applyClouds(snap: Types.EnvironmentSnapshot)
+	ensureClouds()
+	local clouds = cloudsFx
+	if not clouds or not clouds.Parent then
+		return
+	end
+	local isNight = dayNightEnabled and snap.streetlightsOn
+	local isSnow = snap.snowPrecip == true
+	local weatherId = snap.weatherId
+	local isStorm = weatherEnabled and (weatherId == "Storm" or weatherId == "Rain" or snap.rainRate > 0)
+	local isOvercast = weatherEnabled and (weatherId == "Overcast" or weatherId == "Fog" or isSnow)
+
+	pcall(function()
+		local anyClouds = clouds :: any
+		anyClouds.Enabled = quality >= 2
+		if not anyClouds.Enabled then
+			return
+		end
+		if isStorm or isSnow then
+			anyClouds.Cover = 0.86
+			anyClouds.Density = 0.88
+			anyClouds.Color = if isSnow
+				then (if isNight then Color3.fromRGB(162, 174, 196) else Color3.fromRGB(238, 244, 252))
+				elseif isNight then Color3.fromRGB(78, 88, 108)
+				else Color3.fromRGB(150, 160, 176)
+		elseif isOvercast then
+			anyClouds.Cover = 0.72
+			anyClouds.Density = 0.74
+			anyClouds.Color = if isNight then Color3.fromRGB(96, 108, 132) else Color3.fromRGB(204, 212, 224)
+		else
+			anyClouds.Cover = 0.42
+			anyClouds.Density = 0.55
+			anyClouds.Color = if isNight then Color3.fromRGB(110, 124, 152) else Color3.fromRGB(246, 248, 252)
+		end
+	end)
+end
+
+local function applyPostProcessing(snap: Types.EnvironmentSnapshot)
+	ensurePostProcessing()
+	applyClouds(snap)
+	local isNight = dayNightEnabled and snap.streetlightsOn
+	local isRainy = weatherEnabled and snap.rainRate > 0
+	if bloomFx then
+		bloomFx.Enabled = quality >= 2
+		bloomFx.Size = 18
+		bloomFx.Threshold = 1.15
+		bloomFx.Intensity = if isNight then 0.34 else 0.22
+	end
+	if colorFx then
+		colorFx.Enabled = true
+		local seasonTint = Color3.new(1, 1, 1)
+		if snap.seasonId then
+			local info = CitySeasonRules.resolveSeason(
+				1
+					+ (
+						if snap.seasonId == "Summer"
+							then 15
+							elseif snap.seasonId == "Autumn" then 30
+							elseif snap.seasonId == "Winter" then 45
+							else 0
+					)
+			)
+			seasonTint = Color3.new(info.tint[1] or 1, info.tint[2] or 1, info.tint[3] or 1)
+		end
+		colorFx.TintColor = Color3.new(1, 1, 1):Lerp(seasonTint, 0.55)
+		if isNight or isRainy then
+			colorFx.Saturation = 0.03
+			colorFx.Contrast = 0.08
+			colorFx.Brightness = 0
+		else
+			colorFx.Saturation = 0.10
+			colorFx.Contrast = 0.06
+			colorFx.Brightness = 0.02
+		end
+	end
+	if sunRaysFx then
+		sunRaysFx.Enabled = quality >= 2 and not isNight and not isRainy
+	end
+end
 
 local function clearAtmosphere()
 	-- Remove Atmosphere so classic FogStart/FogEnd/FogColor stay lit at night and in fog.
@@ -70,7 +219,6 @@ local function ensureRain()
 		NumberSequenceKeypoint.new(1, 0.02),
 	})
 	pe.Transparency = NumberSequence.new(0.4)
-	pe.Lifetime = NumberRange.new(18, 24)
 	pe.Speed = NumberRange.new(40, 55)
 	pe.SpreadAngle = Vector2.new(8, 8)
 	pe.Acceleration = Vector3.new(0, -40, 0)
@@ -111,6 +259,7 @@ local function applyLighting(snap: Types.EnvironmentSnapshot)
 	Lighting.FogColor = toColor3(result.fogColor)
 	Lighting.FogStart = result.fogStart
 	Lighting.FogEnd = result.fogEnd
+	applyPostProcessing(snap)
 end
 
 local function applyRain(snap: Types.EnvironmentSnapshot)
@@ -122,10 +271,36 @@ local function applyRain(snap: Types.EnvironmentSnapshot)
 	end
 	if rainEmitter then
 		local rate = if weatherEnabled then snap.rainRate else 0
+		local isSnow = snap.snowPrecip == true
+		if isSnow and rate == 0 and weatherEnabled then
+			-- Gentle winter flurries during Winter even on overcast/clear cycles
+			rate = 14
+		end
 		if quality <= 1 then
 			rate *= 0.4
 		elseif quality >= 3 then
 			rate *= 1.15
+		end
+		if isSnow then
+			rainEmitter.Color = ColorSequence.new(Color3.fromRGB(240, 246, 255))
+			rainEmitter.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.22),
+				NumberSequenceKeypoint.new(1, 0.14),
+			})
+			rainEmitter.Speed = NumberRange.new(8, 14)
+			rainEmitter.Acceleration = Vector3.new(1.5, -4, 0)
+			rainEmitter.SpreadAngle = Vector2.new(28, 28)
+			rainEmitter.Lifetime = NumberRange.new(2.2, 3.2)
+		else
+			rainEmitter.Color = ColorSequence.new(Color3.fromRGB(180, 195, 220))
+			rainEmitter.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.05),
+				NumberSequenceKeypoint.new(1, 0.02),
+			})
+			rainEmitter.Speed = NumberRange.new(40, 55)
+			rainEmitter.Acceleration = Vector3.new(0, -40, 0)
+			rainEmitter.SpreadAngle = Vector2.new(8, 8)
+			rainEmitter.Lifetime = NumberRange.new(0.6, 0.9)
 		end
 		rainEmitter.Rate = rate
 		rainEmitter.Enabled = rate > 0
@@ -136,6 +311,9 @@ local glowDirty = true
 local lastGlowPosition: Vector3? = nil
 local lastGlowNight: boolean? = nil
 local lit: { [BasePart]: { color: Color3, material: Enum.Material, transparency: number } } = {}
+local wetRoads: { [BasePart]: { color: Color3, reflectance: number } } = {}
+local lastWetMode: string? = nil
+local lastWetPosition: Vector3? = nil
 local taggedCache: { [string]: { BasePart } } = {}
 local connections: { RBXScriptConnection } = {}
 
@@ -226,6 +404,118 @@ local function applyNightGlow(night: boolean)
 	end
 end
 
+local function restoreWetRoad(part: BasePart)
+	local original = wetRoads[part]
+	if original then
+		if part.Parent then
+			part.Color = original.color
+			part.Reflectance = original.reflectance
+		end
+		wetRoads[part] = nil
+	end
+end
+
+local function clearWetRoads()
+	for part in wetRoads do
+		restoreWetRoad(part)
+	end
+end
+
+local function applySurfaceWeather(snap: Types.EnvironmentSnapshot)
+	if quality <= 1 or not weatherEnabled then
+		if lastWetMode ~= nil then
+			clearWetRoads()
+			lastWetMode = nil
+		end
+		return
+	end
+	local mode = "clear"
+	if snap.snowPrecip == true then
+		mode = "snow"
+	elseif snap.rainRate > 0 then
+		mode = "rain"
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local position = camera.CFrame.Position
+	local movedEnough = if lastWetPosition
+		then (lastWetPosition.X - position.X) ^ 2 + (lastWetPosition.Z - position.Z) ^ 2 >= 36 * 36
+		else true
+	if mode == lastWetMode and mode == "clear" then
+		return
+	end
+	if mode == lastWetMode and not movedEnough then
+		return
+	end
+	lastWetMode = mode
+	lastWetPosition = position
+
+	if mode == "clear" then
+		clearWetRoads()
+		return
+	end
+
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local roads = if city then city:FindFirstChild(Config.FOLDER_ROADS) else nil
+	if not roads then
+		return
+	end
+
+	local radius = if quality >= 3 then 420 else 280
+	local radiusSq = radius * radius
+	local budget = if quality >= 3 then 220 else 120
+	local wanted: { [BasePart]: boolean } = {}
+
+	for _, child in roads:GetChildren() do
+		if budget <= 0 then
+			break
+		end
+		local asphalt: BasePart? = nil
+		if child:IsA("BasePart") and child.Material == Enum.Material.Asphalt then
+			asphalt = child
+		elseif child:IsA("Model") then
+			local surface = child:FindFirstChild("Asphalt") or child:FindFirstChild("Road") or child.PrimaryPart
+			if
+				surface
+				and surface:IsA("BasePart")
+				and (surface.Material == Enum.Material.Asphalt or child:GetAttribute("RoadType") ~= nil)
+			then
+				asphalt = surface
+			end
+		end
+		if asphalt and asphalt.Parent then
+			local p = asphalt.Position
+			local dx = p.X - position.X
+			local dz = p.Z - position.Z
+			if dx * dx + dz * dz <= radiusSq then
+				budget -= 1
+				wanted[asphalt] = true
+				if not wetRoads[asphalt] then
+					wetRoads[asphalt] = { color = asphalt.Color, reflectance = asphalt.Reflectance }
+				end
+				local base = wetRoads[asphalt]
+				if base then
+					if mode == "rain" then
+						asphalt.Color = base.color:Lerp(Color3.fromRGB(28, 30, 34), 0.35)
+						asphalt.Reflectance = math.clamp(base.reflectance + 0.22, 0, 0.45)
+					else
+						asphalt.Color = base.color:Lerp(Color3.fromRGB(230, 236, 245), 0.42)
+						asphalt.Reflectance = math.clamp(base.reflectance + 0.08, 0, 0.25)
+					end
+				end
+			end
+		end
+	end
+
+	for part in wetRoads do
+		if not wanted[part] or not part.Parent then
+			restoreWetRoad(part)
+		end
+	end
+end
+
 function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 	for _, conn in connections do
 		conn:Disconnect()
@@ -255,7 +545,10 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 		)
 	end
 	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.35
 	Lighting.ExposureCompensation = 0
+	ensurePostProcessing()
+	ensureClouds()
 
 	if remotes.EnvironmentUpdated then
 		table.insert(
@@ -264,6 +557,7 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 				lastSnap = snap
 				applyLighting(snap)
 				applyRain(snap)
+				applySurfaceWeather(snap)
 				applyNightGlow(dayNightEnabled and snap.streetlightsOn)
 			end)
 		)
@@ -279,23 +573,27 @@ function EnvironmentController.init(remoteMap: Remotes.RemoteMap)
 			updateAccum = 0
 			if lastSnap then
 				applyRain(lastSnap)
+				applySurfaceWeather(lastSnap)
 				applyNightGlow(dayNightEnabled and lastSnap.streetlightsOn)
 			end
 		end)
 	)
 
-	print("[EnvironmentController] Lighting + weather ready")
+	if okLog and Log and Log.debug then
+		Log.debug("[EnvironmentController] Lighting + weather ready")
+	end
 end
 
 function EnvironmentController.applySettings(settings: Types.PlayerSettings)
 	glowDirty = true
+	lastWetMode = nil
 	quality = math.clamp(settings.visualQuality or VisualConfig.DEFAULT_QUALITY, 1, 3)
 	dayNightEnabled = settings.dayNightEnabled ~= false
 	weatherEnabled = settings.weatherEnabled ~= false
-	ambientAudioEnabled = settings.ambientAudio == true
 	if lastSnap then
 		applyLighting(lastSnap)
 		applyRain(lastSnap)
+		applySurfaceWeather(lastSnap)
 		applyNightGlow(dayNightEnabled and lastSnap.streetlightsOn)
 	end
 end

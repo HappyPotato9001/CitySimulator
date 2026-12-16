@@ -12,12 +12,18 @@ rojo build default.project.json -o CitySimulator.rbxlx
 
 Open `CitySimulator.rbxlx` in Roblox Studio and publish it to the intended Roblox experience. Rebuild the place file after changing source files.
 
+## Public lobby and private cities
+
+Publish the rebuilt file as the **start place** of the intended experience. The lobby and the reserved city use that same place ID. With `ENABLE_PUBLIC_LOBBY = true`, a public join opens the lobby. Solo players get individual reserved city servers. Members of a co-op party travel together, and the party host chooses a city slot even if a guest arrives first. Guests can refresh the slot menu to take over if the host has been absent for 30 seconds. Roblox can open more than one public lobby instance as players join.
+
+Normal Studio runs open the city directly. To preview the lobby screen and queue countdown in a local test copy, enable `ENABLE_STUDIO_LOBBY_PREVIEW` in `src/shared/ReleaseConfig.luau` and rebuild. Use a **published private test experience** for the actual teleport and save/rejoin checks in [TEST_PLAN.md](TEST_PLAN.md#public-lobby-and-private-city-servers). The routing switch `ENABLE_PUBLIC_LOBBY = false` restores the direct-city entry path.
+
 ## Before making the experience public
 
 1. Publish the experience to Roblox. Live Roblox servers can use DataStores; **Enable Studio Access to API Services** is only needed when Studio playtests should use cloud APIs.
 2. Test saves in a separate test experience. Studio and live servers share the same DataStores when this toggle is enabled, so do not enable it on a live experience while testing.
 3. Set the experience name, description, icon, thumbnail, supported devices, and max players in Creator Dashboard.
-4. Test with **Start Server** and at least two clients. Confirm the first player becomes host and the second joins the shared city. Guests default to view-only; the host can explicitly allow building. When the host leaves, the host save is attempted and the shared session ends; no guest save is loaded into that world. Rejoin in a new server to confirm the host's city loads.
+4. Test with **Start Server** and at least two clients. Confirm the first player becomes host in Studio and the second joins the shared city. Guests default to view-only, and the host can allow building. When the host leaves, the server attempts a save and ends the session. Rejoin in a new server to confirm the host's city loads. Test designated party-host ownership separately through the lobby in the published private test experience.
 5. Build roads, zones, utilities, and services; save; stop the server; start another server and verify the city restores.
 6. Check server and client Output for `[Server]` / `[Client]` errors and warnings. Confirm the loading overlay clears and the HUD appears on desktop and mobile.
 7. Test on a separate test experience before enabling public access. DataStore names are shared by every server in the experience, so avoid testing destructive save changes on live player data.
@@ -50,7 +56,7 @@ Answer the Creator Dashboard questionnaire from the actual published build. Revi
 The experience stores only gameplay city state, per-user slot metadata, and server-lease records in Roblox DataStores keyed by Roblox `UserId` — no external servers, third-party SDKs, or monetization/ProcessReceipt hooks exist:
 
 - **`CitySimulator_City_v1`:**
-  - `u_<UserId>_s<1..3>` — active player city slots (schema v4 for ordinary cities; lazy v5 only when a 2×2 office tower is present; zero interior/presentation state saved).
+  - `u_<UserId>_s<1..3>` — active player city slots. Ordinary cities, including local goods and district policies, use v4. An active 2×2 office tower uses v5. Rail data uses v6. Interior and presentation state are transient.
   - `u_<UserId>` — legacy single-city key, **read-only** during migration and never overwritten or deleted by game code.
   - `u_<UserId>_s<1..3>_stage_<checksum8>_<sourceChecksum8>` — **retained migration staging copy** written once during legacy migration and preserved until manual maintenance or an official deletion request.
   - `u_<UserId>_s<1..3>_b<timeHex>_<attemptHex>_<checksum8>[_<token4>]` — **deleted-slot recovery backup** written and verified before any slot tombstone and retained for at least 30 days (never auto-purged).
@@ -61,9 +67,10 @@ The experience stores only gameplay city state, per-user slot metadata, and serv
 
 ## Current release blockers
 
-The RC closeout pass (`0.2.0`) built the place (`CitySimulator.rbxlx`), verified the four locked tools in `.tools/` with an offline repo-local `roblox.yml` (StyLua `--check` exit 0, Selene 0 errors / 126 style/non-bug warnings, `luau-analyze 0.748` passing on all 15 pure shared modules and failing only on the 79 Roblox-API/require-dependent files lacking engine defs), audited and hardened all 69 remotes (58 RemoteFunctions + 11 RemoteEvents: centralized `worldGate`, 10s `RequestManualSave` cooldown, `SetSimSpeed` readiness/session-ended guards, server caps, `TextService` filtering), verified DataStore safety invariants and graceful `BindToClose` shutdown, routed verbose save/economy prints through Studio-gated `Log.debug`, added first-run mobile Low (`1`) default quality without altering existing saves or schema, documented broke-with-no-income recovery options in [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) (awaiting decision), and passed all 8 Lune pure-logic suites (`FacadeStyle` 90+3, `FirstCityRules` 5 groups, `InteriorRules` 25, `LargeBuildingRules` 14, `SaveValidator` 28, `SlotDeletionCore` 17, `SlotMigrationCore` 27, `SlotStorageCore` 28 checks). An in-memory Lune `@lune/serde` dry-run matching `tests/StudioSaveSizeHarness.server.luau` measured Small (`36,738` B / `0.88%`), Medium (`231,784` B / `5.53%`), and Large (`626,922` B / `14.95%`) — well below the 50% compaction threshold (compaction not needed; Studio `HttpService:JSONEncode` `SIZE-1` remains **Not run**). All Roblox Studio device, gamepad, live multiplayer, DataStore, MicroProfiler, and published listing checks remain **Not run**. The build has not been published.
+The `1.0.0` candidate is **ready to upload as a private test experience**. Production kill-switches stay off (`analytics` / `monetization` / `external assets` / `large buildings` / Studio harnesses), public lobby stays on, and licensed sound/icon slots remain empty (silent / glyph fallbacks — no invented asset IDs). Re-run `pwsh -File release/Test-Release.ps1` after source changes; it compiles `src/`, runs all Lune suites, rebuilds `CitySimulator.rbxlx`, and checks listing PNG sizes.
 
-- **Do not publish publicly yet.** Run the ordered 9-step Studio test sequence in [TEST_PLAN.md](TEST_PLAN.md#ordered-rc-studio-test-sequence-run-in-this-exact-order--all-not-run) in a separate private test experience first:
+- **Private test publish: Go.** Upload `CitySimulator.rbxlx` to a **new private** experience and keep joins Private.
+- **Public launch: No-Go until Studio matrix passes.** Run the ordered 9-step Studio test sequence in [TEST_PLAN.md](TEST_PLAN.md#ordered-rc-studio-test-sequence-run-in-this-exact-order--all-not-run) first:
   1. Slot and migration tests (`SLOT-1`..`SLOT-10`, `MIG-1`..`MIG-7`, `DS-1`, `TEXT-1`, `REM-1`) against disposable accounts, confirming legacy keys remain unchanged.
   2. Tower save/load with `ENABLE_LARGE_BUILDINGS` on and off (`TWR-1`..`TWR-3`).
   3. Entering buildings across desktop, mobile emulator, and two clients (`Single-cell interiors (Phase 18)`).
@@ -75,7 +82,7 @@ The RC closeout pass (`0.2.0`) built the place (`CitySimulator.rbxlx`), verified
   9. Watching one uncoached new player using [FIRST_CITY_OBSERVER.md](FIRST_CITY_OBSERVER.md) (`First ten minutes`).
   10. Select and clear an original public title, listing art, and optional licensed UI sound assets (`ASSETS_NEEDED.md`); choose an option from [ECONOMY_RECOVERY_PROPOSAL.md](ECONOMY_RECOVERY_PROPOSAL.md) if broke-state recovery is desired before launch.
 - The server currently refuses saves at the 4,194,304-byte per-key limit and warns at 87.5%; compaction/chunking is not implemented (and not needed at 14.95% Large-city utilization). Review the [Roblox DataStore limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits).
-- Source version is `0.2.0`; publish only to a private test experience until all ordered Studio checks pass. No public release has been made from this workspace.
+- Source version is `1.0.0`; publish only to a private test experience until all ordered Studio checks pass. No public release has been made from this workspace.
 
 ## Creator Dashboard checklist
 

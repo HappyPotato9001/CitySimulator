@@ -10,20 +10,20 @@ local Theme = {}
 -- Colors
 ----------------------------------------------------------------------
 Theme.Colors = {
-	bg = Color3.fromRGB(16, 18, 22),
-	bgElevated = Color3.fromRGB(24, 27, 33),
-	bgPanel = Color3.fromRGB(28, 31, 38),
-	bgAlt = Color3.fromRGB(34, 38, 46),
-	bgHover = Color3.fromRGB(42, 48, 58),
-	bgActive = Color3.fromRGB(48, 92, 140),
-	bgDisabled = Color3.fromRGB(36, 38, 44),
+	bg = Color3.fromRGB(15, 19, 25),
+	bgElevated = Color3.fromRGB(22, 27, 36),
+	bgPanel = Color3.fromRGB(26, 32, 42),
+	bgAlt = Color3.fromRGB(33, 41, 54),
+	bgHover = Color3.fromRGB(43, 52, 68),
+	bgActive = Color3.fromRGB(44, 102, 158),
+	bgDisabled = Color3.fromRGB(34, 38, 46),
 
-	stroke = Color3.fromRGB(55, 62, 74),
-	strokeStrong = Color3.fromRGB(78, 88, 104),
+	stroke = Color3.fromRGB(54, 66, 84),
+	strokeStrong = Color3.fromRGB(82, 98, 122),
 
-	accent = Color3.fromRGB(70, 140, 200),
-	accentSoft = Color3.fromRGB(37, 91, 127),
-	accentMuted = Color3.fromRGB(90, 130, 170),
+	accent = Color3.fromRGB(64, 158, 224),
+	accentSoft = Color3.fromRGB(34, 92, 134),
+	accentMuted = Color3.fromRGB(92, 138, 182),
 
 	text = Color3.fromRGB(236, 240, 246),
 	textDim = Color3.fromRGB(177, 188, 200),
