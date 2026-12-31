@@ -14,15 +14,15 @@ export type Profile = {
 }
 
 VehicleKinematicsRules.PROFILES = {
-	Compact = { accel = 26, brake = 46, cornerFactor = 0.68, maxSteerRad = 0.42 },
-	Car = { accel = 24, brake = 44, cornerFactor = 0.65, maxSteerRad = 0.40 },
-	Van = { accel = 19, brake = 38, cornerFactor = 0.60, maxSteerRad = 0.36 },
-	Truck = { accel = 13, brake = 28, cornerFactor = 0.54, maxSteerRad = 0.32 },
-	Bus = { accel = 14, brake = 30, cornerFactor = 0.55, maxSteerRad = 0.32 },
-	FireTruck = { accel = 20, brake = 36, cornerFactor = 0.62, maxSteerRad = 0.36 },
-	Police = { accel = 32, brake = 52, cornerFactor = 0.72, maxSteerRad = 0.42 },
-	Ambulance = { accel = 24, brake = 42, cornerFactor = 0.66, maxSteerRad = 0.38 },
-	Emergency = { accel = 28, brake = 48, cornerFactor = 0.70, maxSteerRad = 0.40 },
+	Compact = { accel = 42, brake = 74, cornerFactor = 0.68, maxSteerRad = 0.42 },
+	Car = { accel = 38, brake = 70, cornerFactor = 0.65, maxSteerRad = 0.40 },
+	Van = { accel = 30, brake = 60, cornerFactor = 0.60, maxSteerRad = 0.36 },
+	Truck = { accel = 21, brake = 45, cornerFactor = 0.54, maxSteerRad = 0.32 },
+	Bus = { accel = 22, brake = 48, cornerFactor = 0.55, maxSteerRad = 0.32 },
+	FireTruck = { accel = 32, brake = 58, cornerFactor = 0.62, maxSteerRad = 0.36 },
+	Police = { accel = 50, brake = 82, cornerFactor = 0.72, maxSteerRad = 0.42 },
+	Ambulance = { accel = 38, brake = 68, cornerFactor = 0.66, maxSteerRad = 0.38 },
+	Emergency = { accel = 44, brake = 76, cornerFactor = 0.70, maxSteerRad = 0.40 },
 } :: { [string]: Profile }
 
 function VehicleKinematicsRules.profileFor(category: string): Profile

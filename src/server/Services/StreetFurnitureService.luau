@@ -244,16 +244,16 @@ function StreetFurnitureService.rebuild()
 			makePart(
 				f,
 				"Trunk",
-				Vector3.new(0.48, trunkH, 0.48),
+				Vector3.new(0.75, trunkH, 0.75),
 				treePos + Vector3.new(0, trunkH * 0.5, 0),
 				VisualConfig.TREE_TRUNK,
 				Enum.Material.Wood
 			)
-			local crownBase = treePos + Vector3.new(0, trunkH + 0.6, 0)
+			local crownBase = treePos + Vector3.new(0, trunkH + 1.0, 0)
 			makePart(
 				f,
 				"Foliage",
-				Vector3.new(4.0, 3.6, 4.0),
+				Vector3.new(6.4, 5.8, 6.4),
 				crownBase,
 				VisualConfig.TREE_FOLIAGE,
 				Enum.Material.Grass,
@@ -263,8 +263,8 @@ function StreetFurnitureService.rebuild()
 			makePart(
 				f,
 				"FoliageCrown",
-				Vector3.new(3.1, 2.8, 3.1),
-				crownBase + Vector3.new(0, 1.45, 0),
+				Vector3.new(5.0, 4.4, 5.0),
+				crownBase + Vector3.new(0, 2.3, 0),
 				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(115, 168, 92), 0.35),
 				Enum.Material.Grass,
 				false,
@@ -273,8 +273,8 @@ function StreetFurnitureService.rebuild()
 			makePart(
 				f,
 				"FoliageSide",
-				Vector3.new(2.9, 2.7, 2.9),
-				crownBase + outward * 0.55 + Vector3.new(0, 0.35, 0),
+				Vector3.new(4.6, 4.2, 4.6),
+				crownBase + outward * 0.85 + Vector3.new(0, 0.55, 0),
 				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(48, 96, 54), 0.3),
 				Enum.Material.Grass,
 				false,

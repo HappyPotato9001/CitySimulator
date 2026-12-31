@@ -33,6 +33,7 @@ local ReleaseConfig = {
 	ENABLE_HUD_LAYOUT = false,
 	ENABLE_PUBLIC_LOBBY = true,
 	ENABLE_STUDIO_LOBBY_PREVIEW = false,
+	ENABLE_NIGHT_LIGHT_POOL = false,
 }
 
 return table.freeze(ReleaseConfig)

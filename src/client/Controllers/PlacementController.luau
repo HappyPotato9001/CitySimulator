@@ -359,6 +359,9 @@ local function showPlacementEffect(x: number, z: number, tint: Color3?)
 end
 
 local function showCostBillboard(x: number, z: number, text: string, valid: boolean, zoneSummary: string?)
+	if not valid then
+		text = FirstCityRules.placementMessage(text)
+	end
 	if costLabel then
 		costLabel:Destroy()
 	end
@@ -664,6 +667,26 @@ local function previewStreet(path: { Types.GridCoord }, snap: string?)
 		lost,
 		100 * maxRise / Config.GRID_SIZE
 	)
+	if selectedRoadType == "OneWay" and #path >= 2 then
+		local pA = GridUtil.gridToWorld(path[1].x, path[1].z, Config.MAP_HEIGHT + 0.9)
+		local pB = GridUtil.gridToWorld(path[#path].x, path[#path].z, Config.MAP_HEIGHT + 0.9)
+		local delta = Vector3.new(pB.X - pA.X, 0, pB.Z - pA.Z)
+		if delta.Magnitude > 1 then
+			local dir = delta.Unit
+			local mid = (pA + pB) * 0.5
+			local arrow = Instance.new("WedgePart")
+			arrow.Name = "PreviewDirectionArrow"
+			arrow.Anchored = true
+			arrow.CanCollide = false
+			arrow.CanQuery = false
+			arrow.Material = Enum.Material.Neon
+			arrow.Color = Theme.Colors.accent
+			arrow.Transparency = 0.25
+			arrow.Size = Vector3.new(3.2, 0.35, 5.2)
+			arrow.CFrame = CFrame.lookAt(mid, mid + dir) * CFrame.Angles(0, math.pi, 0)
+			arrow.Parent = previewFolder
+		end
+	end
 	showCostBillboard(hoverX, hoverZ, info, blocked == 0 and newCells > 0)
 end
 

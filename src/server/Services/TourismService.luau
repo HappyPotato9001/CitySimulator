@@ -70,7 +70,7 @@ local function createVisual(data: Attraction): Model
 	local preset = if def then def.size else Vector3.new(5, 4, 5)
 	local hotel = def ~= nil and def.isHotel
 	local storeys = if hotel then math.floor(preset.Y / 4) + 1 else 1
-	local ground = if data.kind == "Stadium" or data.kind == "ConventionCenter" then 9.25 else 7.5
+	local ground = if data.kind == "Stadium" or data.kind == "ConventionCenter" then 16.0 else 12.6
 	local size = if data.kind == "CityPark"
 		then preset
 		else Vector3.new(

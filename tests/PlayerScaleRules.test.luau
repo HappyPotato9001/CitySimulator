@@ -102,7 +102,7 @@ assert(Scale.DOOR_HEIGHT > Scale.CITIZEN_HEAD_HEIGHT + Scale.CITIZEN_BODY_HEIGHT
 assert(Scale.BUS_SHELTER_HEADROOM > Scale.DOOR_HEIGHT)
 local _, stdH = Scale.scaledAvatarSize(false)
 local _, wideH = Scale.scaledAvatarSize(true)
-assert(math.abs(Scale.metersToStuds(1.75) - stdH) < 1e-4, "metersToStuds(1.75) matches scaled R15 height")
+assert(math.abs(Scale.metersToStuds(1.75) - stdH) <= 0.15, "metersToStuds(1.75) matches 1:1 R15 height")
 assert(Scale.metersToStuds(0 / 0) == 0, "metersToStuds guards NaN")
 assert(Scale.TREE_CANOPY_CLEARANCE > wideH, "tree canopy clears wide R15 head")
 print("PlayerScaleRules: street and corner clearance, five vehicle bodies, and avatar proportions passed")

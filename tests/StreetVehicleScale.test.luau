@@ -27,14 +27,11 @@ for _, name in { "Types", "Config", "GridUtil", "RoadCatalog", "TrafficConfig", 
 end
 
 -- 1. Standard and wider R15 doorway/interior/shelter clearances & character/building scale ratios
-assert(
-	Scale.PLAYER_CHARACTER_SCALE > 0.5 and Scale.PLAYER_CHARACTER_SCALE <= 0.62,
-	"player character scaled down cleanly (~15% smaller)"
-)
+assert(Scale.PLAYER_CHARACTER_SCALE == 1.0, "player character uses 1:1 standard R15 scale")
 local stdW, stdH = Scale.scaledAvatarSize(false)
 local wideW, wideH = Scale.scaledAvatarSize(true)
-assert(stdW < Scale.R15_STANDARD_WIDTH and stdH < Scale.R15_STANDARD_HEIGHT, "standard avatar shrunk below 1x R15")
-assert(wideW < Scale.R15_WIDE_WIDTH and wideH < Scale.R15_WIDE_HEIGHT, "wide avatar shrunk below 1x R15")
+assert(stdW == Scale.R15_STANDARD_WIDTH and stdH == Scale.R15_STANDARD_HEIGHT, "standard avatar uses 1:1 R15")
+assert(wideW == Scale.R15_WIDE_WIDTH and wideH == Scale.R15_WIDE_HEIGHT, "wide avatar uses 1:1 R15")
 local npcTotalH = Scale.CITIZEN_BODY_HEIGHT + Scale.CITIZEN_HEAD_HEIGHT
 assert(math.abs(npcTotalH - stdH) <= 0.5, "ambient NPCs match scaled player height")
 
@@ -118,8 +115,8 @@ local aveLayout = Scale.roadLayout("Avenue", gridSize)
 local artLayout = Scale.roadLayout("Arterial", gridSize)
 local hwyLayout = Scale.roadLayout("Highway", gridSize)
 assert(localLayout.roadWidth == stdLayout.roadWidth * 0.5, "Single-lane road must be 0.5x of 2-lane")
-assert(artLayout.roadWidth == stdLayout.roadWidth * 2, "Four-lane road must be 2x of 2-lane")
-assert(aveLayout.roadWidth == stdLayout.roadWidth * 1.5, "Avenue must be 1.5x of 2-lane")
+assert(artLayout.roadWidth == 32.0, "Four-lane arterial fills 32-stud grid")
+assert(aveLayout.roadWidth == 22.0 and aveLayout.sidewalkWidth == 5.0, "Avenue 22 road + 2x5 sidewalk")
 assert(hwyLayout.roadWidth > artLayout.roadWidth, "Highway wider than 4-lane arterial")
 
 local localStraight = streets:FindFirstChild("Road_2_1")
@@ -132,10 +129,10 @@ assert(
 	localStraight and avenueStraight and pedPath and standardStraight and arterialStraight and highwayStraight,
 	"all road segments built"
 )
-assert(localStraight.Size.X == 4.0 and standardStraight.Size.X == 8.0, "1-lane 4.0 and 2-lane 8.0 widths")
-assert(avenueStraight.Size.X == 12.0 and arterialStraight.Size.X == 16.0, "Avenue 12.0 and 4-lane 16.0 widths")
-assert(highwayStraight.Size.X == 20.0 and pedPath.Size.X == 6.0, "Highway 20.0 and Pedestrian 6.0 widths")
-assert(localLayout.sidewalkWidth > 2.5, "Local retains spacious sidewalk")
+assert(localStraight.Size.X == 10.0 and standardStraight.Size.X == 20.0, "1-lane 10.0 and 2-lane 20.0 widths")
+assert(avenueStraight.Size.X == 22.0 and arterialStraight.Size.X == 32.0, "Avenue 22.0 and 4-lane 32.0 widths")
+assert(highwayStraight.Size.X == 44.0 and pedPath.Size.X == 10.0, "Highway 44.0 and Pedestrian 10.0 widths")
+assert(localLayout.sidewalkWidth >= 5.0, "Local retains spacious sidewalk")
 
 local sawMedian, sawCrosswalk, sawWalkBorder = false, false, false
 local sawArterialLane, sawHwyBarrier, sawHwyGuard, sawHwyLane, sawHwyGantry = false, false, false, false, false
@@ -176,7 +173,7 @@ for _, cat in { "Compact", "Car", "Van", "Truck", "Bus", "Emergency" } do
 	local body = kit.assembleAnchored(m, cat, roblox.Color3.new(0.2, 0.4, 0.7))
 	kit.layoutAnchored(m, roblox.CFrame.new(0, kit.groundClearance(body.Size), 0), false, false, false, 0)
 	assert(m:FindFirstChild("SeatDriver") and m:FindFirstChild("DriverHead"), cat .. " shows seat and driver")
-	assert(body.Size.X < 4.7 and body.Size.Z <= 16.0, cat .. " proportioned for 16-stud grid")
+	assert(body.Size.X < 9.5 and body.Size.Z <= 34.0, cat .. " proportioned for 32-stud 1:1 grid")
 	table.insert(widthsToTest, { name = cat, width = body.Size.X, length = body.Size.Z })
 end
 table.insert(widthsToTest, {

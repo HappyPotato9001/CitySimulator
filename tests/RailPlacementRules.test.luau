@@ -179,8 +179,8 @@ check(
 		and not Rules.isValidElevation(1.5)
 )
 check(
-	"elevationHeight returns 0, 12, 24",
-	Rules.elevationHeight(0) == 0 and Rules.elevationHeight(1) == 12 and Rules.elevationHeight(2) == 24
+	"elevationHeight returns 0, 18, 36",
+	Rules.elevationHeight(0) == 0 and Rules.elevationHeight(1) == 18 and Rules.elevationHeight(2) == 36
 )
 check(
 	"isSlopeValid allows delta 0/1 and rejects jump 0->2",
@@ -197,7 +197,7 @@ check(
 )
 local _, _, ey1 = Rules.placementAnchor(20, 30, 0, "Segment", 1)
 local _, _, ey2 = Rules.placementAnchor(20, 30, 0, "Segment", 2)
-check("elevated placementAnchor raises Y by 12 and 24 studs", ey1 == 12.15 and ey2 == 24.15)
+check("elevated placementAnchor raises Y by 18 and 36 studs", ey1 == 18.15 and ey2 == 36.15)
 
 -- Magnetic track/station snapping, open endpoints, and train spawn centerline alignment
 local sampleSegs = {

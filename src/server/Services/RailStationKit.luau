@@ -1444,7 +1444,7 @@ local function buildPedestrianOverpass(folder: Instance, baseCf: CFrame, deckY: 
 	local bridge = Instance.new("Model")
 	bridge.Name = "PedestrianOverpass"
 	bridge.Parent = folder
-	local bridgeY = 14.4
+	local bridgeY = 17.2
 	local spanW = 23.6
 
 	makePart(

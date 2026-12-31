@@ -62,10 +62,10 @@ end
 
 function InteriorRules.spawnOffset(slot: number, depth: number): (number, number)
 	if slot <= 2 then
-		return if slot == 1 then -2.9 else 2.9, -depth / 2 + 1.65
+		return if slot == 1 then -4.2 else 4.2, -depth / 2 + 2.8
 	end
 	local row = math.floor((slot - 3) / 3) + 1
-	return ((slot - 3) % 3 - 1) * 2.9, -depth / 2 + 1.65 + row * 2.9
+	return ((slot - 3) % 3 - 1) * 4.2, -depth / 2 + 2.8 + row * 4.0
 end
 
 return InteriorRules

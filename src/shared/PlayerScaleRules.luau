@@ -15,14 +15,13 @@ PlayerScaleRules.R15_STANDARD_WIDTH = 2.4
 PlayerScaleRules.R15_STANDARD_HEIGHT = 5.5
 PlayerScaleRules.R15_WIDE_WIDTH = 3.6
 PlayerScaleRules.R15_WIDE_HEIGHT = 6.0
-PlayerScaleRules.PLAYER_CHARACTER_SCALE = 0.61
-PlayerScaleRules.PLAYER_WALK_SPEED = 11.2
-PlayerScaleRules.PLAYER_SPRINT_SPEED = 19.0
-PlayerScaleRules.PLAYER_JUMP_POWER = 39
-PlayerScaleRules.STUDS_PER_METER = (PlayerScaleRules.R15_STANDARD_HEIGHT * PlayerScaleRules.PLAYER_CHARACTER_SCALE)
-	/ 1.75
-PlayerScaleRules.TREE_TRUNK_HEIGHT = 5.8
-PlayerScaleRules.TREE_CANOPY_CLEARANCE = 4.6
+PlayerScaleRules.PLAYER_CHARACTER_SCALE = 1.0
+PlayerScaleRules.PLAYER_WALK_SPEED = 16.0
+PlayerScaleRules.PLAYER_SPRINT_SPEED = 26.0
+PlayerScaleRules.PLAYER_JUMP_POWER = 50
+PlayerScaleRules.STUDS_PER_METER = 3.2
+PlayerScaleRules.TREE_TRUNK_HEIGHT = 9.5
+PlayerScaleRules.TREE_CANOPY_CLEARANCE = 7.6
 
 function PlayerScaleRules.metersToStuds(meters: number): number
 	if typeof(meters) ~= "number" or meters ~= meters or math.abs(meters) >= math.huge then
@@ -31,26 +30,26 @@ function PlayerScaleRules.metersToStuds(meters: number): number
 	return meters * PlayerScaleRules.STUDS_PER_METER
 end
 
-PlayerScaleRules.DOOR_HEIGHT = 4.8
-PlayerScaleRules.DOOR_WIDTH = 3.0
-PlayerScaleRules.PUBLIC_DOOR_HEIGHT = 5.2
-PlayerScaleRules.PUBLIC_DOOR_WIDTH = 3.6
-PlayerScaleRules.THRESHOLD_RISE = 0.18
-PlayerScaleRules.SIDEWALK_WIDTH = 4.0
-PlayerScaleRules.CURB_RISE = 0.16
-PlayerScaleRules.BENCH_HEIGHT = 1.05
-PlayerScaleRules.LAMP_HEIGHT = 10.5
-PlayerScaleRules.BUS_SHELTER_HEADROOM = 5.8
-PlayerScaleRules.RAILING_HEIGHT = 2.0
-PlayerScaleRules.STAIR_STEP_RISE = 0.45
-PlayerScaleRules.STAIR_STEP_RUN = 0.9
-PlayerScaleRules.INTERIOR_AISLE_MIN = 3.4
-PlayerScaleRules.INTERIOR_CEILING_HOME = 5.5
-PlayerScaleRules.INTERIOR_CEILING_PUBLIC = 6.4
-PlayerScaleRules.INTERIOR_WALL_THICKNESS = 0.3
-PlayerScaleRules.MIN_BUILDING_SPAN = 11.8
-PlayerScaleRules.SEAT_HEIGHT = 0.90
-PlayerScaleRules.COUNTER_HEIGHT = 1.85
+PlayerScaleRules.DOOR_HEIGHT = 8.0
+PlayerScaleRules.DOOR_WIDTH = 4.8
+PlayerScaleRules.PUBLIC_DOOR_HEIGHT = 8.6
+PlayerScaleRules.PUBLIC_DOOR_WIDTH = 5.6
+PlayerScaleRules.THRESHOLD_RISE = 0.28
+PlayerScaleRules.SIDEWALK_WIDTH = 6.0
+PlayerScaleRules.CURB_RISE = 0.40
+PlayerScaleRules.BENCH_HEIGHT = 1.7
+PlayerScaleRules.LAMP_HEIGHT = 18.0
+PlayerScaleRules.BUS_SHELTER_HEADROOM = 9.5
+PlayerScaleRules.RAILING_HEIGHT = 3.2
+PlayerScaleRules.STAIR_STEP_RISE = 0.72
+PlayerScaleRules.STAIR_STEP_RUN = 1.4
+PlayerScaleRules.INTERIOR_AISLE_MIN = 5.5
+PlayerScaleRules.INTERIOR_CEILING_HOME = 10.5
+PlayerScaleRules.INTERIOR_CEILING_PUBLIC = 12.0
+PlayerScaleRules.INTERIOR_WALL_THICKNESS = 0.5
+PlayerScaleRules.MIN_BUILDING_SPAN = 22.0
+PlayerScaleRules.SEAT_HEIGHT = 1.5
+PlayerScaleRules.COUNTER_HEIGHT = 3.0
 
 export type RoomLayout = { width: number, depth: number, clearHeight: number, doorWidth: number, doorHeight: number }
 
@@ -120,27 +119,27 @@ function PlayerScaleRules.roadLayout(roadType: string, gridSize: number): RoadLa
 	end
 
 	if roadType == "Local" then
-		-- Single-lane local street: exact 0.5x of Two-Lane (4.0 studs vs 8.0)
-		return mk(4.0, 3.2, 0, 0, true, 1)
+		-- Single-lane local street: exact 0.5x of Two-Lane (10.0 studs vs 20.0)
+		return mk(10.0, 6.0, 0, 0, true, 1)
 	elseif roadType == "Avenue" then
-		return mk(12.0, 2.0, 3.3, 1.2, true, 3)
+		return mk(22.0, 5.0, 6.0, 2.0, true, 3)
 	elseif roadType == "Arterial" then
-		-- Four-lane arterial: exact 2.0x of Two-Lane (16.0 studs vs 8.0)
-		return mk(16.0, 0, 4.2, 0.8, false, 4)
+		-- Four-lane arterial: 32.0 studs wide (4 × 8..10)
+		return mk(32.0, 0, 8.2, 1.6, false, 4)
 	elseif roadType == "OneWay" then
-		return mk(8.0, PlayerScaleRules.SIDEWALK_WIDTH, 2.0, 0, true, 2)
+		return mk(20.0, PlayerScaleRules.SIDEWALK_WIDTH, 5.0, 0, true, 2)
 	elseif roadType == "BusLane" then
-		return mk(8.0, PlayerScaleRules.SIDEWALK_WIDTH, 2.0, 0, true, 2)
+		return mk(20.0, PlayerScaleRules.SIDEWALK_WIDTH, 5.0, 0, true, 2)
 	elseif roadType == "Pedestrian" then
-		return mk(6.0, 0, 0, 0, false, 0)
+		return mk(10.0, 0, 0, 0, false, 0)
 	elseif roadType == "Highway" then
-		-- Six-lane divided expressway: 20.0 studs wide (allowsZoning = false)
-		return mk(20.0, 0, 5.4, 1.6, false, 6, true)
+		-- Six-lane divided expressway: 44.0 studs wide (allowsZoning = false)
+		return mk(44.0, 0, 11.2, 2.4, false, 6, true)
 	elseif roadType == "Elevated" then
-		return mk(8.8, 0, 2.0, 0, false, 2)
+		return mk(20.0, 0, 5.0, 0, false, 2)
 	end
-	-- Standard two-lane road: 8.0-stud carriageway + 4.0-stud sidewalks = 16.0 gridSize
-	return mk(8.0, PlayerScaleRules.SIDEWALK_WIDTH, 2.0, 0, true, 2)
+	-- Standard two-lane road: 20.0-stud carriageway (2 × 10) + 2 × 6.0-stud sidewalks = 32.0 gridSize
+	return mk(20.0, PlayerScaleRules.SIDEWALK_WIDTH, 5.0, 0, true, 2)
 end
 
 function PlayerScaleRules.sampleTurnArc(

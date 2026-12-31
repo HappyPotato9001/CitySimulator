@@ -24,7 +24,16 @@ for _, path in
 	}
 do
 	local base = reviewed[path] or "9ac3a7f"
-	if path == "src/server/Services/SaveDataService.luau" then
+	if path == "src/shared/Config.luau" then
+		-- Reviewed: intentional 1:1 R15 player rescale (GRID_SIZE = 32, MAP_CELLS = 405,
+		-- ROAD_WIDTH = 28.8, scaled CAMERA_* bounds).
+		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
+		assert(
+			blob.ok and string.match(blob.stdout, "%x+") == "57cf528d9d7a8862e4f998400cd4d6569415037f",
+			"Pilot parity review required for " .. path
+		)
+		continue
+	elseif path == "src/server/Services/SaveDataService.luau" then
 		-- Reviewed against b7d5e3e: local goods persistence, co-op host selection,
 		-- and unused lockThread variable cleanup (no schema or runtime behavior change).
 		-- Pin the reviewed file because these changes are ahead of the Git history.

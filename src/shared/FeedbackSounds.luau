@@ -7,4 +7,7 @@ return {
 	milestone = "",
 	alert = "",
 	railBell = "",
+	railCouple = "",
+	crossingBell = "",
+	rankUp = "",
 }

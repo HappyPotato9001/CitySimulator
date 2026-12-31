@@ -150,6 +150,14 @@ local cachedStations: { StationEntry } = {}
 local stationPairProgress: { [Model]: number } = {}
 local stationApproaching: { [Model]: boolean } = {}
 local crossingGateProgress: { [Model]: number } = {}
+local carAnimCache: { [Model]: { wheels: { BasePart }, doors: { BasePart } } } = {}
+local crossingPartCache: { [Model]: { lamps: { BasePart }, gates: { BasePart } } } = {}
+
+local function setAttrIfChanged(inst: Instance, key: string, value: any)
+	if inst:GetAttribute(key) ~= value then
+		inst:SetAttribute(key, value)
+	end
+end
 local lineStats: { [string]: { ridership: number, revenue: number } } = {}
 local stationLastServed: { [string]: number } = {}
 local stationRidership: { [string]: number } = {}
@@ -427,10 +435,15 @@ local function resolveTrainExitCFrame(consist: TrainConsist, exitCar: Model, cha
 	for _, lateral in lateralOffsets do
 		local rayOrigin = (carCf * CFrame.new(lateral, 0.5, 0)).Position
 		local result = Workspace:Raycast(rayOrigin, Vector3.new(0, -140, 0), params)
-		if result then
+		if result and (carCf.Position.Y - result.Position.Y) <= 12 then
 			local landPos = result.Position + Vector3.new(0, 3.2, 0)
 			return CFrame.lookAt(landPos, Vector3.new(carCf.Position.X, landPos.Y, carCf.Position.Z))
 		end
+	end
+	-- Anti-trapping fallback for elevated viaducts/bridges over empty air
+	if consist.escapePos then
+		local esc = consist.escapePos + Vector3.new(0, 3.5, 0)
+		return CFrame.new(esc)
 	end
 	return nil
 end
@@ -546,6 +559,9 @@ local function despawnConsist(trainId: string)
 	evacuateConsist(trainId)
 	local consist = consists[trainId]
 	if consist then
+		for _, car in consist.cars do
+			carAnimCache[car] = nil
+		end
 		consists[trainId] = nil
 		consist.folder:Destroy()
 	end
@@ -855,6 +871,8 @@ function RailSimulationService.clearAll()
 	table.clear(stationPairProgress)
 	table.clear(stationApproaching)
 	table.clear(crossingGateProgress)
+	table.clear(carAnimCache)
+	table.clear(crossingPartCache)
 	table.clear(cachedStations)
 	table.clear(lineStats)
 	table.clear(stationLastServed)
@@ -1293,47 +1311,57 @@ local function animateCarDetails(
 	local isRev = model:GetAttribute("ReverseOriented") == true
 	local targetSide = if activePlatformSide == 0 then 0 elseif isRev then -activePlatformSide else activePlatformSide
 	local isTrailer = model.Name == "RailTrailerCar" and model:GetAttribute("TrainStyle") ~= "Freight"
-	for _, desc in model:GetDescendants() do
-		if desc:IsA("BasePart") then
-			if desc.Name == "Wheelset" then
-				local by = desc:GetAttribute("BaseY")
-				local bz = desc:GetAttribute("BaseZ")
-				if typeof(by) == "number" and typeof(bz) == "number" then
-					desc.CFrame = carCf * CFrame.new(0, by, bz) * CFrame.Angles(spinAngle, 0, 0)
+	local cached = carAnimCache[model]
+	if not cached then
+		local wheels: { BasePart } = {}
+		local doors: { BasePart } = {}
+		for _, desc in model:GetDescendants() do
+			if desc:IsA("BasePart") then
+				if desc.Name == "Wheelset" then
+					table.insert(wheels, desc)
+				elseif string.sub(desc.Name, 1, 4) == "Door" then
+					table.insert(doors, desc)
 				end
-			elseif string.sub(desc.Name, 1, 4) == "Door" then
-				local dSide = desc:GetAttribute("DoorSide")
-				local bx = desc:GetAttribute("BaseX")
-				local by = desc:GetAttribute("BaseY")
-				local bz = desc:GetAttribute("BaseZ")
-				if
-					typeof(dSide) == "number"
-					and typeof(bx) == "number"
-					and typeof(by) == "number"
-					and typeof(bz) == "number"
-				then
-					local openThisSide = (targetSide == 0) or (dSide == targetSide)
-					local openAmt = if openThisSide then doorProgress else 0
-					local slideAttr = desc:GetAttribute("SlideDelta")
-					local slideDelta = if typeof(slideAttr) == "number"
-						then slideAttr
-						else (if bz < 0 then -1 else 1) * 1.75
-					local doorModeAttr = desc:GetAttribute("DoorMode")
-					local doorMode = if typeof(doorModeAttr) == "string" then doorModeAttr else nil
-					local xShift, zSlide =
-						RailSimulationRules.doorLeafOffsets(openAmt, dSide, slideDelta, doorMode, isTrailer)
-					desc.CFrame = carCf * CFrame.new(bx + xShift, by, bz + zSlide)
-					if
-						isTrailer
-						and (
-							string.sub(desc.Name, 1, 9) == "DoorLeft_"
-							or string.sub(desc.Name, 1, 10) == "DoorRight_"
-							or string.sub(desc.Name, 1, 10) == "DoorGlass_"
-						)
-					then
-						desc.CanCollide = RailSimulationRules.isDoorCollidable(openAmt)
-					end
-				end
+			end
+		end
+		cached = { wheels = wheels, doors = doors }
+		carAnimCache[model] = cached
+	end
+	for _, desc in cached.wheels do
+		local by = desc:GetAttribute("BaseY")
+		local bz = desc:GetAttribute("BaseZ")
+		if typeof(by) == "number" and typeof(bz) == "number" then
+			desc.CFrame = carCf * CFrame.new(0, by, bz) * CFrame.Angles(spinAngle, 0, 0)
+		end
+	end
+	for _, desc in cached.doors do
+		local dSide = desc:GetAttribute("DoorSide")
+		local bx = desc:GetAttribute("BaseX")
+		local by = desc:GetAttribute("BaseY")
+		local bz = desc:GetAttribute("BaseZ")
+		if
+			typeof(dSide) == "number"
+			and typeof(bx) == "number"
+			and typeof(by) == "number"
+			and typeof(bz) == "number"
+		then
+			local openThisSide = (targetSide == 0) or (dSide == targetSide)
+			local openAmt = if openThisSide then doorProgress else 0
+			local slideAttr = desc:GetAttribute("SlideDelta")
+			local slideDelta = if typeof(slideAttr) == "number" then slideAttr else (if bz < 0 then -1 else 1) * 1.75
+			local doorModeAttr = desc:GetAttribute("DoorMode")
+			local doorMode = if typeof(doorModeAttr) == "string" then doorModeAttr else nil
+			local xShift, zSlide = RailSimulationRules.doorLeafOffsets(openAmt, dSide, slideDelta, doorMode, isTrailer)
+			desc.CFrame = carCf * CFrame.new(bx + xShift, by, bz + zSlide)
+			if
+				isTrailer
+				and (
+					string.sub(desc.Name, 1, 9) == "DoorLeft_"
+					or string.sub(desc.Name, 1, 10) == "DoorRight_"
+					or string.sub(desc.Name, 1, 10) == "DoorGlass_"
+				)
+			then
+				desc.CanCollide = RailSimulationRules.isDoorCollidable(openAmt)
 			end
 		end
 	end
@@ -1507,23 +1535,25 @@ local function positionConsist(consist: TrainConsist)
 		else 0
 
 	leadCar:SetAttribute("TrainId", id)
-	leadCar:SetAttribute("TrainLineId", consist.sourceLineId)
+	setAttrIfChanged(leadCar, "TrainLineId", consist.sourceLineId)
 	leadCar:SetAttribute("TrainSpeed", runtime.speed)
-	leadCar:SetAttribute("TrainSpeedLimit", speedLim)
-	leadCar:SetAttribute("TrainType", runtime.trainType)
+	setAttrIfChanged(leadCar, "TrainSpeedLimit", speedLim)
+	setAttrIfChanged(leadCar, "TrainType", runtime.trainType)
 	leadCar:SetAttribute("TrainLeadDist", leadDist)
 	leadCar:SetAttribute("TrainSnapshotTime", Workspace:GetServerTimeNow())
-	leadCar:SetAttribute("TrainRouteLength", poly.length)
-	leadCar:SetAttribute(
+	setAttrIfChanged(leadCar, "TrainRouteLength", poly.length)
+	setAttrIfChanged(
+		leadCar,
 		"TrainProgress",
 		math.clamp((leadDist - minLeadPos) / math.max(1, maxLeadPos - minLeadPos), 0, 1)
 	)
-	leadCar:SetAttribute(
+	setAttrIfChanged(
+		leadCar,
 		"TrainDoorSide",
 		if consist.activePlatformSide == 0 then "Both" elseif consist.activePlatformSide == -1 then "Left" else "Right"
 	)
-	leadCar:SetAttribute("TrainStartLabel", consist.startLabel)
-	leadCar:SetAttribute("TrainEndLabel", consist.endLabel)
+	setAttrIfChanged(leadCar, "TrainStartLabel", consist.startLabel)
+	setAttrIfChanged(leadCar, "TrainEndLabel", consist.endLabel)
 	local nearJunc = false
 	for _, jp in consist.junctionWorldPoints do
 		if (carCfs[if travelDir >= 0 then 1 else #carCfs].Position - jp).Magnitude <= 64 then
@@ -1532,44 +1562,46 @@ local function positionConsist(consist: TrainConsist)
 		end
 	end
 	consist.junctionAhead = nearJunc
-	leadCar:SetAttribute("TrainJunctionAhead", consist.junctionAhead)
-	leadCar:SetAttribute("TrainJunctionBranch", if consist.junctionPreferBranch then "Branch" else "Straight")
-	leadCar:SetAttribute("TrainDirection", travelDir)
-	leadCar:SetAttribute("TrainReverser", consist.driverReverser)
-	leadCar:SetAttribute("TrainDoorsOpen", runtime.doorsOpen)
-	leadCar:SetAttribute("TrainDoorProgress", consist.doorProgress)
-	leadCar:SetAttribute("TrainState", runtime.state)
-	leadCar:SetAttribute("TrainHasDriver", consist.driver ~= nil)
-	leadCar:SetAttribute("TrainLightsOn", consist.driverLightsOn)
-	leadCar:SetAttribute("TrainNextStation", nextStationName)
-	leadCar:SetAttribute(
+	setAttrIfChanged(leadCar, "TrainJunctionAhead", consist.junctionAhead)
+	setAttrIfChanged(leadCar, "TrainJunctionBranch", if consist.junctionPreferBranch then "Branch" else "Straight")
+	setAttrIfChanged(leadCar, "TrainDirection", travelDir)
+	setAttrIfChanged(leadCar, "TrainReverser", consist.driverReverser)
+	setAttrIfChanged(leadCar, "TrainDoorsOpen", runtime.doorsOpen)
+	setAttrIfChanged(leadCar, "TrainDoorProgress", consist.doorProgress)
+	setAttrIfChanged(leadCar, "TrainState", runtime.state)
+	setAttrIfChanged(leadCar, "TrainHasDriver", consist.driver ~= nil)
+	setAttrIfChanged(leadCar, "TrainLightsOn", consist.driverLightsOn)
+	setAttrIfChanged(leadCar, "TrainNextStation", nextStationName)
+	setAttrIfChanged(
+		leadCar,
 		"TrainNextDistance",
 		if upcomingStop then math.abs(upcomingStop.distance - leadDist) else remDist
 	)
-	leadCar:SetAttribute("TrainScheduleStatus", runtime.scheduleStatus)
-	leadCar:SetAttribute("TrainDwellStatus", runtime.dwellStatus)
-	leadCar:SetAttribute("TrainServicePattern", runtime.servicePattern)
-	leadCar:SetAttribute("TrainDepartsIn", departsIn)
-	leadCar:SetAttribute("TrainAtBerth", stopAligned)
-	leadCar:SetAttribute("TrainStopOffset", signedBerthOff)
-	leadCar:SetAttribute("TrainStopGrade", stopGrade)
-	leadCar:SetAttribute("TrainStopStatus", stopMsg)
-	leadCar:SetAttribute("TrainStopStreak", consist.stopStreak)
-	leadCar:SetAttribute("TrainLastStopBonus", consist.lastStopBonus)
-	leadCar:SetAttribute(
+	setAttrIfChanged(leadCar, "TrainScheduleStatus", runtime.scheduleStatus)
+	setAttrIfChanged(leadCar, "TrainDwellStatus", runtime.dwellStatus)
+	setAttrIfChanged(leadCar, "TrainServicePattern", runtime.servicePattern)
+	setAttrIfChanged(leadCar, "TrainDepartsIn", departsIn)
+	setAttrIfChanged(leadCar, "TrainAtBerth", stopAligned)
+	setAttrIfChanged(leadCar, "TrainStopOffset", signedBerthOff)
+	setAttrIfChanged(leadCar, "TrainStopGrade", stopGrade)
+	setAttrIfChanged(leadCar, "TrainStopStatus", stopMsg)
+	setAttrIfChanged(leadCar, "TrainStopStreak", consist.stopStreak)
+	setAttrIfChanged(leadCar, "TrainLastStopBonus", consist.lastStopBonus)
+	setAttrIfChanged(
+		leadCar,
 		"TrainBrakingHard",
 		runtime.speed > 4 and (consist.driverEmergencyLatched or consist.driverBrake >= 0.6)
 	)
-	leadCar:SetAttribute("TrainSignal", signalAspect)
+	setAttrIfChanged(leadCar, "TrainSignal", signalAspect)
 	if leadCar:GetAttribute("TrainBlockAspect") ~= consist.blockAspect then
 		for _, car in consist.cars do
 			car:SetAttribute("TrainBlockAspect", consist.blockAspect)
 		end
 	end
-	leadCar:SetAttribute("TrainAtpActive", consist.driverAtpActive)
-	leadCar:SetAttribute("TrainDeadmanWarn", consist.driverDeadmanActive)
-	leadCar:SetAttribute("TrainEmergencyLatched", consist.driverEmergencyLatched)
-	leadCar:SetAttribute("TrainPassengers", runtime.passengersOnboard)
+	setAttrIfChanged(leadCar, "TrainAtpActive", consist.driverAtpActive)
+	setAttrIfChanged(leadCar, "TrainDeadmanWarn", consist.driverDeadmanActive)
+	setAttrIfChanged(leadCar, "TrainEmergencyLatched", consist.driverEmergencyLatched)
+	setAttrIfChanged(leadCar, "TrainPassengers", runtime.passengersOnboard)
 	local nearOther: TrainConsist? = nil
 	local nearGap = math.huge
 	if consist.driver then
@@ -1592,24 +1624,31 @@ local function positionConsist(consist: TrainConsist)
 			)
 		)
 	local linkedLabel = coupledFormationLabel(consist.coupledUnits, #consist.cars)
-	leadCar:SetAttribute("TrainCoupled", #consist.coupledUnits >= 2)
-	leadCar:SetAttribute("TrainCoupledCount", #consist.coupledUnits)
-	leadCar:SetAttribute("TrainCanCouple", canCoupleNow)
-	leadCar:SetAttribute("TrainCoupledLabel", linkedLabel)
-	local stopFracs: { string } = {}
-	for _, stop in consist.stationStops do
-		local frac = math.clamp((stop.distance - minLeadPos) / math.max(1, maxLeadPos - minLeadPos), 0, 1)
-		table.insert(stopFracs, string.format("%.3f", frac))
+	setAttrIfChanged(leadCar, "TrainCoupled", #consist.coupledUnits >= 2)
+	setAttrIfChanged(leadCar, "TrainCoupledCount", #consist.coupledUnits)
+	setAttrIfChanged(leadCar, "TrainCanCouple", canCoupleNow)
+	setAttrIfChanged(leadCar, "TrainCoupledLabel", linkedLabel)
+	local stopFracsKey = tostring(#consist.stationStops) .. ":" .. tostring(math.floor(poly.length))
+	if leadCar:GetAttribute("TrainStopFractionsKey") ~= stopFracsKey then
+		local stopFracs: { string } = {}
+		for _, stop in consist.stationStops do
+			local frac = math.clamp((stop.distance - minLeadPos) / math.max(1, maxLeadPos - minLeadPos), 0, 1)
+			table.insert(stopFracs, string.format("%.3f", frac))
+		end
+		leadCar:SetAttribute("TrainStopFractions", table.concat(stopFracs, ","))
+		leadCar:SetAttribute("TrainStopFractionsKey", stopFracsKey)
 	end
-	leadCar:SetAttribute("TrainStopFractions", table.concat(stopFracs, ","))
 
 	local entry = if runtime.trainModelId then RailModelRules.getTrainModel(runtime.trainModelId) else nil
 	local rawBoardLine = if runtime.trainType == "Freight"
 		then string.format("FREIGHT · +25%% TRADE · %s", nextStationName)
 		else string.format("%s · %s", if entry then entry.destLabel else runtime.servicePattern, nextStationName)
 	local boardLine = if #consist.coupledUnits >= 2 then ("LINKED · " .. rawBoardLine) else rawBoardLine
-	for _, board in consist.boards do
-		setDestBoardText(board, Enum.NormalId.Front, boardLine)
+	if leadCar:GetAttribute("TrainBoardText") ~= boardLine then
+		leadCar:SetAttribute("TrainBoardText", boardLine)
+		for _, board in consist.boards do
+			setDestBoardText(board, Enum.NormalId.Front, boardLine)
+		end
 	end
 
 	local lightsWanted = if consist.driver then consist.driverLightsOn else true
@@ -1863,34 +1902,49 @@ local function updateLevelCrossings(dt: number)
 			local gateRad = RailSimulationRules.crossingGateAngle(nextProg)
 			local moved = math.abs(nextProg - prev) > 1e-4 or lampsActive
 			if moved then
-				for _, desc in child:GetDescendants() do
-					if desc:IsA("BasePart") then
-						local side = desc:GetAttribute("CrossingSide")
-						if typeof(side) == "number" then
-							if desc.Name == "StopLamp" then
-								local lit = if side < 0 then lampLeftOn else lampRightOn
-								desc.Color = if lit then lampOn else lampOff
-								desc.Material = if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic
-							elseif desc.Name == "GateArm" or desc.Name == "GateTip" or desc.Name == "PedGate" then
-								local px = desc:GetAttribute("PivotX")
-								local py = desc:GetAttribute("PivotY")
-								local pz = desc:GetAttribute("PivotZ")
-								local basePos = desc:GetAttribute("BaseLocalPos")
-								if
-									typeof(px) == "number"
-									and typeof(py) == "number"
-									and typeof(pz) == "number"
-									and typeof(basePos) == "Vector3"
-								then
-									local pivot = Vector3.new(px, py, pz)
-									local offset = basePos - pivot
-									desc.CFrame = apronCf
-										* CFrame.new(pivot)
-										* CFrame.Angles(0, 0, side * gateRad)
-										* CFrame.new(offset)
+				local cached = crossingPartCache[child]
+				if not cached then
+					local lamps: { BasePart } = {}
+					local gates: { BasePart } = {}
+					for _, desc in child:GetDescendants() do
+						if desc:IsA("BasePart") then
+							local side = desc:GetAttribute("CrossingSide")
+							if typeof(side) == "number" then
+								if desc.Name == "StopLamp" then
+									table.insert(lamps, desc)
+								elseif desc.Name == "GateArm" or desc.Name == "GateTip" or desc.Name == "PedGate" then
+									table.insert(gates, desc)
 								end
 							end
 						end
+					end
+					cached = { lamps = lamps, gates = gates }
+					crossingPartCache[child] = cached
+				end
+				for _, desc in cached.lamps do
+					local side = desc:GetAttribute("CrossingSide") :: number
+					local lit = if side < 0 then lampLeftOn else lampRightOn
+					desc.Color = if lit then lampOn else lampOff
+					desc.Material = if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				end
+				for _, desc in cached.gates do
+					local side = desc:GetAttribute("CrossingSide") :: number
+					local px = desc:GetAttribute("PivotX")
+					local py = desc:GetAttribute("PivotY")
+					local pz = desc:GetAttribute("PivotZ")
+					local basePos = desc:GetAttribute("BaseLocalPos")
+					if
+						typeof(px) == "number"
+						and typeof(py) == "number"
+						and typeof(pz) == "number"
+						and typeof(basePos) == "Vector3"
+					then
+						local pivot = Vector3.new(px, py, pz)
+						local offset = basePos - pivot
+						desc.CFrame = apronCf
+							* CFrame.new(pivot)
+							* CFrame.Angles(0, 0, side * gateRad)
+							* CFrame.new(offset)
 					end
 				end
 			end
@@ -2948,10 +3002,14 @@ function RailSimulationService.coupleTrain(player: Player): Types.ActionResult
 
 	-- Insert visible Scharfenberg coupler drawbar between the two units
 	local link = RailModelKit.buildCouplerLink(consist.folder)
+	link:SetAttribute("GangwayIndex", #consist.cars)
 	table.insert(consist.gangways, link)
 	for _, gw in other.gangways do
 		gw.Parent = consist.folder
 		table.insert(consist.gangways, gw)
+	end
+	for idx, gw in consist.gangways do
+		gw:SetAttribute("GangwayIndex", idx)
 	end
 	for _, car in other.cars do
 		car:SetAttribute("TrainId", consist.id)
@@ -3065,8 +3123,12 @@ function RailSimulationService.uncoupleTrain(player: Player): Types.ActionResult
 		car:SetAttribute("ConsistSize", #rearCars)
 		table.insert(rearAllModels, car)
 	end
-	for _, gw in rearGws do
+	for idx, gw in rearGws do
+		gw:SetAttribute("GangwayIndex", idx)
 		gw.Parent = rearFolder
+	end
+	for idx, gw in frontGws do
+		gw:SetAttribute("GangwayIndex", idx)
 	end
 	for _, b in consist.boards do
 		local inRear = false

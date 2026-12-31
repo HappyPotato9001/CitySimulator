@@ -18,6 +18,10 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local okLog, Log = pcall(function()
 	return require(ReplicatedStorage.Shared.Log)
 end)
+local okRelease, ReleaseConfig = pcall(function()
+	return require(ReplicatedStorage.Shared.ReleaseConfig)
+end)
+local nightLightPool: { PointLight } = {}
 
 local EnvironmentController = {}
 
@@ -432,6 +436,63 @@ local function applyNightGlow(night: boolean)
 	for part in lit do
 		if not wanted[part] or not part.Parent then
 			restoreGlow(part)
+		end
+	end
+
+	-- Budgeted night PointLight pool for street/station fixtures (flag-gated, off by default)
+	local poolFlagOn = okRelease and typeof(ReleaseConfig) == "table" and ReleaseConfig.ENABLE_NIGHT_LIGHT_POOL == true
+	local poolCap = if poolFlagOn
+			and night
+			and quality >= 2
+		then (if quality >= 3
+			then (VisualConfig.NIGHT_LIGHT_POOL_HIGH or 14)
+			else (VisualConfig.NIGHT_LIGHT_POOL_MED or 8))
+		else 0
+	if poolCap <= 0 then
+		for _, pl in nightLightPool do
+			pl.Enabled = false
+			pl.Parent = nil
+		end
+	else
+		local poolRadius = VisualConfig.NIGHT_LIGHT_RADIUS or 90
+		local poolRadiusSq = poolRadius * poolRadius
+		local candidates: { { part: BasePart, distSq: number } } = {}
+		local streetList = taggedCache["CityStreetLight"]
+		if streetList then
+			for _, part in streetList do
+				if part.Parent then
+					local p = part.Position
+					local dx, dy, dz = p.X - position.X, p.Y - position.Y, p.Z - position.Z
+					local dSq = dx * dx + dy * dy + dz * dz
+					if dSq <= poolRadiusSq then
+						table.insert(candidates, { part = part, distSq = dSq })
+					end
+				end
+			end
+		end
+		table.sort(candidates, function(a, b)
+			return a.distSq < b.distSq
+		end)
+		local range = VisualConfig.NIGHT_LIGHT_RANGE or 26
+		local brightness = VisualConfig.NIGHT_LIGHT_BRIGHTNESS or 1.35
+		for i = 1, math.max(poolCap, #nightLightPool) do
+			if i <= poolCap and i <= #candidates then
+				local pl = nightLightPool[i]
+				if not pl then
+					pl = Instance.new("PointLight")
+					pl.Name = "CityNightPoolLight"
+					pl.Shadows = false
+					nightLightPool[i] = pl
+				end
+				pl.Color = VisualConfig.LAMP_GLOW
+				pl.Range = range
+				pl.Brightness = brightness
+				pl.Enabled = true
+				pl.Parent = candidates[i].part
+			elseif nightLightPool[i] then
+				nightLightPool[i].Enabled = false
+				nightLightPool[i].Parent = nil
+			end
 		end
 	end
 end

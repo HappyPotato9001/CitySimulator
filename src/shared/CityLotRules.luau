@@ -9,12 +9,12 @@ local STOREYS: { [string]: { number } } = {
 }
 
 local FLOOR_HEIGHTS: { [string]: number } = {
-	Residential = 6.5,
-	Commercial = 6.8,
-	Industrial = 7.6,
+	Residential = 10.5,
+	Commercial = 11.5,
+	Industrial = 13.0,
 }
 
-local GROUND_HEIGHTS: { [string]: number } = { Residential = 6.5, Commercial = 7.5, Industrial = 9.6 }
+local GROUND_HEIGHTS: { [string]: number } = { Residential = 10.5, Commercial = 12.5, Industrial = 15.0 }
 
 function CityLotRules.buildingDimensions(
 	zone: string,
@@ -30,7 +30,7 @@ function CityLotRules.buildingDimensions(
 	local upper = FLOOR_HEIGHTS[zone] * heightFactor
 	-- Roof overhangs, stairs and facade trim share the lot with the body.
 	local jitter = 1 + ((variant % 5) - 2) * 0.025
-	local maxWidth = gridSize - 1.6
+	local maxWidth = gridSize - 3.2
 	local effectiveScale = math.min(0.95, sizeScale + 0.06)
 	local width = math.min(math.max(gridSize * effectiveScale * jitter, gridSize * 0.7375), maxWidth)
 	return width, ground + upper * (storeys - 1), storeys, ground, upper

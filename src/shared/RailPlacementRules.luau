@@ -40,7 +40,7 @@ RailPlacementRules.MAX_DRAG_SEGMENTS = 256
 RailPlacementRules.MAX_CHAIN_SEGMENTS = 24
 RailPlacementRules.ELEVATION_MIN = 0
 RailPlacementRules.ELEVATION_MAX = 2
-RailPlacementRules.ELEVATION_STEP_STUDS = 12
+RailPlacementRules.ELEVATION_STEP_STUDS = 18
 
 -- Pilot defaults to zero cost and zero upkeep until approved.
 RailPlacementRules.COSTS = {

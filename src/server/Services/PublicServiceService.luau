@@ -87,9 +87,9 @@ local function createModel(data: Types.CivicBuildingData): Model
 
 	local terrain = require(script.Parent.TerrainService)
 	local y = terrain.getWorldY(data.x, data.z) + Config.BUILDING_Y_OFFSET
-	local storeys = math.ceil(def.height / 7)
-	local ground = if def.category == "Fire" or def.category == "Waste" then 8.5 else 7.5
-	local height = ground + (storeys - 1) * 6.75
+	local storeys = math.max(1, math.ceil(def.height / 11))
+	local ground = if def.category == "Fire" or def.category == "Waste" then 14.0 else 12.6
+	local height = ground + (storeys - 1) * 11.0
 	local hasWing = false
 	for _, upgradeId in data.upgrades or {} do
 		local upgrade = ServiceUpgradeRules.getDef(data.kind, upgradeId)

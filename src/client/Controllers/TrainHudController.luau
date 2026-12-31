@@ -1440,6 +1440,19 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			end)
 			if ok and typeof(res) == "table" and res.message then
 				Notify.push(res.message, if res.ok then "success" else "warning")
+				if res.ok and FeedbackSounds.railCouple ~= "" then
+					local pg = player:FindFirstChildOfClass("PlayerGui")
+					if pg then
+						local snd = Instance.new("Sound")
+						snd.SoundId = FeedbackSounds.railCouple
+						snd.Volume = 0.35
+						snd.Parent = pg
+						snd.Ended:Connect(function()
+							snd:Destroy()
+						end)
+						snd:Play()
+					end
+				end
 			end
 			refreshTrainHud()
 		end)
@@ -2162,6 +2175,24 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 								then RailSimulationRules.LEAD_HALF_WHEELBASE
 								else RailSimulationRules.TRAILER_HALF_WHEELBASE
 							local pose = RailPose.carCFrame(poly, distances[index], half)
+							if not reduced and speed > 1 and poly.length > 8 then
+								local curD = distances[index]
+								local _, _, px, pz = RailGraphRules.samplePolyline(poly, math.max(0, curD - 4))
+								local _, _, nx, nz =
+									RailGraphRules.samplePolyline(poly, math.min(poly.length, curD + 4))
+								local crossY = pz * nx - px * nz
+								local signedCurv = math.clamp(crossY * 6, -1, 1)
+								local trainTypeAttr = lead:GetAttribute("TrainType")
+								local prof = RailSimulationRules.TRAIN_PROFILES[if typeof(trainTypeAttr)
+										== "string"
+									then trainTypeAttr
+									else "Commuter"] or RailSimulationRules.TRAIN_PROFILES.Commuter
+								local bankRad =
+									RailSimulationRules.computeCurveBankAngle(signedCurv, speed, prof.cruiseSpeed)
+								if math.abs(bankRad) > 1e-4 then
+									pose *= CFrame.Angles(0, 0, bankRad)
+								end
+							end
 							local isRev = car:GetAttribute("ReverseOriented") == true
 							local isTrailer = car.Name == "RailTrailerCar"
 								and car:GetAttribute("TrainStyle") ~= "Freight"
@@ -2238,18 +2269,15 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 						end
 					end
 					for _, gangway in children do
-						local index = gangway:GetAttribute("GangwayIndex")
-						if
-							gangway:IsA("BasePart")
-							and typeof(index) == "number"
-							and poses[index]
-							and poses[index + 1]
-						then
-							local front, back = poses[index].Position, poses[index + 1].Position
-							if (front - back).Magnitude > 0.1 then
-								local offGw = gangway:GetAttribute("GangwayOffsetY")
-								local gwY = if typeof(offGw) == "number" then offGw else 0
-								gangway.CFrame = CFrame.lookAt((front + back) * 0.5, front) * CFrame.new(0, gwY, 0)
+						if gangway:IsA("BasePart") then
+							local index = gangway:GetAttribute("GangwayIndex")
+							if typeof(index) == "number" and poses[index] and poses[index + 1] then
+								local front, back = poses[index].Position, poses[index + 1].Position
+								if (front - back).Magnitude > 0.1 then
+									local offGw = gangway:GetAttribute("GangwayOffsetY")
+									local gwY = if typeof(offGw) == "number" then offGw else 0
+									gangway.CFrame = CFrame.lookAt((front + back) * 0.5, front) * CFrame.new(0, gwY, 0)
+								end
 							end
 						end
 					end

@@ -10,15 +10,15 @@ local VehicleVisualKit = {}
 export type Category = "Compact" | "Car" | "Van" | "Truck" | "Bus" | "Emergency" | "FireTruck" | "Police" | "Ambulance"
 
 local SIZES: { [Category]: Vector3 } = {
-	Compact = Vector3.new(3.1, 1.95, 6.8),
-	Car = Vector3.new(3.3, 2.0, 8.2),
-	Van = Vector3.new(3.45, 2.65, 9.2),
-	Truck = Vector3.new(3.55, 3.15, 11.4),
-	Bus = Vector3.new(3.6, 3.45, 12.8),
-	Emergency = Vector3.new(3.35, 2.1, 8.6),
-	FireTruck = Vector3.new(3.55, 2.55, 12.2),
-	Police = Vector3.new(3.35, 2.1, 8.6),
-	Ambulance = Vector3.new(3.45, 2.85, 9.8),
+	Compact = Vector3.new(5.8, 4.8, 12.8),
+	Car = Vector3.new(6.4, 5.2, 15.0),
+	Van = Vector3.new(7.0, 7.2, 17.5),
+	Truck = Vector3.new(8.2, 9.8, 28.0),
+	Bus = Vector3.new(8.4, 10.2, 32.0),
+	Emergency = Vector3.new(6.6, 5.6, 16.0),
+	FireTruck = Vector3.new(8.2, 9.2, 30.0),
+	Police = Vector3.new(6.6, 5.6, 16.0),
+	Ambulance = Vector3.new(7.2, 7.8, 19.5),
 }
 
 local FIXED_LIVERY: { [string]: boolean } = {

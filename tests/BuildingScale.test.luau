@@ -178,7 +178,7 @@ for _, direction in { rb.Vector3.zAxis, -rb.Vector3.zAxis, rb.Vector3.xAxis, -rb
 				local _, h, floors, ground = shared.CityLotRules.buildingDimensions(
 					zone,
 					level,
-					16,
+					32,
 					shared.Config.BUILDING_LEVELS[level].sizeScale,
 					seed,
 					shared.VisualConfig.ARCH_THEMES.Traditional.heightScale
@@ -193,14 +193,14 @@ for _, direction in { rb.Vector3.zAxis, -rb.Vector3.zAxis, rb.Vector3.xAxis, -rb
 				assert((entrance.CFrame.Position - body.CFrame.Position):Dot(frontage) > body.Size.X / 2)
 				local stoop = model:FindFirstChild("Stoop")
 				assert(close(stoop.CFrame.Position.Y + stoop.Size.Y / 2, groundY))
-				assert((stoop.CFrame.Position - body.CFrame.Position):Dot(frontage) + stoop.Size.Z / 2 <= 8.001)
+				assert((stoop.CFrame.Position - body.CFrame.Position):Dot(frontage) + stoop.Size.Z / 2 <= 16.001)
 				assert(
 					model:GetAttribute("Storeys") == floors
 						and close(model:GetAttribute("InteriorGroundHeight"), ground)
 				)
 				local upper = model:FindFirstChild("TowerTop")
 				assert(close(body.Size.Y + (if upper then upper.Size.Y else 0), h))
-				assert(body.Size.X >= Scale.MIN_BUILDING_SPAN - 1e-3 and body.Size.X * 1.1 <= 16)
+				assert(body.Size.X >= Scale.MIN_BUILDING_SPAN - 1e-3 and body.Size.X * 1.1 <= 32)
 				model:Destroy()
 				cases += 1
 			end
@@ -218,7 +218,7 @@ do
 		local layout = Scale.roomLayout(
 			span,
 			span,
-			8.5,
+			12.6,
 			if isHome then Scale.DOOR_WIDTH else Scale.PUBLIC_DOOR_WIDTH,
 			if isHome then Scale.DOOR_HEIGHT else Scale.PUBLIC_DOOR_HEIGHT,
 			isHome or kind == "Apartments"
@@ -250,10 +250,13 @@ do
 	end
 end
 
-assert(shared.ServiceConfig.CIVIC.Hospital.height >= 20, "Hospital should read as multi-storey")
-assert(shared.ServiceConfig.CIVIC.University.height >= 22, "University should read as campus landmark")
-assert(shared.ServiceConfig.CIVIC.Clinic.height <= 10, "Clinic should stay single-storey neighborhood scale")
-assert(shared.ServiceConfig.CIVIC.FireStation.height >= 10, "FireStation clears fire apparatus bay")
+assert(shared.ServiceConfig.CIVIC.Hospital.height >= 32, "Hospital should read as multi-storey at 1:1 scale")
+assert(shared.ServiceConfig.CIVIC.University.height >= 36, "University should read as campus landmark at 1:1 scale")
+assert(
+	shared.ServiceConfig.CIVIC.Clinic.height <= 16,
+	"Clinic should stay single-storey neighborhood scale at 1:1 scale"
+)
+assert(shared.ServiceConfig.CIVIC.FireStation.height >= 16, "FireStation clears fire apparatus bay at 1:1 scale")
 
 print(
 	string.format(

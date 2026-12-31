@@ -87,9 +87,9 @@ for _, cat in categories do
 	local body = kit.assembleAnchored(m, cat, roblox.Color3.fromRGB(60, 120, 200))
 	kit.layoutAnchored(m, roblox.CFrame.new(0, kit.groundClearance(body.Size), 0), false, false, false, 0, 0, 0)
 
-	check(cat .. " fits Standard lane offset <= 4.0", shared.TrafficConfig.LANE_OFFSET + body.Size.X / 2 <= 4.0)
+	check(cat .. " fits Standard lane offset <= 10.0", shared.TrafficConfig.LANE_OFFSET + body.Size.X / 2 <= 10.0)
 	for _, rType in driveRoadTypes do
-		local layout = Scale.roadLayout(rType, 16)
+		local layout = Scale.roadLayout(rType, 32)
 		local fits, innerClear, curbClear = Scale.vehicleFitsLane(body.Size.X, layout)
 		assert(fits and innerClear > 0 and curbClear >= 0, cat .. " must fit " .. rType)
 	end

@@ -79,6 +79,14 @@ function Feedback.upgrade()
 	playSound(Sounds.place, 0.15)
 end
 
+function Feedback.railCouple()
+	playSound(Sounds.railCouple, 0.22)
+end
+
+function Feedback.rankUp()
+	playSound(Sounds.rankUp, 0.25)
+end
+
 function Feedback.milestone()
 	playSound(Sounds.milestone, 0.2)
 end

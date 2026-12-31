@@ -152,7 +152,7 @@ type StyleSpec = {
 }
 
 local function getStyleSpec(style: RailModelRules.TrainStyle): StyleSpec
-	local bodyH = if style == "Express" then 7.3 elseif style == "Subway" then 7.8 else 8.4
+	local bodyH = if style == "Express" then 11.4 elseif style == "Subway" then 12.0 else 12.6
 	local bodyY = -4.25 + bodyH * 0.5
 	local topY = bodyY + bodyH * 0.5
 	local winBot = if style == "Commuter" then 0.15 else 0.10
@@ -1112,7 +1112,7 @@ function RailModelKit.buildPowerCar(
 	end
 
 	local doorPositions = if style == "Express" then { 7.0 } else { -7.0, 7.0 }
-	local doorWidth = if style == "Express" then 2.6 else 3.4
+	local doorWidth = if style == "Express" then 4.4 else 5.0
 	local doorHeight = bodyH - 0.25
 	local doorY = -4.25 + doorHeight * 0.5
 	local doorMode = if style == "Express" then "Plug" else "Pocket"

@@ -20,6 +20,12 @@ do
 	check(release.ENABLE_HUD_LAYOUT == false, "ENABLE_HUD_LAYOUT defaults false")
 	check(release.ENABLE_PUBLIC_LOBBY == true, "ENABLE_PUBLIC_LOBBY defaults true")
 	check(release.ENABLE_TRAINS == true, "ENABLE_TRAINS defaults true")
+	check(release.ENABLE_NIGHT_LIGHT_POOL == false, "ENABLE_NIGHT_LIGHT_POOL defaults false")
+	local sounds = require("../src/shared/FeedbackSounds")
+	check(
+		sounds.railCouple == "" and sounds.crossingBell == "" and sounds.rankUp == "",
+		"New FeedbackSounds slots remain silent-safe empty strings"
+	)
 	check(string.match(release.VERSION, "^%d+%.%d+%.%d+$") ~= nil, "VERSION uses semantic X.Y.Z format")
 end
 

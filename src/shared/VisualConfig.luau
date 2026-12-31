@@ -46,6 +46,11 @@ VisualConfig.NIGHT_MIN_OUTDOOR_AMBIENT = Color3.fromRGB(142, 158, 182)
 VisualConfig.NIGHT_COLOR_SHIFT_TOP = Color3.fromRGB(175, 198, 238)
 VisualConfig.NIGHT_MIN_FOG_END = 1600
 VisualConfig.NIGHT_EXPOSURE_COMPENSATION = 0.25
+VisualConfig.NIGHT_LIGHT_POOL_MED = 8
+VisualConfig.NIGHT_LIGHT_POOL_HIGH = 14
+VisualConfig.NIGHT_LIGHT_RADIUS = 90
+VisualConfig.NIGHT_LIGHT_RANGE = 26
+VisualConfig.NIGHT_LIGHT_BRIGHTNESS = 1.35
 
 ----------------------------------------------------------------------
 -- Weather

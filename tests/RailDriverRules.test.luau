@@ -52,10 +52,10 @@ check(
 	Rules.stepMascon(0, 1, false) == 1 and Rules.stepMascon(0, 1, true) == -1
 )
 check(
-	"speedToKmh converts stud speeds to realistic km/h (2.5x)",
-	Rules.speedToKmh(16) == 40
-		and Rules.speedToKmh(52) == 130
-		and Rules.speedToKmh(128) == 320
+	"speedToKmh converts 1:1 stud speeds to realistic km/h (1.55x)",
+	Rules.speedToKmh(16) == 25
+		and Rules.speedToKmh(52) == 81
+		and Rules.speedToKmh(128) == 198
 		and Rules.speedToKmh(0 / 0) == 0
 )
 

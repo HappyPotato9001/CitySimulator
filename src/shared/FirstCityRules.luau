@@ -107,6 +107,12 @@ function FirstCityRules.placementMessage(message: string): string
 		return "Connect this spot to a road first."
 	elseif string.find(normalized, "invalid zone", 1, true) then
 		return "Choose Residential, Commercial, or Industrial zoning."
+	elseif string.find(normalized, "too steep", 1, true) or string.find(normalized, "slope", 1, true) then
+		return "Terrain is too steep here. Flatten the land or use a bridge."
+	elseif string.find(normalized, "curved", 1, true) then
+		return "Elevation ramps must be placed on straight track."
+	elseif string.find(normalized, "intersection", 1, true) then
+		return "Level crossings need a straight road, not an intersection."
 	end
 	return message
 end

@@ -20,7 +20,7 @@ RailDriverRules.GRADE_GRAVITY = 2.2
 RailDriverRules.YELLOW_SPEED_LIMIT = 9
 RailDriverRules.MIN_NOTCH = -8
 RailDriverRules.MAX_NOTCH = 4
-RailDriverRules.KMH_PER_STUD = 2.5
+RailDriverRules.KMH_PER_STUD = 1.55
 
 export type PhysicsOpts = {
 	speedLimit: number?,

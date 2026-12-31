@@ -69,9 +69,9 @@ for _, tier in Rules.TIERS do
 end
 check("trailer seat count matches 4 longitudinal benches", Rules.TRAILER_SEAT_COUNT == 4)
 
--- Standardized 4-stud gauge, flush Y stacking, and catenary clearance
+-- Standardized 4.8-stud gauge, flush Y stacking, and catenary clearance
 local g = Rules.TRACK_GEOMETRY
-check("standardized 4-stud gauge (+/-2)", g.GAUGE == 4 and g.GAUGE_HALF == 2)
+check("standardized 4.8-stud gauge (+/-2.4)", g.GAUGE == 4.8 and g.GAUGE_HALF == 2.4)
 local ballastTop = g.BALLAST_Y + g.BALLAST_HEIGHT * 0.5
 local sleeperBot = g.SLEEPER_Y - g.SLEEPER_HEIGHT * 0.5
 local sleeperTop = g.SLEEPER_Y + g.SLEEPER_HEIGHT * 0.5

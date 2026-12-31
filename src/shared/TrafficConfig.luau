@@ -22,7 +22,7 @@ TrafficConfig.DEBUG_LOG_INTERVAL = 5 -- seconds between debug summaries
 ----------------------------------------------------------------------
 -- Road edges
 ----------------------------------------------------------------------
-TrafficConfig.DEFAULT_SPEED_LIMIT = 28 -- studs/s along road centerline
+TrafficConfig.DEFAULT_SPEED_LIMIT = 46 -- studs/s along road centerline
 TrafficConfig.CELL_CAPACITY = 2 -- vehicles that may occupy one road cell
 TrafficConfig.INTERSECTION_CAPACITY = 1
 TrafficConfig.CONGESTION_SPEED_FLOOR = 0.25 -- fraction of speed at full congestion
@@ -36,7 +36,7 @@ TrafficConfig.CAR_SIZE = Vector3.new(1.4, 0.7, 2.4)
 TrafficConfig.VAN_SIZE = Vector3.new(1.6, 1.1, 2.8)
 TrafficConfig.TRUCK_SIZE = Vector3.new(1.8, 1.4, 3.6)
 TrafficConfig.BUS_SIZE = Vector3.new(2.0, 1.6, 5.2)
-TrafficConfig.LANE_OFFSET = 2.0 -- lane center to the right of travel (fits 8-stud Standard road)
+TrafficConfig.LANE_OFFSET = 5.0 -- lane center to the right of travel (fits 20-stud Standard road)
 TrafficConfig.DESPAWN_GRACE = 0.5
 
 TrafficConfig.CAR_COLORS = {
