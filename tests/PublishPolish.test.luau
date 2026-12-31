@@ -103,8 +103,11 @@ do
 			}
 		end,
 	}
+	local recordedDelays = {}
 	env.task = {
-		delay = function() end,
+		delay = function(sec, _fn)
+			table.insert(recordedDelays, sec)
+		end,
 		spawn = function(fn, ...)
 			fn(...)
 		end,
@@ -158,6 +161,22 @@ do
 	check(badge ~= nil and badge:IsA("Frame"), "Toast contains Badge circle")
 	check(glyph ~= nil and glyph.Text == "✓", "Success toast shows ✓ glyph")
 	check(textLbl ~= nil and textLbl.Text == "Power grid restored", "Toast body excludes redundant prefix")
+	check(
+		toasts[1]:FindFirstChild("DismissHit") ~= nil and toasts[1]:FindFirstChild("DismissHit"):IsA("TextButton"),
+		"Toast includes tap-to-dismiss button overlay"
+	)
+
+	table.clear(recordedDelays)
+	Notify.push("Critical budget failure", "error")
+	local errDelay = recordedDelays[#recordedDelays]
+	Notify.push("Minor caution", "warning")
+	local warnDelay = recordedDelays[#recordedDelays]
+	Notify.push("Routine status", "info")
+	local infoDelay = recordedDelays[#recordedDelays]
+	check(
+		errDelay == 5.0 and warnDelay == 4.0 and infoDelay == 3.2,
+		"Notify scales duration by severity (error=5.0s, warning=4.0s, info=3.2s)"
+	)
 
 	for i = 2, 6 do
 		Notify.push("Alert #" .. tostring(i), "warning")
@@ -245,6 +264,17 @@ do
 		end,
 	}
 
+	local taggedWindows = {}
+	for i = 0, 7 do
+		local w = roblox.Instance.new("Part")
+		w.Name = "Win_" .. tostring(i)
+		w.Position = roblox.Vector3.new(i, 10, 0)
+		w.Color = roblox.Color3.fromRGB(120, 180, 210)
+		w.Material = roblox.Enum.Material.Glass
+		w.Transparency = 0.32
+		w.Parent = mockCity
+		table.insert(taggedWindows, w)
+	end
 	local envCallbacks = {}
 	local env = table.clone(roblox)
 	env.Instance = {
@@ -299,7 +329,10 @@ do
 				}
 			elseif name == "CollectionService" then
 				return {
-					GetTagged = function()
+					GetTagged = function(_, tag)
+						if tag == "CityWindowGlow" then
+							return taggedWindows
+						end
 						return {}
 					end,
 					GetInstanceAddedSignal = function()
@@ -349,6 +382,111 @@ do
 		seasonId = "Autumn",
 	})
 	check(clouds.Enabled == true and clouds.Cover >= 0.8, "Storm weather thickens CityClouds cover")
+
+	envCallbacks[1]({
+		dayPhase = 0.5,
+		streetlightsOn = false,
+		weatherId = "Cloudy",
+		rainRate = 0,
+		snowPrecip = false,
+		brightness = 1.8,
+		ambient = { 0.4, 0.42, 0.46 },
+		outdoorAmbient = { 0.5, 0.52, 0.56 },
+		fogEnd = 2000,
+		seasonId = "Spring",
+	})
+	check(
+		math.abs(clouds.Cover - 0.72) < 1e-4 and math.abs(clouds.Density - 0.74) < 1e-4,
+		"Cloudy weather applies overcast CityClouds cover (0.72) and density (0.74)"
+	)
+
+	local colorFx = mockLighting:FindFirstChild("CityColorCorrection")
+	local sunRaysFx = mockLighting:FindFirstChild("CitySunRays")
+	envCallbacks[1]({
+		dayPhase = 0.5,
+		streetlightsOn = false,
+		weatherId = "Clear",
+		rainRate = 0,
+		snowPrecip = false,
+		brightness = 2.0,
+		ambient = { 0.5, 0.5, 0.5 },
+		outdoorAmbient = { 0.5, 0.5, 0.5 },
+		fogEnd = 2600,
+		seasonId = "Spring",
+	})
+	local middayRays = sunRaysFx.Intensity
+	local middayTintB = colorFx.TintColor.B
+	envCallbacks[1]({
+		dayPhase = 0.745,
+		streetlightsOn = false,
+		weatherId = "Clear",
+		rainRate = 0,
+		snowPrecip = false,
+		brightness = 1.7,
+		ambient = { 0.5, 0.45, 0.4 },
+		outdoorAmbient = { 0.5, 0.45, 0.4 },
+		fogEnd = 2400,
+		seasonId = "Spring",
+	})
+	check(
+		sunRaysFx.Intensity > middayRays and colorFx.TintColor.B < middayTintB,
+		"Golden hour warms CityColorCorrection tint and lifts CitySunRays intensity"
+	)
+
+	-- Night window glow uses varied colors + dimmed bucket and restores in daytime
+	envCallbacks[1]({
+		dayPhase = 0.02,
+		streetlightsOn = true,
+		weatherId = "Clear",
+		rainRate = 0,
+		snowPrecip = false,
+		brightness = 0.4,
+		ambient = { 0.1, 0.12, 0.18 },
+		outdoorAmbient = { 0.15, 0.18, 0.24 },
+		fogEnd = 1600,
+		seasonId = "Spring",
+	})
+	local distinctColors: { [string]: boolean } = {}
+	local neonCount, dimmedCount = 0, 0
+	for _, w in taggedWindows do
+		if w.Material == roblox.Enum.Material.Neon then
+			neonCount += 1
+			local key = string.format(
+				"%d,%d,%d",
+				math.round(w.Color.R * 255),
+				math.round(w.Color.G * 255),
+				math.round(w.Color.B * 255)
+			)
+			distinctColors[key] = true
+		elseif w.Transparency > 0.4 then
+			dimmedCount += 1
+		end
+	end
+	local colorCount = 0
+	for _ in distinctColors do
+		colorCount += 1
+	end
+	check(
+		neonCount >= 4 and colorCount >= 2 and dimmedCount >= 1,
+		"Night CityWindowGlow varies window colors and dims a quarter of panes"
+	)
+	envCallbacks[1]({
+		dayPhase = 0.5,
+		streetlightsOn = false,
+		weatherId = "Clear",
+		rainRate = 0,
+		snowPrecip = false,
+		brightness = 2.0,
+		ambient = { 0.5, 0.5, 0.5 },
+		outdoorAmbient = { 0.5, 0.5, 0.5 },
+		fogEnd = 2600,
+		seasonId = "Spring",
+	})
+	check(
+		taggedWindows[1].Material == roblox.Enum.Material.Glass
+			and math.abs(taggedWindows[1].Transparency - 0.32) < 1e-4,
+		"Daytime restores original CityWindowGlow material and transparency"
+	)
 
 	EnvCtrl.applySettings({ visualQuality = 1, dayNightEnabled = true, weatherEnabled = true })
 	check(clouds.Enabled == false, "Low visualQuality=1 disables CityClouds for mobile performance")

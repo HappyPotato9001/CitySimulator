@@ -23,6 +23,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local CameraPresetRules = require(ReplicatedStorage.Shared.CameraPresetRules)
 
 local CameraController = {}
 
@@ -53,6 +54,9 @@ local touchPanEnabled = true
 local cityReady = false
 local edgePanArmed = false
 local pitchUserLockedUntil = 0
+local fovOverride: number? = nil
+local photoModeActive = false
+local autoOrbit = false
 
 function CameraController.setCityReady(value: boolean)
 	if value == cityReady then
@@ -95,7 +99,7 @@ local function applyCamera()
 	local a = zoomAlpha(distance)
 	local fovNear = Config.CAMERA_FOV_NEAR or 68
 	local fovFar = Config.CAMERA_FOV_FAR or 52
-	camera.FieldOfView = fovNear + (fovFar - fovNear) * a
+	camera.FieldOfView = if fovOverride ~= nil then fovOverride else (fovNear + (fovFar - fovNear) * a)
 end
 
 local function lerp(a: number, b: number, t: number): number
@@ -265,10 +269,12 @@ function CameraController.init()
 
 		if not cityReady and not reducedMotion then
 			targetYaw += dt * 0.075
+		elseif photoModeActive and autoOrbit and not rotating then
+			targetYaw = CameraPresetRules.stepAutoOrbit(targetYaw, dt, photoModeActive, autoOrbit, reducedMotion)
 		end
 
 		-- Soft auto-tilt toward street view when close, bird's-eye when far (unless user just orbited)
-		if not rotating and os.clock() > pitchUserLockedUntil and not reducedMotion then
+		if not rotating and not photoModeActive and os.clock() > pitchUserLockedUntil and not reducedMotion then
 			local a = zoomAlpha(targetDistance)
 			local street = Config.CAMERA_STREET_PITCH or math.rad(32)
 			local desired = street + (Config.CAMERA_MAX_PITCH - street) * a
@@ -328,9 +334,7 @@ function CameraController.init()
 			end
 
 			if move.Magnitude > 0 then
-				local edgeBoost = if Config.CAMERA_EDGE_PAN_SPEED
-					then (Config.CAMERA_EDGE_PAN_SPEED / 240)
-					else 1
+				local edgeBoost = if Config.CAMERA_EDGE_PAN_SPEED then (Config.CAMERA_EDGE_PAN_SPEED / 240) else 1
 				local speed = Config.CAMERA_PAN_SPEED * targetDistance * dt * speedMult * edgeBoost
 				targetFocus = clampFocusVec(targetFocus + move.Unit * speed)
 			end
@@ -382,6 +386,83 @@ end
 
 function CameraController.focusOn(worldPos: Vector3)
 	targetFocus = clampFocusVec(Vector3.new(worldPos.X, Config.MAP_HEIGHT, worldPos.Z))
+end
+
+function CameraController.applyPreset(presetId: string): boolean
+	local preset = CameraPresetRules.getPreset(presetId)
+	if not preset then
+		return false
+	end
+	targetPitch = math.clamp(preset.pitchRad, Config.CAMERA_MIN_PITCH, Config.CAMERA_MAX_PITCH)
+	targetDistance = math.clamp(preset.distance, Config.CAMERA_MIN_DISTANCE, Config.CAMERA_MAX_DISTANCE)
+	pitchUserLockedUntil = os.clock() + 12
+	if photoModeActive then
+		fovOverride = CameraPresetRules.clampFov(preset.fov)
+	end
+	return true
+end
+
+function CameraController.setPhotoMode(active: boolean, fov: number?, autoOrbitEnabled: boolean?)
+	photoModeActive = active
+	if active then
+		fovOverride = CameraPresetRules.clampFov(fov or CameraPresetRules.DEFAULT_FOV)
+		autoOrbit = autoOrbitEnabled == true
+	else
+		fovOverride = nil
+		autoOrbit = false
+	end
+end
+
+function CameraController.setFovOverride(fov: number?)
+	if fov == nil then
+		fovOverride = nil
+	else
+		fovOverride = CameraPresetRules.clampFov(fov)
+	end
+end
+
+function CameraController.setAutoOrbit(value: boolean)
+	autoOrbit = value == true
+end
+
+function CameraController.getPose(): {
+	focusX: number,
+	focusZ: number,
+	yaw: number,
+	pitch: number,
+	distance: number,
+	fov: number,
+}
+	local a = zoomAlpha(targetDistance)
+	local fovNear = Config.CAMERA_FOV_NEAR or 68
+	local fovFar = Config.CAMERA_FOV_FAR or 52
+	local activeFov = if fovOverride ~= nil then fovOverride else math.floor(fovNear + (fovFar - fovNear) * a + 0.5)
+	return {
+		focusX = targetFocus.X,
+		focusZ = targetFocus.Z,
+		yaw = targetYaw,
+		pitch = targetPitch,
+		distance = targetDistance,
+		fov = activeFov,
+	}
+end
+
+function CameraController.applyPose(pose: {
+	focusX: number,
+	focusZ: number,
+	yaw: number,
+	pitch: number,
+	distance: number,
+	fov: number?,
+})
+	targetFocus = clampFocusVec(Vector3.new(pose.focusX, Config.MAP_HEIGHT, pose.focusZ))
+	targetYaw = pose.yaw
+	targetPitch = math.clamp(pose.pitch, Config.CAMERA_MIN_PITCH, Config.CAMERA_MAX_PITCH)
+	targetDistance = math.clamp(pose.distance, Config.CAMERA_MIN_DISTANCE, Config.CAMERA_MAX_DISTANCE)
+	pitchUserLockedUntil = os.clock() + 12
+	if photoModeActive and pose.fov ~= nil then
+		fovOverride = CameraPresetRules.clampFov(pose.fov)
+	end
 end
 
 return CameraController

@@ -1,12 +1,14 @@
 --!strict
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local LobbyQueue = require(ReplicatedStorage.Shared.LobbyQueue)
+local LobbyParkourRules = require(ReplicatedStorage.Shared.LobbyParkourRules)
 local Components = require(script.Parent.Parent.UI.Components)
 
 local PublicLobbyController = {}
@@ -57,12 +59,12 @@ function PublicLobbyController.show(lobby: Instance)
 	card.Name = "QueueCard"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.new(0.92, 0, 1, -16)
+	card.Size = UDim2.new(1, -16, 1, -16)
 	card.Active = true
 	card.Parent = gui
 	Theme.applyPanelStyle(card, true)
 	local sizeCap = Instance.new("UISizeConstraint")
-	sizeCap.MaxSize = Vector2.new(430, 386)
+	sizeCap.MaxSize = Vector2.new(430, 408)
 	sizeCap.Parent = card
 	Theme.applyPadding(card, Theme.Space.md)
 
@@ -71,13 +73,7 @@ function PublicLobbyController.show(lobby: Instance)
 		marker.AnchorPoint = Vector2.zero
 		marker.Position = UDim2.fromOffset(0, 3)
 	end
-	local title = Components.label(
-		card,
-		"Title",
-		"City Foundry · Grand Plaza",
-		UDim2.new(1, -142, 0, 28),
-		UDim2.fromOffset(30, 0)
-	)
+	local title = Components.label(card, "Title", "Grand Plaza", UDim2.new(1, -142, 0, 28), UDim2.fromOffset(30, 0))
 	title.Font = Theme.Font.bold
 	title.TextSize = Theme.TextSize.lg
 	title.TextTruncate = Enum.TextTruncate.AtEnd
@@ -90,7 +86,7 @@ function PublicLobbyController.show(lobby: Instance)
 	stageBadge.BackgroundColor3 = Theme.Colors.surfaceRaised
 	stageBadge.TextColor3 = Theme.Colors.textPrimary
 	stageBadge.Font = Theme.Font.bold
-	stageBadge.TextSize = 11
+	stageBadge.TextSize = Theme.TextSize.caption
 	stageBadge.Text = "IN PLAZA"
 	stageBadge.BorderSizePixel = 0
 	Theme.applyCorner(stageBadge, 12)
@@ -100,36 +96,52 @@ function PublicLobbyController.show(lobby: Instance)
 	counts.TextColor3 = Theme.Colors.accentPrimary
 	counts.TextSize = Theme.TextSize.sm
 
-	local status = Components.label(card, "Status", "", UDim2.new(1, 0, 0, 48), UDim2.fromOffset(0, 52))
+	-- The queue controls stay in reach even when the roster is long or the screen is short.
+	local details = Instance.new("ScrollingFrame")
+	details.Name = "DepartureDetails"
+	details.BackgroundTransparency = 1
+	details.BorderSizePixel = 0
+	details.Position = UDim2.fromOffset(0, 58)
+	details.Size = UDim2.new(1, 0, 1, -120)
+	details.CanvasSize = UDim2.new()
+	details.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	details.ScrollingDirection = Enum.ScrollingDirection.Y
+	details.ScrollBarThickness = 4
+	details.ScrollBarImageColor3 = Theme.Colors.strokeStrong
+	details.Parent = card
+	local layout = Instance.new("UIListLayout")
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, Theme.Space.md)
+	layout.Parent = details
+
+	local status = Components.label(details, "Status", "", UDim2.new(1, -8, 0, 0))
+	status.LayoutOrder = 1
+	status.AutomaticSize = Enum.AutomaticSize.Y
 	status.TextWrapped = true
 	status.TextYAlignment = Enum.TextYAlignment.Top
-	status.TextColor3 = Theme.Colors.textSecondary
+	status.TextColor3 = Theme.Colors.textPrimary
 
 	-- Live Departures Roster box
 	local rosterBox = Instance.new("Frame")
 	rosterBox.Name = "RosterBox"
-	rosterBox.Position = UDim2.fromOffset(0, 104)
-	rosterBox.Size = UDim2.new(1, 0, 1, -228)
+	rosterBox.LayoutOrder = 3
+	rosterBox.Size = UDim2.new(1, -8, 0, 0)
+	rosterBox.AutomaticSize = Enum.AutomaticSize.Y
 	rosterBox.BackgroundColor3 = Theme.Colors.bgAlt
 	rosterBox.BorderSizePixel = 0
 	Theme.applyCorner(rosterBox, Theme.Radius.sm)
 	Theme.applyStroke(rosterBox, Theme.Colors.stroke, Theme.Stroke.hairline)
 	Theme.applyPadding(rosterBox, 8)
-	rosterBox.Parent = card
+	rosterBox.Parent = details
 
 	local rosterHeader = Components.label(rosterBox, "RosterTitle", "LIVE DEPARTURES", UDim2.new(1, 0, 0, 16))
 	rosterHeader.Font = Theme.Font.bold
-	rosterHeader.TextSize = 11
-	rosterHeader.TextColor3 = Theme.Colors.textDim
+	rosterHeader.TextSize = Theme.TextSize.caption
+	rosterHeader.TextColor3 = Theme.Colors.accentPrimary
 
-	local rosterBody = Components.label(
-		rosterBox,
-		"RosterText",
-		"All 4 Departure Gates are open · Step into a gate to board",
-		UDim2.new(1, 0, 1, -18),
-		UDim2.fromOffset(0, 18)
-	)
-	rosterBody.TextSize = Theme.TextSize.caption
+	local rosterBody = Components.label(rosterBox, "RosterText", "", UDim2.fromScale(1, 0), UDim2.fromOffset(0, 22))
+	rosterBody.AutomaticSize = Enum.AutomaticSize.Y
+	rosterBody.TextSize = Theme.TextSize.sm
 	rosterBody.TextYAlignment = Enum.TextYAlignment.Top
 	rosterBody.TextWrapped = true
 	rosterBody.TextColor3 = Theme.Colors.textPrimary
@@ -138,27 +150,36 @@ function PublicLobbyController.show(lobby: Instance)
 	local partyRow = Instance.new("Frame")
 	partyRow.Name = "PartyRow"
 	partyRow.BackgroundTransparency = 1
-	partyRow.Position = UDim2.new(0, 0, 1, -118)
-	partyRow.Size = UDim2.new(1, 0, 0, 32)
-	partyRow.Parent = card
+	partyRow.LayoutOrder = 2
+	partyRow.Size = UDim2.new(1, -8, 0, Theme.Target.minTouch)
+	partyRow.Parent = details
 
-	local hostBtn = Components.button(partyRow, "HostParty", "Open Co-Op (1/4)", UDim2.fromScale(0.49, 1))
-	hostBtn.TextSize = Theme.TextSize.caption
-	local joinBtn = Components.button(partyRow, "JoinParty", "Join Co-Op", UDim2.fromScale(0.49, 1), "primary")
-	joinBtn.Position = UDim2.fromScale(0.51, 0)
+	local hostBtn = Components.button(partyRow, "HostParty", "Open co-op", UDim2.fromScale(1, 1))
+	local joinBtn = Components.button(partyRow, "JoinParty", "Join co-op", UDim2.new(0.5, -4, 1, 0), "primary")
+	joinBtn.Position = UDim2.new(0.5, 4, 0, 0)
 	joinBtn.TextSize = Theme.TextSize.caption
+	joinBtn.TextWrapped = true
+	joinBtn.TextTruncate = Enum.TextTruncate.AtEnd
 	joinBtn.Visible = false
+	local function fitPartyRow()
+		local stack = joinBtn.Visible and details.AbsoluteSize.X < 360
+		local height = Theme.Target.minTouch
+		partyRow.Size = UDim2.new(1, -8, 0, if stack then height * 2 + Theme.Space.sm else height)
+		local full = UDim2.new(1, 0, 0, height)
+		local half = UDim2.new(0.5, -4, 0, height)
+		hostBtn.Size = if stack or not joinBtn.Visible then full else half
+		joinBtn.Size = if stack then full else half
+		joinBtn.Position = if stack then UDim2.fromOffset(0, height + Theme.Space.sm) else UDim2.new(0.5, 4, 0, 0)
+	end
+	details:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitPartyRow)
+	joinBtn:GetPropertyChangedSignal("Visible"):Connect(fitPartyRow)
 
-	local tip = Components.label(
-		card,
-		"Tip",
-		"Tip: Try Skyline / Harbor / Sprint parkour, bounce pads by the fountain, or queue at Gate 1–4.",
-		UDim2.new(1, 0, 0, 20),
-		UDim2.new(0, 0, 1, -80)
-	)
+	local tip = Components.label(details, "Tip", "", UDim2.new(1, -8, 0, 0))
+	tip.LayoutOrder = 4
+	tip.AutomaticSize = Enum.AutomaticSize.Y
 	tip.TextSize = Theme.TextSize.caption
 	tip.TextColor3 = Theme.Colors.textDim
-	tip.TextTruncate = Enum.TextTruncate.AtEnd
+	tip.TextWrapped = true
 
 	local track = Instance.new("Frame")
 	track.Size = UDim2.new(1, 0, 0, 4)
@@ -168,6 +189,7 @@ function PublicLobbyController.show(lobby: Instance)
 	Theme.applyCorner(track, 2)
 	track.Parent = card
 	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
 	fill.BackgroundColor3 = Theme.Colors.accentPrimary
 	fill.BorderSizePixel = 0
 	Theme.applyCorner(fill, 2)
@@ -180,16 +202,49 @@ function PublicLobbyController.show(lobby: Instance)
 	explore.TextWrapped = true
 
 	local open = Components.button(gui, "OpenQueue", "City queue", UDim2.fromOffset(172, 46), "primary")
+	open.TextWrapped = true
 	open.AnchorPoint = Vector2.new(1, 0)
 	open.Position = UDim2.new(1, -16, 0, 16)
 	open.Visible = false
-	local cancelPill = Components.button(gui, "CancelQueue", "Cancel queue", UDim2.fromOffset(132, 46))
+	local cancelPill = Components.button(gui, "CancelQueue", "Cancel queue", UDim2.fromOffset(132, 46), "danger")
 	cancelPill.AnchorPoint = Vector2.new(1, 0)
-	cancelPill.Position = UDim2.new(1, -196, 0, 16)
-	cancelPill.BackgroundColor3 = Theme.Colors.danger
-	cancelPill.TextColor3 = Color3.new(1, 1, 1)
 	cancelPill.Font = Theme.Font.bold
+	cancelPill.TextWrapped = true
 	cancelPill.Visible = false
+
+	-- Live top-center Parkour Stopwatch & Medal pill
+	local parkourPill =
+		Components.panel(gui, "ParkourHudPill", UDim2.fromOffset(296, 46), UDim2.new(0.5, 0, 0, 14), true, false)
+	parkourPill.AnchorPoint = Vector2.new(0.5, 0)
+	parkourPill.Visible = false
+	Theme.applyPadding(parkourPill, Theme.Space.sm)
+
+	local parkourCourseLbl =
+		Components.label(parkourPill, "CourseStage", "SKYLINE · Stage 0/10", UDim2.new(1, -110, 1, 0))
+	parkourCourseLbl.Font = Theme.Font.bold
+	parkourCourseLbl.TextSize = Theme.TextSize.sm
+	parkourCourseLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local parkourBadge = Instance.new("TextLabel")
+	parkourBadge.Name = "Badge"
+	parkourBadge.AnchorPoint = Vector2.new(1, 0.5)
+	parkourBadge.Position = UDim2.new(1, -68, 0.5, 0)
+	parkourBadge.Size = UDim2.fromOffset(48, 22)
+	parkourBadge.BackgroundColor3 = Theme.Colors.surfaceRaised
+	parkourBadge.BorderSizePixel = 0
+	parkourBadge.Font = Theme.Font.bold
+	parkourBadge.TextSize = Theme.TextSize.caption
+	parkourBadge.TextColor3 = Theme.Colors.textPrimary
+	parkourBadge.Text = "RUN"
+	Theme.applyCorner(parkourBadge, 8)
+	parkourBadge.Parent = parkourPill
+
+	local parkourTimerLbl =
+		Components.label(parkourPill, "Timer", "0.00s", UDim2.fromOffset(64, 28), UDim2.new(1, -64, 0.5, -14))
+	parkourTimerLbl.Font = Theme.Font.mono
+	parkourTimerLbl.TextSize = Theme.TextSize.md
+	parkourTimerLbl.TextXAlignment = Enum.TextXAlignment.Right
+	parkourTimerLbl.TextColor3 = Theme.Colors.accentPrimary
 
 	explore.Activated:Connect(function()
 		card.Visible = false
@@ -203,9 +258,14 @@ function PublicLobbyController.show(lobby: Instance)
 		local desktop = gui.AbsoluteSize.X >= 850 and gui.AbsoluteSize.Y >= 400
 		card.AnchorPoint = if desktop then Vector2.new(0, 0.5) else Vector2.new(0.5, 0.5)
 		card.Position = if desktop then UDim2.new(0, 24, 0.5, 0) else UDim2.fromScale(0.5, 0.5)
-		status.TextSize = if gui.AbsoluteSize.Y < 260 then Theme.TextSize.caption else Theme.TextSize.sm
-		rosterBox.Visible = gui.AbsoluteSize.Y >= 320
-		tip.Visible = gui.AbsoluteSize.Y >= 245
+		local narrow = gui.AbsoluteSize.X < 350
+		title.TextSize = if narrow then Theme.TextSize.md else Theme.TextSize.lg
+		counts.TextSize = if narrow then Theme.TextSize.caption else Theme.TextSize.sm
+		local openWidth = math.clamp(gui.AbsoluteSize.X - 172, 112, 172)
+		open.Size = UDim2.fromOffset(openWidth, 46)
+		open.TextSize = if narrow then Theme.TextSize.caption else Theme.TextSize.sm
+		cancelPill.Size = UDim2.fromOffset(math.clamp(gui.AbsoluteSize.X - openWidth - 40, 88, 132), 46)
+		cancelPill.Position = UDim2.new(1, -openWidth - 24, 0, 16)
 	end
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitViewport)
 	fitViewport()
@@ -213,9 +273,14 @@ function PublicLobbyController.show(lobby: Instance)
 	local busyUntil = 0
 	local preview = lobby:GetAttribute("StudioPreview") == true
 	local openPartyHostId: number? = nil
+	local lastStage: string? = nil
 
 	local function render()
 		local stage = player:GetAttribute("CityLobbyStage")
+		if stage ~= lastStage then
+			details.CanvasPosition = Vector2.zero
+			lastStage = stage
+		end
 		local seconds = tonumber(player:GetAttribute("CityLobbySeconds")) or 0
 		local pos = tonumber(player:GetAttribute("CityLobbyPosition")) or 0
 		local gateIdx = tonumber(player:GetAttribute("CityLobbyGate")) or 0
@@ -239,12 +304,61 @@ function PublicLobbyController.show(lobby: Instance)
 		local rosterRaw = lobby:GetAttribute("QueueRoster")
 		rosterBody.Text = if typeof(rosterRaw) == "string" and rosterRaw ~= ""
 			then rosterRaw
-			else "All 4 Departure Gates are open · Step into a gate to board"
+			else "No one is waiting. Step into a gate to join the queue."
 
 		local parkourStage = player:GetAttribute("CityLobbyParkourStage")
 		local parkourCourse = player:GetAttribute("CityLobbyParkourCourse")
 		local parkourBest = tonumber(player:GetAttribute("CityLobbyParkourBest"))
-		if typeof(parkourStage) == "string" and parkourStage ~= "" and stage ~= "Ready" and stage ~= "Connecting" then
+		local stageNum = tonumber(player:GetAttribute("CityLobbyParkourStageNum")) or 0
+		local totalStages = tonumber(player:GetAttribute("CityLobbyParkourTotal")) or 10
+		local parkourMedal = player:GetAttribute("CityLobbyParkourMedal")
+		local parkourLastTime = tonumber(player:GetAttribute("CityLobbyParkourLastTime"))
+		if typeof(parkourStage) == "string" and parkourStage ~= "" then
+			local cName = if typeof(parkourCourse) == "string" and parkourCourse ~= ""
+				then string.upper(parkourCourse)
+				else "PARKOUR"
+			parkourPill.Visible = true
+			parkourCourseLbl.Text = string.format("%s · Stage %d/%d", cName, stageNum, math.max(1, totalStages))
+			if parkourStage == "Finished" then
+				local medalStr = if typeof(parkourMedal) == "string"
+						and parkourMedal ~= ""
+						and parkourMedal ~= "None"
+					then string.upper(parkourMedal)
+					else "DONE"
+				parkourBadge.Text = medalStr
+				parkourBadge.TextColor3 = Theme.Colors.bg
+				parkourBadge.BackgroundColor3 = if medalStr == "GOLD"
+					then Color3.fromRGB(244, 198, 76)
+					elseif medalStr == "SILVER" then Color3.fromRGB(206, 214, 224)
+					elseif medalStr == "BRONZE" then Color3.fromRGB(198, 134, 82)
+					else Theme.Colors.success
+				parkourTimerLbl.Text = LobbyParkourRules.formatTime(parkourLastTime or parkourBest or 0)
+				parkourTimerLbl.TextColor3 = Theme.Colors.success
+			elseif parkourStage == "Checkpoint" then
+				parkourBadge.Text = "CP"
+				parkourBadge.TextColor3 = Theme.Colors.bg
+				parkourBadge.BackgroundColor3 = Theme.Colors.warning
+				parkourTimerLbl.TextColor3 = Theme.Colors.accentPrimary
+			else
+				parkourBadge.Text = "RUN"
+				parkourBadge.TextColor3 = Theme.Colors.bg
+				parkourBadge.BackgroundColor3 = Theme.Colors.accentPrimary
+				parkourTimerLbl.TextColor3 = Theme.Colors.accentPrimary
+			end
+		else
+			parkourPill.Visible = false
+		end
+		local ridingTrain = player:GetAttribute("CityLobbyRidingTrain") == true
+		tip.Text = if ridingTrain
+			then "Riding the 360° Lobby Express! Press Space anytime to return to the plaza."
+			else "Explore the plaza to try three dynamic parkour courses, ride the Express Train, or hit bounce pads."
+		if
+			not ridingTrain
+			and typeof(parkourStage) == "string"
+			and parkourStage ~= ""
+			and stage ~= "Ready"
+			and stage ~= "Connecting"
+		then
 			local courseTag = if typeof(parkourCourse) == "string" and parkourCourse ~= ""
 				then parkourCourse
 				else "Parkour"
@@ -254,40 +368,37 @@ function PublicLobbyController.show(lobby: Instance)
 				tip.Text = string.format("%s checkpoint unlocked · warp from the amber post anytime", courseTag)
 			elseif parkourStage == "Finished" then
 				tip.Text = if parkourBest
-					then string.format("%s finished · best %0.2fs · try Harbor or Sprint next", courseTag, parkourBest)
+					then string.format(
+						"%s finished · best %0.2fs · try Harbor or Sprint next",
+						courseTag,
+						parkourBest
+					)
 					else string.format("%s finished · try another course or bounce pads", courseTag)
-			else
-				tip.Text =
-					"Tip: Try Skyline / Harbor / Sprint parkour, bounce pads by the fountain, or queue at Gate 1–4."
 			end
-		else
-			tip.Text =
-				"Tip: Try Skyline / Harbor / Sprint parkour, bounce pads by the fountain, or queue at Gate 1–4."
 		end
 
 		-- Stage badge text & accent color
+		stageBadge.TextColor3 = Theme.Colors.bg
 		if stage == "Connecting" then
 			stageBadge.Text = "LAUNCHING"
 			stageBadge.BackgroundColor3 = Theme.Colors.success
-			stageBadge.TextColor3 = Color3.new(1, 1, 1)
 		elseif stage == "Ready" then
 			stageBadge.Text = if gateIdx > 0
 				then string.format("GATE %d · #%d", gateIdx, math.max(1, pos))
 				else string.format("QUEUE #%d", math.max(1, pos))
 			stageBadge.BackgroundColor3 = Theme.Colors.warning
-			stageBadge.TextColor3 = Color3.fromRGB(22, 26, 32)
 		elseif stage == "Retry" then
 			stageBadge.Text = "RETRY"
 			stageBadge.BackgroundColor3 = Theme.Colors.danger
-			stageBadge.TextColor3 = Color3.new(1, 1, 1)
+		elseif ridingTrain then
+			stageBadge.Text = "RIDING TRAIN"
+			stageBadge.BackgroundColor3 = Theme.Colors.success
 		elseif typeof(parkourStage) == "string" and (parkourStage == "Running" or parkourStage == "Checkpoint") then
 			stageBadge.Text = if typeof(parkourCourse) == "string" then string.upper(parkourCourse) else "PARKOUR"
 			stageBadge.BackgroundColor3 = Theme.Colors.accentPrimary
-			stageBadge.TextColor3 = Color3.new(1, 1, 1)
 		elseif inParty then
 			stageBadge.Text = string.format("CO-OP %d/%d", math.max(1, partySize), LobbyQueue.MAX_PARTY_SIZE)
 			stageBadge.BackgroundColor3 = Theme.Colors.accentPrimary
-			stageBadge.TextColor3 = Color3.new(1, 1, 1)
 		else
 			stageBadge.Text = "IN PLAZA"
 			stageBadge.BackgroundColor3 = Theme.Colors.surfaceRaised
@@ -301,27 +412,22 @@ function PublicLobbyController.show(lobby: Instance)
 			partyRow.Visible = false
 		elseif isPartyGuest then
 			partyRow.Visible = true
-			hostBtn.Size = UDim2.fromScale(1, 1)
-			hostBtn.Text = string.format("Leave Co-Op Party (%d/%d)", math.max(2, partySize), LobbyQueue.MAX_PARTY_SIZE)
+			hostBtn.Text = string.format("Leave co-op (%d/%d)", math.max(2, partySize), LobbyQueue.MAX_PARTY_SIZE)
 			joinBtn.Visible = false
 		elseif partyOpen then
 			partyRow.Visible = true
-			hostBtn.Size = UDim2.fromScale(1, 1)
-			hostBtn.Text =
-				string.format("Close Co-Op (%d/%d) · Invite open", math.max(1, partySize), LobbyQueue.MAX_PARTY_SIZE)
+			hostBtn.Text = string.format("Close co-op (%d/%d)", math.max(1, partySize), LobbyQueue.MAX_PARTY_SIZE)
 			joinBtn.Visible = false
 		else
 			partyRow.Visible = true
 			if joinHid and joinName and joinSize then
-				hostBtn.Size = UDim2.fromScale(0.49, 1)
-				hostBtn.Text = "Open Co-Op (1/4)"
+				hostBtn.Text = "Open co-op"
 				joinBtn.Visible = true
 				joinBtn.Text = string.format("Join %s (%d/%d)", joinName, joinSize, LobbyQueue.MAX_PARTY_SIZE)
 			else
-				hostBtn.Size = UDim2.fromScale(1, 1)
 				hostBtn.Text = if inParty
-					then string.format("Open Co-Op (%d/%d)", partySize, LobbyQueue.MAX_PARTY_SIZE)
-					else "Open Co-Op Party (1/4)"
+					then string.format("Open co-op (%d/%d)", partySize, LobbyQueue.MAX_PARTY_SIZE)
+					else "Start a co-op party"
 				joinBtn.Visible = false
 			end
 		end
@@ -333,13 +439,7 @@ function PublicLobbyController.show(lobby: Instance)
 		local targetFrac = if stage == "Connecting" then 1 else math.clamp(1 - seconds / LobbyQueue.READY_DELAY, 0, 1)
 		local targetSize = UDim2.fromScale(targetFrac, 1)
 		local okTw = pcall(function()
-			TweenService
-				:Create(
-					fill,
-					TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-					{ Size = targetSize }
-				)
-				:Play()
+			TweenService:Create(fill, Theme.getTween("slow"), { Size = targetSize }):Play()
 		end)
 		if not okTw then
 			fill.Size = targetSize
@@ -385,7 +485,8 @@ function PublicLobbyController.show(lobby: Instance)
 				math.max(2, partySize),
 				LobbyQueue.MAX_PARTY_SIZE
 			)
-			else "Meet other mayors in Grand Plaza, form a Co-Op party, or queue for your private city."
+			elseif partyOpen then "Your party is open. Ready up when everyone has joined."
+			else "Ready up to open your private city, or invite other mayors to build together."
 
 		ready.Text = if stage == "Connecting"
 			then "Connecting…"
@@ -394,14 +495,11 @@ function PublicLobbyController.show(lobby: Instance)
 			elseif stage == "Retry" then (if seconds > 0 then "Try again in " .. seconds .. "s" else "Try again")
 			else "Ready up"
 		if stage == "Ready" then
-			ready.BackgroundColor3 = Theme.Colors.danger
-			ready.TextColor3 = Color3.new(1, 1, 1)
+			ready:SetAttribute("Variant", "danger")
 		elseif stage == "Retry" or stage == "Connecting" or isPartyGuest then
-			ready.BackgroundColor3 = Theme.Colors.surfaceRaised
-			ready.TextColor3 = Theme.Colors.textPrimary
+			ready:SetAttribute("Variant", "default")
 		else
-			ready.BackgroundColor3 = Theme.Colors.accentPrimary
-			ready.TextColor3 = Color3.new(1, 1, 1)
+			ready:SetAttribute("Variant", "primary")
 		end
 		cancelPill.Visible = stage == "Ready" and not card.Visible
 		cancelPill.Text = if seconds > 0 then string.format("Cancel (%ds)", seconds) else "Cancel queue"
@@ -456,6 +554,22 @@ function PublicLobbyController.show(lobby: Instance)
 			partyRemote:FireServer({ kind = "join", hostId = openPartyHostId })
 		end
 	end)
+	local timerConn = RunService.RenderStepped:Connect(function()
+		local pStage = player:GetAttribute("CityLobbyParkourStage")
+		if pStage ~= "Running" and pStage ~= "Checkpoint" then
+			return
+		end
+		local startClock = tonumber(player:GetAttribute("CityLobbyParkourStartClock")) or 0
+		if startClock > 0 then
+			local okClock, serverTime = pcall(function()
+				return (workspace :: any):GetServerTimeNow()
+			end)
+			local elapsed = if okClock and typeof(serverTime) == "number"
+				then math.max(0, serverTime - startClock)
+				else 0
+			parkourTimerLbl.Text = LobbyParkourRules.formatTime(elapsed)
+		end
+	end)
 	local escConn = UserInputService.InputBegan:Connect(function(input, processed)
 		if
 			not processed
@@ -467,6 +581,7 @@ function PublicLobbyController.show(lobby: Instance)
 		end
 	end)
 	gui.Destroying:Once(function()
+		timerConn:Disconnect()
 		escConn:Disconnect()
 	end)
 	for _, signal in
@@ -480,6 +595,15 @@ function PublicLobbyController.show(lobby: Instance)
 			player:GetAttributeChangedSignal("CityLobbyPartyHost"),
 			player:GetAttributeChangedSignal("CityLobbyPartyOpen"),
 			player:GetAttributeChangedSignal("CityLobbyPartySize"),
+			player:GetAttributeChangedSignal("CityLobbyParkourStage"),
+			player:GetAttributeChangedSignal("CityLobbyParkourCourse"),
+			player:GetAttributeChangedSignal("CityLobbyParkourBest"),
+			player:GetAttributeChangedSignal("CityLobbyParkourStageNum"),
+			player:GetAttributeChangedSignal("CityLobbyParkourTotal"),
+			player:GetAttributeChangedSignal("CityLobbyParkourStartClock"),
+			player:GetAttributeChangedSignal("CityLobbyParkourMedal"),
+			player:GetAttributeChangedSignal("CityLobbyParkourLastTime"),
+			player:GetAttributeChangedSignal("CityLobbyRidingTrain"),
 			lobby:GetAttributeChangedSignal("Connected"),
 			lobby:GetAttributeChangedSignal("Queued"),
 			lobby:GetAttributeChangedSignal("Connecting"),

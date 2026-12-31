@@ -109,7 +109,8 @@ local function applyClouds(snap: Types.EnvironmentSnapshot)
 	local isSnow = snap.snowPrecip == true
 	local weatherId = snap.weatherId
 	local isStorm = weatherEnabled and (weatherId == "Storm" or weatherId == "Rain" or snap.rainRate > 0)
-	local isOvercast = weatherEnabled and (weatherId == "Overcast" or weatherId == "Fog" or isSnow)
+	local isOvercast = weatherEnabled
+		and (weatherId == "Cloudy" or weatherId == "Overcast" or weatherId == "Fog" or isSnow)
 
 	pcall(function()
 		local anyClouds = clouds :: any
@@ -141,6 +142,15 @@ local function applyPostProcessing(snap: Types.EnvironmentSnapshot)
 	applyClouds(snap)
 	local isNight = dayNightEnabled and snap.streetlightsOn
 	local isRainy = weatherEnabled and snap.rainRate > 0
+	local goldenFactor = 0
+	if dayNightEnabled and not isNight and not isRainy and typeof(snap.dayPhase) == "number" then
+		local dawnDist = math.abs(snap.dayPhase - 0.255)
+		local duskDist = math.abs(snap.dayPhase - 0.745)
+		local nearest = math.min(dawnDist, duskDist)
+		if nearest < 0.04 then
+			goldenFactor = math.clamp(1 - nearest / 0.04, 0, 1)
+		end
+	end
 	if bloomFx then
 		bloomFx.Enabled = quality >= 2
 		bloomFx.Size = 18
@@ -163,7 +173,10 @@ local function applyPostProcessing(snap: Types.EnvironmentSnapshot)
 			)
 			seasonTint = Color3.new(info.tint[1] or 1, info.tint[2] or 1, info.tint[3] or 1)
 		end
-		colorFx.TintColor = Color3.new(1, 1, 1):Lerp(seasonTint, 0.55)
+		local baseTint = Color3.new(1, 1, 1):Lerp(seasonTint, 0.55)
+		colorFx.TintColor = if goldenFactor > 0
+			then baseTint:Lerp(Color3.fromRGB(255, 232, 206), goldenFactor * 0.22)
+			else baseTint
 		if isNight or isRainy then
 			colorFx.Saturation = 0.03
 			colorFx.Contrast = 0.08
@@ -176,6 +189,7 @@ local function applyPostProcessing(snap: Types.EnvironmentSnapshot)
 	end
 	if sunRaysFx then
 		sunRaysFx.Enabled = quality >= 2 and not isNight and not isRainy
+		sunRaysFx.Intensity = 0.08 + goldenFactor * 0.06
 	end
 end
 
@@ -384,13 +398,31 @@ local function applyNightGlow(night: boolean)
 						if not lit[part] then
 							lit[part] =
 								{ color = part.Color, material = part.Material, transparency = part.Transparency }
-							if tag ~= "CityNightSign" then
-								part.Material = Enum.Material.Neon
-								part.Color = if tag == "CityStreetLight"
-									then VisualConfig.LAMP_GLOW
-									else Color3.fromRGB(255, 230, 160)
+							if tag == "CityWindowGlow" then
+								local bucket = (math.floor(p.X) * 7 + math.floor(p.Y) * 13 + math.floor(p.Z) * 17) % 4
+								if bucket == 0 then
+									part.Material = Enum.Material.Neon
+									part.Color = Color3.fromRGB(255, 224, 154)
+									part.Transparency = 0.22
+								elseif bucket == 1 then
+									part.Material = Enum.Material.Neon
+									part.Color = Color3.fromRGB(240, 238, 220)
+									part.Transparency = 0.26
+								elseif bucket == 2 then
+									part.Material = Enum.Material.Neon
+									part.Color = Color3.fromRGB(198, 226, 248)
+									part.Transparency = 0.28
+								else
+									-- Leave 1 in 4 windows dimmed for realistic night skyline contrast
+									part.Transparency = math.min(0.65, part.Transparency + 0.25)
+								end
+							else
+								if tag ~= "CityNightSign" then
+									part.Material = Enum.Material.Neon
+									part.Color = VisualConfig.LAMP_GLOW
+								end
+								part.Transparency = 0.05
 							end
-							part.Transparency = if tag == "CityWindowGlow" then 0.25 else 0.05
 						end
 					end
 				end

@@ -75,6 +75,7 @@ function HappinessService.compute(
 		cleanliness: number?,
 		crimeRisk: number?,
 		policyHappinessDelta: number?,
+		fundingHappinessDelta: number?,
 		educationLevel: number?,
 		activeEvent: string?,
 	}?
@@ -196,21 +197,24 @@ function HappinessService.compute(
 		end
 	end
 
-	local envBonus = 0
+	local cleanBonus = 0
 	if extras and typeof(extras.cleanliness) == "number" then
-		envBonus += math.clamp((extras.cleanliness - 50) / 50, -1, 1) * 4
+		cleanBonus = math.clamp((extras.cleanliness - 50) / 50, -1, 1) * 4
 		if extras.cleanliness < 40 then
 			table.insert(newReasons, "Poor cleanliness")
 		end
 	end
+	local crimePenalty = 0
 	if extras and typeof(extras.crimeRisk) == "number" then
-		envBonus -= math.clamp(extras.crimeRisk / 100, 0, 1) * 6
+		crimePenalty = math.clamp(extras.crimeRisk / 100, 0, 1) * 6
 		if extras.crimeRisk >= 55 then
 			table.insert(newReasons, "High crime risk")
 		end
 	end
+	local envBonus = cleanBonus - crimePenalty
 
 	local policyBonus = if extras and extras.policyHappinessDelta then extras.policyHappinessDelta else 0
+	local fundingBonus = if extras then extras.fundingHappinessDelta or 0 else 0
 
 	table.insert(factors, { label = "Employment", delta = employmentScore })
 	table.insert(factors, { label = "Housing", delta = housingScore })
@@ -219,12 +223,14 @@ function HappinessService.compute(
 	table.insert(factors, { label = "Road access", delta = roadScore })
 	table.insert(factors, { label = "Transit", delta = transitBonus })
 	table.insert(factors, { label = "Tourism pride", delta = tourBonus })
-	table.insert(factors, { label = "Environment", delta = envBonus })
+	table.insert(factors, { label = "Cleanliness", delta = cleanBonus })
+	table.insert(factors, { label = "Crime", delta = -crimePenalty })
 	if math.abs(eduDelta) >= 0.3 then
 		table.insert(factors, { label = "Education", delta = eduDelta })
 	end
 	table.insert(factors, { label = "Weather", delta = weatherDelta })
 	table.insert(factors, { label = "Policies & development", delta = policyBonus })
+	table.insert(factors, { label = "Service funding", delta = fundingBonus })
 	table.insert(factors, { label = "Utilities", delta = -utilPen })
 	table.insert(factors, { label = "Congestion", delta = -congPenalty })
 	table.insert(factors, { label = "Services", delta = -servicePen })
@@ -241,6 +247,7 @@ function HappinessService.compute(
 		+ eduDelta
 		+ weatherDelta
 		+ policyBonus
+		+ fundingBonus
 		- utilPen
 		- congPenalty
 		- servicePen

@@ -202,11 +202,86 @@ function CityDashboardRules.stepTaxRate(current: number, delta: number): number
 	return math.clamp(math.floor(cur + d + 0.5), 0, 20)
 end
 
+CityDashboardRules.fundingCategories = { "Power", "Water", "Healthcare", "Education", "Transit", "Safety", "Waste" }
+
+function CityDashboardRules.fundingFor(budgets: any, key: string): number
+	if key == "Safety" then
+		return (budgets.Fire + budgets.Police) * 0.5
+	end
+	return budgets[key] or 1
+end
+
+-- Preserve historic separate Fire and Police settings until Safety is moved.
+function CityDashboardRules.validateFunding(raw: any): { [string]: number }?
+	if typeof(raw) ~= "table" or not next(raw) then
+		return nil
+	end
+	local changes: { [string]: number } = {}
+	for key, value in raw do
+		if typeof(value) ~= "number" or value ~= value or value < 0.5 or value > 1.5 then
+			return nil
+		end
+		if key == "Safety" then
+			if raw.Fire ~= nil or raw.Police ~= nil then
+				return nil
+			end
+			changes.Fire = value
+			changes.Police = value
+		elseif key == "Fire" or key == "Police" or table.find(CityDashboardRules.fundingCategories, key) then
+			changes[key] = value
+		else
+			return nil
+		end
+	end
+	return changes
+end
+
+function CityDashboardRules.fundingHappiness(budgets: any, active: { [string]: boolean }): number
+	local delta = 0
+	for _, key in CityDashboardRules.fundingCategories do
+		if active[key] then
+			delta += (CityDashboardRules.fundingFor(budgets, key) - 1) * 3
+		end
+	end
+	return delta
+end
+
 function CityDashboardRules.stepServiceBudget(current: number, delta: number): number
 	local cur = cleanNum(current, 1.0)
 	local d = cleanNum(delta, 0)
 	local stepped = math.floor((cur + d) * 20 + 0.5) / 20
 	return math.clamp(stepped, 0.5, 1.5)
+end
+
+-- One tick advances DAYS_PER_TICK simulated days. Bond payments are deducted
+-- after operating net, so include them once when reporting treasury cashflow.
+function CityDashboardRules.cashflow(b: any, daysPerTick: number)
+	local days = math.max(0.01, cleanNum(daysPerTick, 1))
+	local rows = {}
+	local function row(label: string, income: number?, cost: number?)
+		local earned = cleanNum(income, 0) / days
+		local spent = cleanNum(cost, 0) / days
+		table.insert(rows, { label = label, income = earned, upkeep = spent, net = earned - spent })
+	end
+	row("Residential", b.residentialTax, nil)
+	row("Commercial", b.commercialTax, nil)
+	row("Industrial", b.industrialTax, nil)
+	row("Transit", b.ticketRevenue, b.transitMaintenance)
+	row("Tourism", b.tourismRevenue, b.tourismMaintenance)
+	row("Trade", b.exportRevenue, (b.importCost or 0) + (b.connectionMaintenance or 0))
+	row("Roads", nil, b.roadMaintenance)
+	row("Lots + policies", nil, b.buildingMaintenance)
+	row("Power", nil, b.powerMaintenance)
+	row("Water + sewage", nil, (b.waterMaintenance or 0) + (b.sewageMaintenance or 0))
+	row("Safety", nil, (b.fireMaintenance or 0) + (b.policeMaintenance or 0))
+	row("Healthcare", nil, b.healthcareMaintenance)
+	row("Education", nil, b.educationMaintenance)
+	row("Waste", nil, b.wasteMaintenance)
+	row("Bond payment", nil, b.bondRepayment)
+	local expense = (b.totalExpenses or 0) + (b.bondRepayment or 0)
+	row("Per day", b.totalIncome, expense)
+	row("Per hour", (b.totalIncome or 0) / 24, expense / 24)
+	return rows
 end
 
 function CityDashboardRules.incomeExpenseShares(
@@ -433,6 +508,13 @@ local function pctRatio(num: any, den: any): number
 	return math.clamp(n / d, 0, 1)
 end
 
+function CityDashboardRules.flowRatio(cell: { avgSpeed: number?, speedLimit: number?, congestion: number }): number
+	if cell.speedLimit and cell.speedLimit > 0 and cell.avgSpeed then
+		return math.clamp(cell.avgSpeed / cell.speedLimit, 0, 1)
+	end
+	return 1 - math.clamp(cell.congestion / 100, 0, 1)
+end
+
 function CityDashboardRules.infoViewSummary(viewId: string, snap: any?): InfoViewSummary
 	local def = DEF_BY_ID[viewId]
 		or {
@@ -474,8 +556,17 @@ function CityDashboardRules.infoViewSummary(viewId: string, snap: any?): InfoVie
 			then string.format("Capacity %d / Demand %d", math.floor(net.generation or 0), math.floor(net.demand or 0))
 			else "Connect Sewage Pipes to a treatment plant."
 	elseif viewId == "Traffic" then
-		local cong = math.clamp(cleanNum(ops and ops.congestion, 0), 0, 100)
+		local traffic = snap and snap.traffic
+		local cong =
+			math.clamp(cleanNum((traffic and traffic.overallCongestion) or (ops and ops.congestion), 0), 0, 100)
 		meter01 = 1 - cong / 100
+		if snap and snap.congestionOverlay and snap.roadCount and snap.roadCount > 0 then
+			local lost = 0
+			for _, cell in snap.congestionOverlay do
+				lost += 1 - CityDashboardRules.flowRatio(cell)
+			end
+			meter01 = math.clamp(1 - lost / snap.roadCount, 0, 1)
+		end
 		meterLabel = string.format("%d%% flow", math.floor(meter01 * 100 + 0.5))
 		local active = if snap and typeof(snap.traffic) == "table" then cleanNum(snap.traffic.activeVehicles, 0) else 0
 		local routes = if snap and typeof(snap.traffic) == "table" then cleanNum(snap.traffic.activeRoutes, 0) else 0
@@ -517,7 +608,20 @@ function CityDashboardRules.infoViewSummary(viewId: string, snap: any?): InfoVie
 			then (cleanNum(taxTbl.residential, 9) + cleanNum(taxTbl.commercial, 9) + cleanNum(taxTbl.industrial, 9)) / 3
 			else 9
 		local livingStandard = estimateLivingStandard(lv, empRate, avgTax)
-		detail = string.format("%s living standard · Boosted by parks, transit access, and services.", livingStandard)
+		detail = if snap
+				and typeof(snap.minLandValue) == "number"
+				and typeof(snap.maxLandValue) == "number"
+			then string.format(
+				"Min %d · Avg %d · Max %d   |   %s living standard",
+				cleanNum(snap.minLandValue, 0),
+				math.round(lv),
+				cleanNum(snap.maxLandValue, 0),
+				livingStandard
+			)
+			else string.format(
+				"%s living standard · Boosted by parks, transit access, and services.",
+				livingStandard
+			)
 	elseif viewId == "Occupancy" then
 		local occ = cleanNum(agg and agg.residentialOccupied, 0)
 		local cap = cleanNum(agg and agg.residentialCapacity, 0)

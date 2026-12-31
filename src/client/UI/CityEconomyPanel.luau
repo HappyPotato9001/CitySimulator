@@ -13,9 +13,9 @@ local CityDevelopmentRules = require(ReplicatedStorage.Shared.CityDevelopmentRul
 local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
+local EmergencyBondRules = require(ReplicatedStorage.Shared.EmergencyBondRules)
 local FormatUtil = require(ReplicatedStorage.Shared.FormatUtil)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -26,6 +26,7 @@ local CityEconomyPanel = {}
 export type TabId = "Overview" | "Taxation" | "Services" | "Policies" | "Trade" | "Progression"
 
 export type CityEconomyPanelApi = {
+	frame: Frame,
 	open: (tabId: TabId?) -> (),
 	close: () -> (),
 	isOpen: () -> boolean,
@@ -69,15 +70,15 @@ function CityEconomyPanel.mount(
 	local taxDirty = false
 
 	local panel =
-		Components.panel(parent, "CityEconomyPanel", UDim2.fromScale(0.92, 0.78), UDim2.fromScale(0.5, 0.5), true, true)
+		Components.panel(parent, "CityEconomyPanel", UDim2.new(1, -24, 1, -24), UDim2.fromScale(0.5, 0.5), true, true)
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Visible = false
 	panel.Active = true
 	panel.ZIndex = 32
-	local sizeCap = Instance.new("UISizeConstraint")
-	sizeCap.MaxSize = Vector2.new(660, 540)
-	sizeCap.MinSize = Vector2.new(300, 320)
-	sizeCap.Parent = panel
+	local sizeCap = panel:FindFirstChildOfClass("UISizeConstraint")
+	if sizeCap then
+		sizeCap.MaxSize = Vector2.new(660, 540)
+	end
 	Theme.applyPadding(panel, Theme.Space.md)
 
 	-- Header + Tabs
@@ -87,13 +88,13 @@ function CityEconomyPanel.mount(
 	header.BackgroundTransparency = 1
 	header.Parent = panel
 
-	local headerTitle = Components.label(header, "Title", "City Economy & Panel", UDim2.new(1, -60, 1, 0))
+	local headerTitle = Components.label(header, "Title", "City economy", UDim2.new(1, -68, 1, 0))
 	headerTitle.Font = Theme.Font.bold
 	headerTitle.TextSize = Theme.TextSize.lg
+	headerTitle.TextTruncate = Enum.TextTruncate.AtEnd
 
-	local closeBtn =
-		Components.button(header, "Close", "X", UDim2.fromOffset(Theme.Target.minTouch, Theme.Target.minTouch))
-	closeBtn.Position = UDim2.new(1, -Theme.Target.minTouch, 0, 0)
+	local closeBtn = Components.button(header, "Close", "Close", UDim2.fromOffset(60, Theme.Target.minTouch))
+	closeBtn.Position = UDim2.new(1, -60, 0, 0)
 
 	local tabBar = Instance.new("ScrollingFrame")
 	tabBar.Name = "Tabs"
@@ -127,7 +128,8 @@ function CityEconomyPanel.mount(
 	local tabFrames: { [TabId]: Frame } = {}
 
 	local function makeTabContainer(id: TabId, order: number): Frame
-		local btn = Components.button(tabBar, "Tab_" .. id, id, UDim2.fromOffset(112, Theme.Target.minTouch))
+		local tabWidth = math.max(76, #id * 7 + 22)
+		local btn = Components.button(tabBar, "Tab_" .. id, id, UDim2.fromOffset(tabWidth, Theme.Target.minTouch))
 		btn.LayoutOrder = order
 		btn.TextSize = Theme.TextSize.xs
 		tabButtons[id] = btn
@@ -313,20 +315,48 @@ function CityEconomyPanel.mount(
 	kpiText.TextColor3 = Theme.Colors.textDim
 	kpiText.LayoutOrder = 1
 
-	local barCard = makeCard(fOverview, 2, "Cashflow & Upkeep Breakdown")
-	local incVal, incFill = makeMeterRow(barCard, 1, "Total Income", Theme.Colors.success)
-	local expVal, expFill = makeMeterRow(barCard, 2, "Total Expenses", Theme.Colors.danger)
-	local breakdownLbl = Components.label(barCard, "Breakdown", "", UDim2.fromScale(1, 0))
-	breakdownLbl.AutomaticSize = Enum.AutomaticSize.Y
-	breakdownLbl.TextWrapped = true
-	breakdownLbl.Font = Theme.Font.mono
-	breakdownLbl.TextSize = 11
-	breakdownLbl.TextColor3 = Theme.Colors.textSecondary
-	breakdownLbl.LayoutOrder = 3
+	local barCard = makeCard(fOverview, 2, "Cashflow per simulated day")
+	local incVal, incFill = makeMeterRow(barCard, 1, "Income", Theme.Colors.success)
+	local expVal, expFill = makeMeterRow(barCard, 2, "Upkeep and debt payments", Theme.Colors.danger)
+	local ledger = {}
+	local function ledgerRow(index: number, label: string)
+		local row = Instance.new("Frame")
+		row.LayoutOrder = index + 3
+		row.Size = UDim2.new(1, 0, 0, 18)
+		row.BackgroundColor3 = Theme.Colors.bgAlt
+		row.BackgroundTransparency = if index % 2 == 0 then 0.45 else 1
+		row.BorderSizePixel = 0
+		row.Parent = barCard
+		local cells = {}
+		for col, name in { label, "Income", "Upkeep", "Net" } do
+			local cell = Components.label(
+				row,
+				"Column" .. col,
+				name,
+				UDim2.new(0.25, -4, 1, 0),
+				UDim2.fromScale((col - 1) / 4, 0)
+			)
+			cell.TextXAlignment = if col == 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+			cell.TextSize = Theme.TextSize.xs
+			cell.Font = if col == 1 or index == 0 then Theme.Font.bold else Theme.Font.mono
+			cell.TextColor3 = if index == 0 then Theme.Colors.accent else Theme.Colors.textSecondary
+			cells[col] = cell
+		end
+		return cells
+	end
+	ledgerRow(0, "Category")
+	for index, item in CityDashboardRules.cashflow({}, Config.DAYS_PER_TICK) do
+		ledger[index] = ledgerRow(index, item.label)
+	end
+	local bondHint = Components.label(barCard, "BondTerms", "", UDim2.fromScale(1, 0))
+	bondHint.TextSize = Theme.TextSize.xs
+	bondHint.TextWrapped = true
+	bondHint.AutomaticSize = Enum.AutomaticSize.Y
+	bondHint.LayoutOrder = 30
 
 	local bondBtn =
 		Components.button(barCard, "EmergencyBond", "Take Emergency Bond", UDim2.fromOffset(196, Theme.Target.minTouch))
-	bondBtn.LayoutOrder = 4
+	bondBtn.LayoutOrder = 31
 	bondBtn.TextSize = Theme.TextSize.xs
 	bondBtn.Activated:Connect(function()
 		task.spawn(function()
@@ -427,7 +457,7 @@ function CityEconomyPanel.mount(
 	do
 		local row = Instance.new("Frame")
 		row.LayoutOrder = order
-		row.Size = UDim2.new(1, 0, 0, 48)
+		row.Size = UDim2.new(1, 0, 0, 56)
 		row.BackgroundColor3 = Theme.Colors.bgAlt
 		row.BackgroundTransparency = 0.25
 		row.BorderSizePixel = 0
@@ -460,15 +490,15 @@ function CityEconomyPanel.mount(
 		Theme.applyCorner(fill, 4)
 		fill.Parent = track
 
-		local minus = Components.button(row, "Minus", "-1", UDim2.fromOffset(44, 36))
-		minus.Position = UDim2.new(1, -138, 0.5, -18)
+		local minus = Components.button(row, "Minus", "-1", UDim2.fromOffset(44, 44))
+		minus.Position = UDim2.new(1, -138, 0.5, -22)
 		minus.TextSize = Theme.TextSize.sm
 		local rateLbl = Components.label(row, "Rate", "9%", UDim2.fromOffset(46, 36), UDim2.new(1, -92, 0.5, -18))
 		rateLbl.Font = Theme.Font.bold
 		rateLbl.TextSize = Theme.TextSize.md
 		rateLbl.TextXAlignment = Enum.TextXAlignment.Center
-		local plus = Components.button(row, "Plus", "+1", UDim2.fromOffset(44, 36))
-		plus.Position = UDim2.new(1, -44, 0.5, -18)
+		local plus = Components.button(row, "Plus", "+1", UDim2.fromOffset(44, 44))
+		plus.Position = UDim2.new(1, -44, 0.5, -22)
 		plus.TextSize = Theme.TextSize.sm
 
 		local key = spec.key
@@ -532,84 +562,87 @@ function CityEconomyPanel.mount(
 	-- =====================================================================
 	local fServices = makeTabContainer("Services", 3)
 	local svcCard = makeCard(fServices, 1, "Public Service Budgets (50% - 150%)")
-	local svcRows: { [string]: { pctLbl: TextLabel, covLbl: TextLabel, fill: Frame } } = {}
-	for order, key in ServiceConfig.BUDGET_KEYS do
-		local row = Instance.new("Frame")
-		row.LayoutOrder = order
-		row.Size = UDim2.new(1, 0, 0, 46)
-		row.BackgroundColor3 = Theme.Colors.bgAlt
-		row.BackgroundTransparency = 0.25
-		row.BorderSizePixel = 0
-		Theme.applyCorner(row, Theme.Radius.sm)
-		Theme.applyPadding(row, 6)
-		row.Parent = svcCard
-
-		local nameLbl = Components.label(row, "Name", key, UDim2.fromOffset(92, 16))
-		nameLbl.Font = Theme.Font.bold
-		nameLbl.TextSize = Theme.TextSize.sm
-		local covLbl = Components.label(row, "Cov", "0% cov", UDim2.fromOffset(110, 16), UDim2.fromOffset(0, 18))
-		covLbl.TextSize = 11
-		covLbl.TextColor3 = Theme.Colors.textSecondary
-
-		local track = Instance.new("Frame")
-		track.Position = UDim2.fromOffset(112, 19)
-		track.Size = UDim2.new(1, -264, 0, 7)
-		track.BackgroundColor3 = Theme.Colors.bg
-		track.BorderSizePixel = 0
-		Theme.applyCorner(track, 3)
-		track.Parent = row
-		local fill = Instance.new("Frame")
-		fill.Size = UDim2.fromScale(0, 1)
-		fill.BackgroundColor3 = Theme.Colors.info
-		fill.BorderSizePixel = 0
-		Theme.applyCorner(fill, 3)
-		fill.Parent = track
-
-		local sKey = key
-		local function adjustBudget(delta: number)
-			local cur = if lastState
-					and lastState.services
-					and lastState.services.budgets
-				then lastState.services.budgets[sKey]
-				else 1.0
-			local nextV = CityDashboardRules.stepServiceBudget(cur, delta)
-			task.spawn(function()
-				local payload = {}
-				payload[sKey] = nextV
-				local ok, result = pcall(function()
-					return remotes.SetServiceBudgets:InvokeServer(payload)
-				end)
-				if ok and result and result.ok then
-					callbacks.onNotify(string.format("%s funding -> %.0f%%", sKey, nextV * 100), "info")
-					callbacks.onSound(true)
-				else
-					callbacks.onNotify("Could not update service funding.", "error")
-					callbacks.onSound(false)
-				end
+	local drafts: { [string]: number } = {}
+	local svcRows: { [string]: { coverage: TextLabel, render: (number) -> () } } = {}
+	local fundingHint = Components.label(
+		svcCard,
+		"FundingHint",
+		"Funding changes capacity, reach, upkeep and morale. Safety funds both fire and police. Water includes sewage. At 125%, utility crews reach two cells.",
+		UDim2.fromScale(1, 0)
+	)
+	fundingHint.AutomaticSize = Enum.AutomaticSize.Y
+	fundingHint.TextWrapped = true
+	fundingHint.TextColor3 = Theme.Colors.textSecondary
+	fundingHint.TextSize = Theme.TextSize.xs
+	fundingHint.LayoutOrder = 1
+	local applyFunding =
+		Components.button(svcCard, "ApplyFunding", "Apply funding", UDim2.fromOffset(180, Theme.Target.minTouch))
+	applyFunding.LayoutOrder = 20
+	local pending = false
+	local function syncFundingButton()
+		Components.setEnabled(
+			applyFunding,
+			not pending and next(drafts) ~= nil,
+			if pending then "Updating budgets…" else "Move a slider to change funding"
+		)
+	end
+	syncFundingButton()
+	for order, key in CityDashboardRules.fundingCategories do
+		local function draft(value: number)
+			drafts[key] = CityDashboardRules.stepServiceBudget(value, 0)
+			syncFundingButton()
+		end
+		local function format(value: number)
+			return string.format("%.0f%%", CityDashboardRules.stepServiceBudget(value, 0) * 100)
+		end
+		local row, render = Components.slider(svcCard, "Fund" .. key, key, 0.5, 1.5, 1, format, draft)
+		row.LayoutOrder = order + 1
+		row.Size = UDim2.new(1, -118, 0, 72)
+		local coverage = Components.label(row, "Coverage", "", UDim2.fromOffset(140, 22), UDim2.new(1, -30, 0, 0))
+		coverage.TextSize = Theme.TextSize.xs
+		coverage.TextColor3 = Theme.Colors.textSecondary
+		coverage.TextXAlignment = Enum.TextXAlignment.Right
+		svcRows[key] = { coverage = coverage, render = render }
+		for idx, step in { -0.05, 0.05 } do
+			local btn = Components.button(row, "Step" .. idx, if step > 0 then "+" else "−", UDim2.fromOffset(44, 44))
+			btn.Position = UDim2.new(1, 18 + (idx - 1) * 50, 0, 28)
+			btn.Activated:Connect(function()
+				local svc = if lastState then lastState.services else nil
+				local current = drafts[key] or (if svc then CityDashboardRules.fundingFor(svc.budgets, key) else 1)
+				draft(current + step)
+				render(drafts[key])
 			end)
 		end
-
-		local minus = Components.button(row, "Minus", "-10%", UDim2.fromOffset(44, 34))
-		minus.Position = UDim2.new(1, -144, 0.5, -17)
-		minus.TextSize = 11
-		minus.Activated:Connect(function()
-			adjustBudget(-0.1)
-		end)
-
-		local pctLbl = Components.label(row, "Pct", "100%", UDim2.fromOffset(52, 34), UDim2.new(1, -98, 0.5, -17))
-		pctLbl.Font = Theme.Font.bold
-		pctLbl.TextSize = Theme.TextSize.sm
-		pctLbl.TextXAlignment = Enum.TextXAlignment.Center
-
-		local plus = Components.button(row, "Plus", "+10%", UDim2.fromOffset(44, 34))
-		plus.Position = UDim2.new(1, -44, 0.5, -17)
-		plus.TextSize = 11
-		plus.Activated:Connect(function()
-			adjustBudget(0.1)
-		end)
-
-		svcRows[sKey] = { pctLbl = pctLbl, covLbl = covLbl, fill = fill }
 	end
+	applyFunding.Activated:Connect(function()
+		if pending or not next(drafts) then
+			return
+		end
+		pending = true
+		syncFundingButton()
+		local sent = table.clone(drafts)
+		local ok, result = pcall(function()
+			return remotes.SetServiceBudgets:InvokeServer(sent)
+		end)
+		pending = false
+		if ok and result and result.ok then
+			if lastState and lastState.services then
+				lastState.services.budgets = result.budgets
+			end
+			for key, value in sent do
+				if drafts[key] == value then
+					drafts[key] = nil
+					svcRows[key].render(CityDashboardRules.fundingFor(result.budgets, key))
+				end
+			end
+			callbacks.onNotify("Funding updated. Coverage refreshes next simulation day.", "success")
+			callbacks.onSound(true)
+		else
+			callbacks.onNotify((ok and result and result.message) or "Funding update failed.", "error")
+			callbacks.onSound(false)
+		end
+		syncFundingButton()
+	end)
 
 	local utilCard = makeCard(fServices, 2, "Utility Grid Supply & Demand")
 	local powLbl, powFill = makeMeterRow(utilCard, 1, "Power Grid", Theme.Colors.warning)
@@ -769,10 +802,35 @@ function CityEconomyPanel.mount(
 	devSummary.TextColor3 = Theme.Colors.accent
 	devSummary.LayoutOrder = 1
 	local devButtons: { [string]: TextButton } = {}
+	local branches = Instance.new("Frame")
+	branches.BackgroundTransparency = 1
+	branches.Size = UDim2.new(1, 0, 0, Theme.Target.minTouch)
+	branches.LayoutOrder = 2
+	branches.Parent = devCard
+	local branchBtns: { [string]: TextButton } = {}
+	local devRows: { [string]: Frame } = {}
+	local function selectBranch(selected: string)
+		for branch, btn in branchBtns do
+			Components.setSelected(btn, selected == branch)
+		end
+		for _, node in CityDevelopmentRules.NODES do
+			devRows[node.id].Visible = selected == node.branch
+		end
+	end
+	for index, branch in { "Transit", "Utilities", "Services", "Economy" } do
+		local btn = Components.button(branches, branch, branch, UDim2.new(0.25, -4, 1, 0))
+		btn.Position = UDim2.fromScale((index - 1) / 4, 0)
+		btn.TextSize = Theme.TextSize.xs
+		btn.Activated:Connect(function()
+			selectBranch(branch)
+		end)
+		branchBtns[branch] = btn
+	end
 	for idx, node in CityDevelopmentRules.NODES do
 		local nRow = Instance.new("Frame")
-		nRow.LayoutOrder = idx + 1
-		nRow.Size = UDim2.new(1, 0, 0, 54)
+		devRows[node.id] = nRow
+		nRow.LayoutOrder = idx + 2
+		nRow.Size = UDim2.new(1, 0, 0, 84)
 		nRow.BackgroundColor3 = Theme.Colors.surfaceRaised
 		nRow.BackgroundTransparency = 0.25
 		nRow.BorderSizePixel = 0
@@ -783,17 +841,31 @@ function CityEconomyPanel.mount(
 		local nTitle = Components.label(
 			nRow,
 			"Title",
-			string.format("[%s] %s (%d pt)", node.branch, node.title, node.costPoints),
+			string.format("%s  ·  %d DP", node.title, node.costPoints),
 			UDim2.new(1, -118, 0, 18)
 		)
 		nTitle.Font = Theme.Font.bold
-		nTitle.TextSize = 11
+		nTitle.TextSize = Theme.TextSize.sm
 
 		local nDesc =
-			Components.label(nRow, "Desc", node.description, UDim2.new(1, -118, 0, 24), UDim2.fromOffset(0, 18))
-		nDesc.TextSize = 10
+			Components.label(nRow, "Desc", node.description, UDim2.new(1, -118, 0, 34), UDim2.fromOffset(0, 18))
+		nDesc.TextSize = Theme.TextSize.xs
 		nDesc.TextWrapped = true
 		nDesc.TextColor3 = Theme.Colors.textSecondary
+		local prereqs = {}
+		for _, id in node.requires do
+			local prior = CityDevelopmentRules.getNode(id)
+			table.insert(prereqs, if prior then prior.title else id)
+		end
+		local requirement = Components.label(
+			nRow,
+			"Path",
+			if #prereqs == 0 then "Branch entry" else "↳ Requires " .. table.concat(prereqs, " + "),
+			UDim2.new(1, -118, 0, 18),
+			UDim2.fromOffset(0, 54)
+		)
+		requirement.TextSize = Theme.TextSize.xs
+		requirement.TextColor3 = Theme.Colors.accent
 
 		local nBtn = Components.button(
 			nRow,
@@ -820,6 +892,7 @@ function CityEconomyPanel.mount(
 		end)
 		devButtons[node.id] = nBtn
 	end
+	selectBranch("Transit")
 
 	local mileCard = makeCard(fProg, 3, "Active City Milestones")
 	local mileList = Components.label(mileCard, "Miles", "Loading milestones…", UDim2.fromScale(1, 0))
@@ -846,7 +919,7 @@ function CityEconomyPanel.mount(
 			updateGrowth(state)
 			local popDelta = state.populationDelta or 0
 			kpiText.Text = string.format(
-				"Treasury: %s  |  Net: %s/tick (%s/min)\nPopulation: %d (%+d)  |  Happiness: %d%%  |  Unemployed: %d",
+				"Treasury: %s  |  Operating net: %s/tick (%s/min)\nPopulation: %d (%+d)  |  Happiness: %d%%  |  Unemployed: %d",
 				FormatUtil.money(state.money),
 				FormatUtil.signedMoney(b.netIncome),
 				FormatUtil.signedMoney(b.netPerMinute),
@@ -855,30 +928,35 @@ function CityEconomyPanel.mount(
 				math.floor(state.happiness + 0.5),
 				a.unemployment
 			)
-			local shares = CityDashboardRules.incomeExpenseShares(b.totalIncome, b.totalExpenses)
-			incVal.Text = FormatUtil.money(b.totalIncome)
+			local rows = CityDashboardRules.cashflow(b, Config.DAYS_PER_TICK)
+			local daily = rows[#rows - 1]
+			local shares = CityDashboardRules.incomeExpenseShares(daily.income, daily.upkeep)
+			incVal.Text = FormatUtil.money(daily.income)
 			incFill.Size = UDim2.fromScale(shares.incomeShare, 1)
-			expVal.Text = FormatUtil.money(b.totalExpenses)
+			expVal.Text = FormatUtil.money(daily.upkeep)
 			expFill.Size = UDim2.fromScale(shares.expenseShare, 1)
-			breakdownLbl.Text = string.format(
-				"Taxes R %s · C %s · I %s  |  Transit %s · Tourism %s · Trade %s\nUpkeep Roads %s · Bldgs %s · Utils %s · Services %s",
-				FormatUtil.money(b.residentialTax),
-				FormatUtil.money(b.commercialTax),
-				FormatUtil.money(b.industrialTax),
-				FormatUtil.money(b.ticketRevenue or 0),
-				FormatUtil.money(b.tourismRevenue or 0),
-				FormatUtil.money(b.exportRevenue or 0),
-				FormatUtil.money(b.roadMaintenance),
-				FormatUtil.money(b.buildingMaintenance),
-				FormatUtil.money((b.powerMaintenance or 0) + (b.waterMaintenance or 0) + (b.sewageMaintenance or 0)),
-				FormatUtil.money(
-					(b.fireMaintenance or 0)
-						+ (b.policeMaintenance or 0)
-						+ (b.healthcareMaintenance or 0)
-						+ (b.educationMaintenance or 0)
-						+ (b.wasteMaintenance or 0)
+			for i, item in rows do
+				local cells = ledger[i]
+				cells[2].Text = string.format("$%.2f", item.income)
+				cells[3].Text = string.format("$%.2f", item.upkeep)
+				cells[4].Text = string.format("%+.2f", item.net)
+				cells[4].TextColor3 = if item.net < 0
+					then Theme.Colors.danger
+					elseif item.net > 0 then Theme.Colors.success
+					else Theme.Colors.textMuted
+			end
+			local debt = EmergencyBondRules.normalize(b.bondRemaining, b.bondsTaken)
+			local eligible, reason = EmergencyBondRules.canIssue(debt, state.money, b.totalIncome)
+			Components.setEnabled(bondBtn, eligible)
+			bondHint.Text = if debt.remaining > 0
+				then "Emergency bond outstanding  " .. FormatUtil.money(debt.remaining)
+				elseif eligible then string.format(
+					"Borrow %s once. Repay %s from %.0f%% of gross income.",
+					FormatUtil.money(EmergencyBondRules.PRINCIPAL),
+					FormatUtil.money(EmergencyBondRules.TOTAL_OWED),
+					100 * EmergencyBondRules.REPAY_SHARE
 				)
-			)
+				else reason
 			local top = CityDashboardRules.topFactors(state.happinessFactors, 8)
 			if #top > 0 then
 				local lines = {}
@@ -922,20 +1000,21 @@ function CityEconomyPanel.mount(
 		elseif activeTab == "Services" then
 			local svc = state.services
 			if svc then
+				local function served(network: Types.UtilityNetworkStats?): number
+					return if network and network.demand > 0 then network.supplied / network.demand else 0
+				end
 				local covMap = {
-					Fire = svc.fireCoverageShare,
-					Police = svc.policeCoverageShare,
+					Power = served(if state.utilities then state.utilities.power else nil),
+					Water = served(if state.utilities then state.utilities.water else nil),
+					Transit = if state.traffic then state.traffic.transitCoverage or 0 else 0,
+					Safety = (svc.fireCoverageShare + svc.policeCoverageShare) / 2,
 					Healthcare = svc.healthcareCoverageShare,
 					Education = svc.educationCoverageShare,
 					Waste = svc.wasteCoverageShare,
 				}
-				for _, key in ServiceConfig.BUDGET_KEYS do
-					local ui = svcRows[key]
-					local pct = math.floor(((svc.budgets and svc.budgets[key]) or 1) * 100 + 0.5)
-					local cov = math.clamp(covMap[key] or 0, 0, 1)
-					ui.pctLbl.Text = string.format("%d%%", pct)
-					ui.covLbl.Text = string.format("%d%% coverage", math.floor(cov * 100 + 0.5))
-					ui.fill.Size = UDim2.fromScale(cov, 1)
+				for key, ui in svcRows do
+					ui.render(drafts[key] or CityDashboardRules.fundingFor(svc.budgets, key))
+					ui.coverage.Text = string.format("%.0f%% coverage", math.clamp(covMap[key] or 0, 0, 1) * 100)
 				end
 			end
 			local util = state.utilities
@@ -1025,25 +1104,26 @@ function CityEconomyPanel.mount(
 				elseif prodBal.status == "Balanced" then Theme.Colors.info
 				else Theme.Colors.warning
 		elseif activeTab == "Progression" then
-			local xp = CityProgressionRules.computeXp({
-				population = state.population or 0,
-				roadCount = state.roadCount or 0,
-				buildingCount = a.buildingCount,
-				happiness = state.happiness or 55,
-			})
+			local xp = state.cityXp
+				or CityProgressionRules.computeXp({
+					population = state.population or 0,
+					roadCount = state.roadCount or 0,
+					buildingCount = a.buildingCount,
+					happiness = state.happiness or 55,
+				})
 			local lvl = CityProgressionRules.resolveLevel(xp)
 			rankBanner.Text = string.format("Lv.%d · %s (%d XP)", lvl.level, lvl.title, lvl.xp)
 			rankVal.Text = if lvl.isMax then "MAX" else string.format("%d / %d XP", lvl.xp, lvl.nextXp)
 			rankFill.Size = UDim2.fromScale(lvl.progress01, 1)
-			local tierLines = {}
-			for _, def in CityProgressionRules.LEVELS do
-				local mark = if lvl.level > def.level
-					then "[DONE]"
-					elseif lvl.level == def.level then "[NOW] "
-					else "[ ]   "
-				table.insert(tierLines, string.format("%s Lv.%d %-14s  (%d XP)", mark, def.level, def.title, def.minXp))
-			end
-			ladderLbl.Text = table.concat(tierLines, "\n")
+			local nextRank = CityProgressionRules.nextMilestonePreview(lvl)
+			ladderLbl.Text = if nextRank.nextTitle
+				then string.format(
+					"%s  ·  %d XP to go  ·  %s grant",
+					nextRank.nextTitle,
+					nextRank.xpRemaining,
+					FormatUtil.money(nextRank.nextGrantMoney)
+				)
+				else "Highest milestone reached"
 
 			local unlockedMap: { [string]: boolean } = {}
 			if state.economyPolicy and state.economyPolicy.unlockedNodes then
@@ -1068,13 +1148,13 @@ function CityEconomyPanel.mount(
 				local btn = devButtons[node.id]
 				if btn then
 					if unlockedMap[node.id] then
-						btn.Text = "Unlocked"
-						btn.Active = false
+						btn.Text = "✓ Unlocked"
+						Components.setEnabled(btn, false, "Already unlocked")
 						Components.setSelected(btn, true)
 					else
-						local okNode = CityDevelopmentRules.canUnlock(node.id, effectiveLevel, unlockedMap)
-						btn.Text = string.format("Unlock (%d)", node.costPoints)
-						btn.Active = okNode
+						local okNode, reason = CityDevelopmentRules.canUnlock(node.id, effectiveLevel, unlockedMap)
+						btn.Text = if okNode then "Unlock" elseif availPts < node.costPoints then "Need DP" else "Locked"
+						Components.setEnabled(btn, okNode, reason)
 						Components.setSelected(btn, false)
 					end
 				end
@@ -1125,6 +1205,7 @@ function CityEconomyPanel.mount(
 	selectTab("Overview")
 
 	return {
+		frame = panel,
 		open = function(tabId: TabId?)
 			if tabId and tabFrames[tabId] then
 				selectTab(tabId)

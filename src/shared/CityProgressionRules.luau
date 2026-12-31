@@ -94,4 +94,38 @@ function CityProgressionRules.resolveLevel(xp: number): CityLevelState
 	}
 end
 
+export type NextMilestonePreview = {
+	nextLevel: number?,
+	nextTitle: string?,
+	xpRemaining: number,
+	nextGrantMoney: number,
+}
+
+function CityProgressionRules.nextMilestonePreview(state: CityLevelState): NextMilestonePreview
+	local levels = CityProgressionRules.LEVELS
+	if state.isMax or state.level >= #levels then
+		return {
+			nextLevel = nil,
+			nextTitle = nil,
+			xpRemaining = 0,
+			nextGrantMoney = 0,
+		}
+	end
+	local nextDef = levels[state.level + 1]
+	if not nextDef then
+		return {
+			nextLevel = nil,
+			nextTitle = nil,
+			xpRemaining = 0,
+			nextGrantMoney = 0,
+		}
+	end
+	return {
+		nextLevel = nextDef.level,
+		nextTitle = nextDef.title,
+		xpRemaining = math.max(0, nextDef.minXp - math.floor(cleanNum(state.xp))),
+		nextGrantMoney = nextDef.grantMoney,
+	}
+end
+
 return CityProgressionRules

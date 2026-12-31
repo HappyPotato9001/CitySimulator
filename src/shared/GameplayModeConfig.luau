@@ -42,9 +42,9 @@ GameplayModeConfig.GARAGE_CELL = { x = MAP_CENTER - 2, z = MAP_CENTER - 4 }
 
 -- Car (VehicleSeat)
 GameplayModeConfig.CAR = {
-	maxSpeed = 65,
+	maxSpeed = 76,
 	torque = 12000,
-	turnSpeed = 2.4,
+	turnSpeed = 2.9,
 	size = Vector3.new(3.3, 1.85, 8.2),
 	colors = {
 		Color3.fromRGB(210, 70, 70),
@@ -57,9 +57,9 @@ GameplayModeConfig.CAR = {
 
 -- Helicopter (scripted)
 GameplayModeConfig.HELI = {
-	maxSpeed = 90,
-	ascendSpeed = 40,
-	yawSpeed = 1.8,
+	maxSpeed = 98,
+	ascendSpeed = 48,
+	yawSpeed = 2.1,
 	size = Vector3.new(8, 3.2, 10),
 	maxAltitude = 220,
 	minAltitude = 2,
@@ -67,11 +67,11 @@ GameplayModeConfig.HELI = {
 
 -- Airplane (scripted)
 GameplayModeConfig.PLANE = {
-	maxSpeed = 140,
-	minTakeoffSpeed = 35,
-	pitchSpeed = 0.9,
-	yawSpeed = 0.7,
-	rollSpeed = 1.1,
+	maxSpeed = 155,
+	minTakeoffSpeed = 24,
+	pitchSpeed = 1.15,
+	yawSpeed = 0.9,
+	rollSpeed = 1.25,
 	size = Vector3.new(14, 3, 18),
 	maxAltitude = 280,
 	minAltitude = 2,

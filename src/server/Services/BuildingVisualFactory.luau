@@ -256,28 +256,20 @@ local function buildOfficeTower(data: Types.BuildingData): Model
 		}
 		for _, face in faces do
 			for row = 1, 3 do
-				for column = 1, 1 do
-					local y = yBase + baseHeight + podiumHeight + (row * 2 - 0.48) * towerStorey
-					local sideOffset = if column == 1 then 0 else towerWidth * 0.19
-					local window = part(
-						model,
-						"Window",
-						if math.abs(face.n.Z) > 0.5
-							then Vector3.new(towerWidth * 0.32, 3.8, 0.1)
-							else Vector3.new(0.1, 3.8, towerWidth * 0.32),
-						CFrame.new(
-							center
-								+ face.n * (towerWidth / 2 + 0.06)
-								+ face.u * sideOffset
-								+ Vector3.new(0, y - center.Y, 0)
-						),
-						Color3.fromRGB(125, 195, 225),
-						Enum.Material.Glass,
-						{ transparency = 0.3, castShadow = false }
-					)
-					window:SetAttribute("WindowGlow", true)
-					window:AddTag("CityWindowGlow")
-				end
+				local y = yBase + baseHeight + podiumHeight + (row * 2 - 0.48) * towerStorey
+				local window = part(
+					model,
+					"Window",
+					if math.abs(face.n.Z) > 0.5
+						then Vector3.new(towerWidth * 0.72, 3.8, 0.1)
+						else Vector3.new(0.1, 3.8, towerWidth * 0.72),
+					CFrame.new(center + face.n * (towerWidth / 2 + 0.06) + Vector3.new(0, y - center.Y, 0)),
+					Color3.fromRGB(125, 195, 225),
+					Enum.Material.Glass,
+					{ transparency = 0.3, castShadow = false }
+				)
+				window:SetAttribute("WindowGlow", true)
+				window:AddTag("CityWindowGlow")
 			end
 		end
 	end
@@ -1091,15 +1083,16 @@ function BuildingVisualFactory.build(data: Types.BuildingData, lodQuality: numbe
 		prompt.ClickablePrompt = true
 		prompt:SetAttribute("BuildingId", data.id)
 		prompt.Parent = doorway
-		part(
+		local doorLight = part(
 			model,
 			"DoorLight",
 			Vector3.new(doorW * 0.65, 0.12, 0.18),
 			CFrame.lookAlong(doorPos + Vector3.new(0, doorH / 2 + 0.14, 0) + faceDir * 0.16, faceDir),
 			Color3.fromRGB(242, 204, 150),
-			Enum.Material.Neon,
-			{ castShadow = false }
+			Enum.Material.SmoothPlastic,
+			{ transparency = 0.25, castShadow = false }
 		)
+		doorLight:AddTag("CityStreetLight")
 	end
 	-- Steps / stoop toward road + street-facing modular details
 	local stoopDepth = math.min(0.95, apronDepth)
@@ -1591,12 +1584,14 @@ local function attachUpgradeScaffold(model: Model, data: Types.BuildingData)
 	local poleH = math.clamp(body.Size.Y * 0.55, 3.2, 14)
 
 	local scaffoldOpts = { collide = false, castShadow = false, transparency = 0.1 }
-	for _, corner in {
-		Vector3.new(halfX, 0, halfZ),
-		Vector3.new(-halfX, 0, halfZ),
-		Vector3.new(halfX, 0, -halfZ),
-		Vector3.new(-halfX, 0, -halfZ),
-	} do
+	for _, corner in
+		{
+			Vector3.new(halfX, 0, halfZ),
+			Vector3.new(-halfX, 0, halfZ),
+			Vector3.new(halfX, 0, -halfZ),
+			Vector3.new(-halfX, 0, -halfZ),
+		}
+	do
 		part(
 			folder,
 			"ScaffoldPole",
@@ -1665,12 +1660,14 @@ function BuildingVisualFactory.playBirthEffect(model: Model)
 		end
 	end
 
-	for _, corner in {
-		Vector3.new(halfX, 0, halfZ),
-		Vector3.new(-halfX, 0, halfZ),
-		Vector3.new(halfX, 0, -halfZ),
-		Vector3.new(-halfX, 0, -halfZ),
-	} do
+	for _, corner in
+		{
+			Vector3.new(halfX, 0, halfZ),
+			Vector3.new(-halfX, 0, halfZ),
+			Vector3.new(halfX, 0, -halfZ),
+			Vector3.new(-halfX, 0, -halfZ),
+		}
+	do
 		part(
 			folder,
 			"BirthPole",
@@ -1786,6 +1783,10 @@ local function attachOccupancyStrip(model: Model, data: Types.BuildingData)
 end
 
 function BuildingVisualFactory.updateStatus(model: Model, data: Types.BuildingData)
+	local u = data.utilities
+	model:SetAttribute("PowerOut", u and not u.powerSupplied)
+	model:SetAttribute("WaterOut", u and not u.waterSupplied)
+	model:SetAttribute("SewageOut", u and not u.sewageCollected)
 	model:SetAttribute("Occupied", data.occupied)
 	model:SetAttribute("Capacity", data.capacity)
 	model:SetAttribute("LandValue", data.landValue)

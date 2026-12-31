@@ -10,7 +10,7 @@ RailSimulationRules.CRUISE_SPEED = 24 -- studs/s
 RailSimulationRules.ACCEL = 4 -- studs/s^2
 RailSimulationRules.BRAKE = 8 -- studs/s^2
 RailSimulationRules.EMERGENCY_BRAKE = RailSimulationRules.BRAKE * 1.6
-RailSimulationRules.WHEEL_RADIUS = 0.55
+RailSimulationRules.WHEEL_RADIUS = 0.72
 RailSimulationRules.MAX_BANK_RAD = math.rad(5)
 RailSimulationRules.CURVE_SPEED_LIMIT = 11
 RailSimulationRules.YELLOW_SPEED_LIMIT = 9
@@ -28,10 +28,16 @@ RailSimulationRules.EXPRESS_PASS_SPEED = 8
 RailSimulationRules.MAX_TRAINS_NORMAL = 6
 RailSimulationRules.MAX_TRAINS_LOW = 2
 RailSimulationRules.BLOCK_CELL_SIZE = 32
+RailSimulationRules.SIGNAL_BLOCK_LENGTH = 96
 RailSimulationRules.SAFE_HEADWAY_GAP = 42
 RailSimulationRules.MAX_CARS_PER_TRAIN = 4
 RailSimulationRules.DOOR_SLIDE_DURATION = 0.6
 RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN = 0.25
+RailSimulationRules.FREIGHT_TRUCK_RELIEF_MAX = 0.4
+RailSimulationRules.DEFAULT_TICKET_PRICE = 4
+RailSimulationRules.MIN_TICKET_PRICE = 0
+RailSimulationRules.MAX_TICKET_PRICE = 20
+RailSimulationRules.TICKET_PRICE_PRESETS = { 0, 4, 8, 12 }
 
 export type WaitingTrain = {
 	trainId: string,
@@ -42,6 +48,7 @@ export type WaitingTrain = {
 export type CrossingState = "Clear" | "Draining" | "Closed"
 export type DwellPhase = "Settling" | "Boarding" | "DoorsClosing" | "Confirming" | "Turnaround" | "Ready"
 export type SignalAspect = "CLEAR" | "REDUCED" | "CAUTION" | "STOP"
+export type BlockAspect = "GREEN" | "YELLOW" | "RED"
 export type ServicePattern = "LOCAL" | "EXPRESS"
 export type TrainType = "Commuter" | "Express" | "Subway" | "Freight"
 export type TrainProfile = {
@@ -55,12 +62,19 @@ export type Point3 = {
 	y: number,
 	z: number,
 }
+export type StationStop = {
+	key: string,
+	name: string,
+	distance: number,
+	kind: string,
+	platformSide: number, -- -1 = left, 1 = right, 0 = both sides
+}
 
 RailSimulationRules.TRAIN_PROFILES = {
-	Commuter = { cruiseSpeed = 40, curveSpeed = 28, accel = 11.5, brake = 15.0 },
-	Express = { cruiseSpeed = 76, curveSpeed = 52, accel = 15.5, brake = 24.0 },
-	Subway = { cruiseSpeed = 34, curveSpeed = 24, accel = 13.0, brake = 16.0 },
-	Freight = { cruiseSpeed = 24, curveSpeed = 18, accel = 5.5, brake = 10.0 },
+	Commuter = { cruiseSpeed = 56, curveSpeed = 40, accel = 16.5, brake = 22.0 },
+	Express = { cruiseSpeed = 114, curveSpeed = 76, accel = 24.0, brake = 36.0 },
+	Subway = { cruiseSpeed = 48, curveSpeed = 34, accel = 18.5, brake = 24.0 },
+	Freight = { cruiseSpeed = 36, curveSpeed = 26, accel = 8.0, brake = 14.0 },
 } :: { [TrainType]: TrainProfile }
 
 function RailSimulationRules.stoppingDistance(speed: number, brakeRate: number?): number
@@ -236,6 +250,62 @@ function RailSimulationRules.breakDeadlock(waiting: { WaitingTrain }, locks: { [
 	return victim.trainId
 end
 
+export type CorridorHold = {
+	id: string,
+	blocker: string?,
+	wait: number,
+	driven: boolean,
+	-- Distance available in the opposite direction before the end of the train's route.
+	retreat: number,
+}
+
+-- Only a mutual wait can trigger an automatic short turn. One cab changes ends,
+-- yielding to a driver or to the train backed against its terminus.
+function RailSimulationRules.yieldingTrain(
+	a: CorridorHold,
+	b: CorridorHold,
+	holds: { [string]: CorridorHold }?
+): string?
+	if a.id == b.id or a.blocker ~= b.id or b.blocker ~= a.id or math.min(a.wait, b.wait) < 1.5 then
+		return nil
+	end
+	local canA = not a.driven and a.retreat > RailSimulationRules.STOP_MARGIN
+	local canB = not b.driven and b.retreat > RailSimulationRules.STOP_MARGIN
+	if canA ~= canB then
+		return if canA then a.id else b.id
+	elseif not canA then
+		-- If a queue has compressed against a buffer, make space from the
+		-- rear first. Never disturb another corridor or reverse a human cab.
+		local tail: CorridorHold? = nil
+		if holds then
+			for _, follower in holds do
+				if
+					follower.id ~= a.id
+					and follower.id ~= b.id
+					and (follower.blocker == a.id or follower.blocker == b.id)
+					and not follower.driven
+					and follower.wait >= 1.5
+					and follower.retreat > RailSimulationRules.STOP_MARGIN
+					and (
+						not tail
+						or follower.retreat > tail.retreat
+						or (follower.retreat == tail.retreat and follower.id < tail.id)
+					)
+				then
+					tail = follower
+				end
+			end
+		end
+		return if tail then tail.id else nil
+	end
+	if math.abs(a.retreat - b.retreat) > RailSimulationRules.SAFE_HEADWAY_GAP then
+		return if a.retreat > b.retreat then a.id else b.id
+	elseif a.wait ~= b.wait then
+		return if a.wait < b.wait then a.id else b.id
+	end
+	return if a.id > b.id then a.id else b.id
+end
+
 function RailSimulationRules.nextDepartureTime(
 	simTime: number,
 	dwellSeconds: number,
@@ -287,13 +357,33 @@ function RailSimulationRules.resolveDwellDuration(
 	return math.max(minD, rem)
 end
 
+--[[ Extends station dwell smoothly when gapAhead falls below idealGap so multi-train lines auto-space. ]]
+function RailSimulationRules.headwayHoldSeconds(gapAhead: number, idealGap: number, baseDwell: number): number
+	local base = if typeof(baseDwell) == "number" and baseDwell == baseDwell then math.max(0, baseDwell) else 0
+	if
+		typeof(gapAhead) ~= "number"
+		or gapAhead ~= gapAhead
+		or typeof(idealGap) ~= "number"
+		or idealGap ~= idealGap
+		or idealGap <= 0
+		or gapAhead >= idealGap
+	then
+		return base
+	end
+	local clampedGap = math.max(0, gapAhead)
+	local deficitRatio = math.clamp((idealGap - clampedGap) / idealGap, 0, 1)
+	local extra = math.max(2, base) * deficitRatio
+	return math.round((base + extra) * 10) / 10
+end
+
 function RailSimulationRules.stepDwellPhase(
 	phase: DwellPhase,
 	timer: number,
 	dt: number,
 	isTerminal: boolean,
 	doorProgress: number,
-	boardDuration: number?
+	boardDuration: number?,
+	turnaroundPause: number?
 ): (DwellPhase, number, boolean, string)
 	local clampedDt = math.clamp(dt, 0, 0.25)
 	local t = math.max(0, timer - clampedDt)
@@ -320,7 +410,10 @@ function RailSimulationRules.stepDwellPhase(
 	elseif phase == "Confirming" then
 		if t <= 0 then
 			if isTerminal then
-				return "Turnaround", RailSimulationRules.TURNAROUND_PAUSE, false, "Cab Changeover"
+				local pause = if typeof(turnaroundPause) == "number" and turnaroundPause == turnaroundPause
+					then math.max(0.5, turnaroundPause)
+					else RailSimulationRules.TURNAROUND_PAUSE
+				return "Turnaround", pause, false, "Cab Changeover"
 			end
 			return "Ready", 0, false, "Departing"
 		end
@@ -352,7 +445,12 @@ function RailSimulationRules.resolveSignalAspect(
 	blockHeld: boolean,
 	brakeRate: number?
 ): SignalAspect
-	if blockHeld or distToObstacle <= RailSimulationRules.STOP_MARGIN then
+	if
+		blockHeld
+		or typeof(distToObstacle) ~= "number"
+		or distToObstacle ~= distToObstacle
+		or distToObstacle <= RailSimulationRules.STOP_MARGIN
+	then
 		return "STOP"
 	end
 	local stopDist = RailSimulationRules.stoppingDistance(speed, brakeRate)
@@ -373,6 +471,28 @@ function RailSimulationRules.shouldStopAtStation(
 		return true
 	end
 	return stationKind == "Terminal" or stationKind == "ThroughStation"
+end
+
+--[[ Caps speed when an Express consist passes a skipped local halt platform. ]]
+function RailSimulationRules.stationPassSpeedLimit(
+	pattern: ServicePattern,
+	stationKind: string,
+	isEndpoint: boolean,
+	cruiseSpeed: number
+): number
+	local cruise = math.max(0, cruiseSpeed)
+	if pattern == "EXPRESS" and not RailSimulationRules.shouldStopAtStation(pattern, stationKind, isEndpoint) then
+		return math.min(cruise, math.max(RailSimulationRules.EXPRESS_PASS_SPEED, cruise * 0.6))
+	end
+	return cruise
+end
+
+--[[ Returns a mathematically stoppable approach speed within a single signal block. ]]
+function RailSimulationRules.safeApproachSpeed(cruise: number, blockLen: number, brakeRate: number?): number
+	local c = math.max(0, cruise)
+	local b = if brakeRate and brakeRate > 0 then brakeRate else RailSimulationRules.BRAKE
+	local len = math.max(0, blockLen)
+	return math.min(c, math.sqrt(2 * b * len))
 end
 
 function RailSimulationRules.profileForType(trainType: string?): TrainProfile
@@ -397,6 +517,192 @@ function RailSimulationRules.freightTradeBonus(activeFreightTrains: number): num
 	return math.min(1.0, activeFreightTrains * RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN)
 end
 
+--[[ Returns [0, 0.4] road freight truck demand relief factor from active freight trains. ]]
+function RailSimulationRules.freightTruckRelief(activeFreightTrains: number): number
+	if
+		typeof(activeFreightTrains) ~= "number"
+		or activeFreightTrains ~= activeFreightTrains
+		or activeFreightTrains <= 0
+	then
+		return 0
+	end
+	return math.clamp(activeFreightTrains * 0.1, 0, RailSimulationRules.FREIGHT_TRUCK_RELIEF_MAX)
+end
+
+function RailSimulationRules.nextTicketPreset(current: number?): number
+	if typeof(current) ~= "number" or current ~= current or current <= 0 then
+		return 4
+	elseif current <= 4 then
+		return 8
+	elseif current <= 8 then
+		return 12
+	end
+	return 0
+end
+
+function RailSimulationRules.computeStationBoarding(
+	population: number,
+	carCount: number,
+	ticketPrice: number?,
+	freeTransitPolicy: boolean?,
+	isExpress: boolean?,
+	budget: number?,
+	priority: boolean?,
+	delaySeconds: number?
+): (number, number)
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local service = math.clamp(budget or 1, 0.5, 1.5)
+	local capacity = math.floor(cars * 40 * math.min(service, 1))
+	local pop = if typeof(population) == "number" and population == population then math.max(0, population) else 0
+	local rawFare = if typeof(ticketPrice) == "number" and ticketPrice == ticketPrice
+		then math.clamp(
+			math.floor(ticketPrice + 0.5),
+			RailSimulationRules.MIN_TICKET_PRICE,
+			RailSimulationRules.MAX_TICKET_PRICE
+		)
+		else RailSimulationRules.DEFAULT_TICKET_PRICE
+	local effectiveFare = if freeTransitPolicy == true then 0 else rawFare
+	local elasticity = if effectiveFare == 0
+		then 1.35
+		elseif effectiveFare <= 4 then 1.0
+		elseif effectiveFare <= 8 then 0.78
+		elseif effectiveFare <= 12 then 0.58
+		else 0.38
+	local delay = if typeof(delaySeconds) == "number" and delaySeconds == delaySeconds
+		then math.max(0, delaySeconds)
+		else 0
+	local punctuality = if delay <= 1 then 1.0 else math.clamp(1.0 - ((delay - 1) / 29) * 0.2, 0.8, 1.0)
+	local appeal = (if isExpress == true then 1.2 else 1.0)
+		* (if priority then 1.18 else 1)
+		* math.sqrt(service)
+		* punctuality
+	local base = math.max(4, math.floor(6 + pop * 0.14))
+	local riders = math.clamp(math.floor(base * elasticity * appeal + 0.5), 1, capacity)
+	local revenue = math.min(1800, riders * effectiveFare)
+	return riders, revenue
+end
+
+-- Train arrivals are sparse compared with city ticks. Count boardings once in the
+-- ledger, and use passengers still travelling for relief between arrivals.
+function RailSimulationRules.transitImpact(
+	population: number,
+	coveredResidents: number,
+	busBoardings: number,
+	railBoardings: number,
+	onboard: number,
+	reductionPerRider: number
+): (number, number)
+	if population <= 0 then
+		return 0, 0
+	end
+	local coverage = math.clamp(coveredResidents / population, 0, 1)
+	local travellers = busBoardings + math.max(railBoardings, onboard)
+	local reduction = coverage * 0.12 + travellers * reductionPerRider / population
+	return math.round(100 * coverage), math.clamp(reduction, 0, 0.5)
+end
+
+function RailSimulationRules.servedStationKeys(stops: { StationStop }, pattern: ServicePattern): { [string]: boolean }
+	local served: { [string]: boolean } = {}
+	if #stops >= 2 then
+		for index, stop in stops do
+			if RailSimulationRules.shouldStopAtStation(pattern, stop.kind, index == 1 or index == #stops) then
+				served[stop.key] = true
+			end
+		end
+	end
+	return served
+end
+
+export type StationCall = { eta: number, atBerth: boolean, destination: string }
+export type BoardArrival = { id: string, route: string, eta: number, delayed: boolean, text: string }
+
+-- Project only calls still ahead on the current trip. Arc length, remaining
+-- dwell and intervening stops matter even when another platform is closer in 3D.
+function RailSimulationRules.stationCalls(
+	stops: { StationStop },
+	pattern: ServicePattern,
+	distance: number,
+	direction: number,
+	stopped: boolean,
+	cruiseSpeed: number,
+	dwellSeconds: number,
+	waitToDepart: number,
+	averageSpeedFactor: number?
+): { [string]: StationCall }
+	local calls: { [string]: StationCall } = {}
+	if #stops < 2 or typeof(distance) ~= "number" or distance ~= distance then
+		return calls
+	end
+	local speedFactor = if typeof(averageSpeedFactor) == "number" and averageSpeedFactor == averageSpeedFactor
+		then math.clamp(averageSpeedFactor, 0.3, 1.0)
+		else 0.7
+	local dir = if direction < 0 then -1 else 1
+	local first = if dir > 0 then 1 else #stops
+	local last = if dir > 0 then #stops else 1
+	local delay = math.max(0, waitToDepart)
+	for i = first, last, dir do
+		local stop = stops[i]
+		local ahead = (stop.distance - distance) * dir
+		local atBerth = stopped and math.abs(ahead) <= 2
+		if not atBerth and ahead <= 0.05 then
+			continue
+		end
+		if not RailSimulationRules.shouldStopAtStation(pattern, stop.kind, i == first or i == last) then
+			continue
+		end
+		calls[stop.key] = {
+			eta = if atBerth then 0 else math.ceil(delay + ahead / math.max(1, cruiseSpeed * speedFactor)),
+			atBerth = atBerth,
+			destination = if atBerth and i == last then stops[first].name else stops[last].name,
+		}
+		if not atBerth then
+			delay += dwellSeconds + RailSimulationRules.ARRIVE_SETTLE_TIME + RailSimulationRules.DEPART_CONFIRM_TIME
+		end
+	end
+	return calls
+end
+
+-- Keep first and second within one line/direction. Rotate through active
+-- destinations on shared platforms, giving the berthed service priority.
+function RailSimulationRules.platformRows(
+	arrivals: { BoardArrival },
+	time: number,
+	doors: string
+): (string, string, string)
+	local routes: { string } = {}
+	local groups: { [string]: { BoardArrival } } = {}
+	local boarding: string? = nil
+	for _, entry in arrivals do
+		if not groups[entry.route] then
+			groups[entry.route] = {}
+			table.insert(routes, entry.route)
+		end
+		table.insert(groups[entry.route], entry)
+		if entry.eta == 0 and (boarding == nil or entry.route < boarding) then
+			boarding = entry.route
+		end
+	end
+	if #routes == 0 then
+		return "Platform · Doors " .. doors, "1st  No approaching service", "2nd  —"
+	end
+	table.sort(routes)
+	local route = boarding or routes[1 + math.floor(time / 5) % #routes]
+	local group = groups[route]
+	table.sort(group, function(a: BoardArrival, b: BoardArrival)
+		if (a.eta == 0) ~= (b.eta == 0) then
+			return a.eta == 0
+		elseif a.delayed ~= b.delayed then
+			return not a.delayed
+		elseif a.eta ~= b.eta then
+			return a.eta < b.eta
+		end
+		return a.id < b.id
+	end)
+	return route .. " · Doors " .. doors,
+		"1st  " .. group[1].text,
+		"2nd  " .. (if group[2] then group[2].text else "—")
+end
+
 function RailSimulationRules.smoothVisualDistance(
 	visualDist: number,
 	serverDist: number,
@@ -407,7 +713,7 @@ function RailSimulationRules.smoothVisualDistance(
 	if typeof(serverDist) ~= "number" or serverDist ~= serverDist then
 		return visualDist
 	end
-	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 32 then
+	if typeof(visualDist) ~= "number" or visualDist ~= visualDist or math.abs(serverDist - visualDist) > 48 then
 		return serverDist
 	end
 	local clampedDt = math.clamp(dt, 0, 0.25)
@@ -429,6 +735,136 @@ function RailSimulationRules.stepDoorProgress(progress: number, open: boolean, d
 		return math.min(1, p + rate)
 	end
 	return math.max(0, p - rate)
+end
+
+function RailSimulationRules.doorSlideCurve(progress: number): number
+	if typeof(progress) ~= "number" or progress ~= progress or math.abs(progress) == math.huge then
+		return 0
+	end
+	local t = math.clamp(progress, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+function RailSimulationRules.doorLeafOffsets(
+	doorProgress: number,
+	doorSide: number,
+	slideDelta: number,
+	doorMode: string?,
+	isTrailer: boolean?
+): (number, number)
+	local eased = RailSimulationRules.doorSlideCurve(doorProgress)
+	local zSlide = eased * slideDelta
+	local xShift: number
+	if doorMode == "Plug" then
+		xShift = doorSide * math.min(eased * 3, 1) * 0.12
+	elseif isTrailer then
+		xShift = doorSide * eased * 0.12
+	else
+		xShift = doorSide * eased * 0.04
+	end
+	return xShift, zSlide
+end
+
+function RailSimulationRules.nextStationStop(
+	currentDist: number,
+	direction: number,
+	stops: { StationStop },
+	servicePattern: ServicePattern,
+	minLead: number,
+	maxLead: number,
+	stopAtAllStations: boolean?
+): (StationStop?, boolean)
+	if #stops == 0 then
+		return nil, true
+	end
+	local dirSign = if direction < 0 then -1 else 1
+	local extremeS = if dirSign >= 0 then -math.huge else math.huge
+	local clampedByIndex: { number } = table.create(#stops, 0)
+	for i, stop in stops do
+		local s = math.clamp(stop.distance, minLead, maxLead)
+		clampedByIndex[i] = s
+		if dirSign >= 0 then
+			if s > extremeS then
+				extremeS = s
+			end
+		else
+			if s < extremeS then
+				extremeS = s
+			end
+		end
+	end
+
+	local routeEnd = if dirSign >= 0 then maxLead else minLead
+	local eligible: { { stop: StationStop, s: number } } = {}
+	for i, stop in stops do
+		local s = clampedByIndex[i]
+		local isAhead = if dirSign >= 0 then s > currentDist + 0.05 else s < currentDist - 0.05
+		if isAhead then
+			local isEndpoint = math.abs(s - extremeS) <= 6 or math.abs(s - routeEnd) <= 6
+			if
+				stopAtAllStations == true
+				or RailSimulationRules.shouldStopAtStation(servicePattern, stop.kind, isEndpoint)
+			then
+				table.insert(eligible, { stop = stop, s = s })
+			end
+		end
+	end
+
+	if #eligible == 0 then
+		return nil, true
+	end
+
+	local best = eligible[1]
+	for i = 2, #eligible do
+		local cand = eligible[i]
+		if dirSign >= 0 then
+			if cand.s < best.s then
+				best = cand
+			end
+		else
+			if cand.s > best.s then
+				best = cand
+			end
+		end
+	end
+
+	local hasFurther = false
+	for _, cand in eligible do
+		if cand ~= best then
+			if (dirSign >= 0 and cand.s > best.s + 2.0) or (dirSign < 0 and cand.s < best.s - 2.0) then
+				hasFurther = true
+				break
+			end
+		end
+	end
+
+	local isTerminal = (not hasFurther) or math.abs(best.s - routeEnd) <= 6.0
+	return best.stop, isTerminal
+end
+
+function RailSimulationRules.nearestStationStop(
+	currentDist: number,
+	stops: { StationStop },
+	minLead: number,
+	maxLead: number
+): (StationStop?, number, number)
+	if #stops == 0 then
+		return nil, math.huge, 0
+	end
+	local bestStop: StationStop? = nil
+	local bestAbs = math.huge
+	local bestSigned = 0
+	for _, stop in stops do
+		local s = math.clamp(stop.distance, minLead, maxLead)
+		local signed = currentDist - s
+		local absDist = math.abs(signed)
+		if absDist < bestAbs then
+			bestAbs = absDist
+			bestSigned = signed
+			bestStop = stop
+		end
+	end
+	return bestStop, bestAbs, bestSigned
 end
 
 function RailSimulationRules.crossingState(trainApproaching: boolean, crossingOccupiedByRoad: boolean): CrossingState
@@ -493,6 +929,109 @@ function RailSimulationRules.computeSeparationDistance(
 		end
 	end
 	return minGap
+end
+
+local SOLID_TRAIN_PARTS: { [string]: boolean } = {
+	Floor = true,
+	RoofCap = true,
+	Roof = true,
+	FrontBulkhead = true,
+	RearBulkhead = true,
+	LowerWallCenter = true,
+	UpperHeader = true,
+	CornerPillar = true,
+	WindowStrip = true,
+	Shell = true,
+	RearBody = true,
+	CabNose = true,
+	CabApron = true,
+	CabBrow = true,
+	CabLower = true,
+	CabCowl = true,
+	NoseFront = true,
+	NoseBase = true,
+	NeedleCap = true,
+	NoseCone = true,
+	NoseWing = true,
+	TailNose = true,
+	TailBrow = true,
+	Chassis = true,
+	CabHouse = true,
+	LongHood = true,
+	ShortNose = true,
+	Deck = true,
+	CargoContainer = true,
+}
+
+function RailSimulationRules.isSolidTrainPart(partName: string): boolean
+	return SOLID_TRAIN_PARTS[partName] == true
+end
+
+function RailSimulationRules.isDoorCollidable(openAmount: number): boolean
+	return openAmount < 0.25
+end
+
+--[[ Maps a route distance onto a 1-based signal block index in [1, blockCount]. ]]
+function RailSimulationRules.blockIndexForDistance(polyLength: number, blockLen: number, dist: number): number
+	if
+		typeof(polyLength) ~= "number"
+		or typeof(blockLen) ~= "number"
+		or typeof(dist) ~= "number"
+		or polyLength ~= polyLength
+		or blockLen ~= blockLen
+		or dist ~= dist
+		or polyLength <= 0
+		or blockLen <= 0
+	then
+		return 1
+	end
+	local blockCount = math.max(1, math.ceil(polyLength / blockLen))
+	local clamped = math.clamp(dist, 0, polyLength)
+	return math.clamp(math.floor(clamped / blockLen) + 1, 1, blockCount)
+end
+
+--[[ Computes RED (occupied), YELLOW (block behind occupied), or GREEN per block. ]]
+function RailSimulationRules.computeAspects(
+	occupiedBlocks: { [number]: boolean },
+	blockCount: number,
+	loop: boolean
+): { BlockAspect }
+	local count = math.max(1, math.floor(blockCount))
+	local out: { BlockAspect } = table.create(count, "GREEN" :: BlockAspect)
+	for b = 1, count do
+		if occupiedBlocks[b] then
+			out[b] = "RED"
+		else
+			local ahead = if b < count then (b + 1) elseif loop then 1 else nil
+			if ahead ~= nil and occupiedBlocks[ahead] then
+				out[b] = "YELLOW"
+			else
+				out[b] = "GREEN"
+			end
+		end
+	end
+	return out
+end
+
+--[[ Returns target speed cap (studs/s) for a block signal aspect. ]]
+function RailSimulationRules.targetSpeedForAspect(aspect: BlockAspect, cruise: number): number
+	local c = math.max(0, cruise)
+	if aspect == "RED" then
+		return 0
+	elseif aspect == "YELLOW" then
+		return c * 0.5
+	end
+	return c
+end
+
+--[[ Translates 3-aspect block signal into existing 4-aspect cab/ATP SignalAspect. ]]
+function RailSimulationRules.blockAspectToSignalAspect(aspect: BlockAspect): SignalAspect
+	if aspect == "RED" then
+		return "STOP"
+	elseif aspect == "YELLOW" then
+		return "CAUTION"
+	end
+	return "CLEAR"
 end
 
 return RailSimulationRules

@@ -50,7 +50,7 @@ CityDevelopmentRules.NODES = {
 		id = "transit_priority",
 		branch = "Transit",
 		title = "Priority Bus Lanes",
-		description = "-12% transit operating upkeep and +2 citywide happiness.",
+		description = "Elevated track · −12% transit upkeep and +2 happiness.",
 		costPoints = 1,
 		requires = {},
 	},
@@ -58,7 +58,7 @@ CityDevelopmentRules.NODES = {
 		id = "transit_rail_logistics",
 		branch = "Transit",
 		title = "Intermodal Rail Freight",
-		description = "+20% external trade capacity and +10% industrial efficiency.",
+		description = "Terminals and depots · +20% trade capacity and +10% industrial efficiency.",
 		costPoints = 2,
 		requires = { "transit_priority" },
 	},
@@ -66,7 +66,7 @@ CityDevelopmentRules.NODES = {
 		id = "util_smart_grid",
 		branch = "Utilities",
 		title = "Smart Grid Metering",
-		description = "-12% power, water, and sewage facility maintenance.",
+		description = "Large power plants · −12% power, water and sewage upkeep.",
 		costPoints = 1,
 		requires = {},
 	},
@@ -74,7 +74,7 @@ CityDevelopmentRules.NODES = {
 		id = "util_water_reclaim",
 		branch = "Utilities",
 		title = "Circular Water Recovery",
-		description = "-15% city waste generation and -8% extra utility maintenance.",
+		description = "Sewage plants and recycling centers · −15% waste and −8% utility upkeep.",
 		costPoints = 2,
 		requires = { "util_smart_grid" },
 	},
@@ -82,7 +82,7 @@ CityDevelopmentRules.NODES = {
 		id = "svc_dispatch_net",
 		branch = "Services",
 		title = "Central Dispatch Network",
-		description = "+2 coverage radius on all civic service buildings.",
+		description = "Hospitals, high schools and waste plants · +2 civic coverage radius.",
 		costPoints = 1,
 		requires = {},
 	},
@@ -90,7 +90,7 @@ CityDevelopmentRules.NODES = {
 		id = "svc_higher_ed",
 		branch = "Services",
 		title = "Higher Education Grants",
-		description = "+10 city education level and +4 happiness.",
+		description = "Universities and campuses · +10 education and +4 happiness.",
 		costPoints = 2,
 		requires = { "svc_dispatch_net" },
 	},
@@ -180,16 +180,23 @@ CityDevelopmentRules.POLICIES = {
 	{
 		id = "free_public_transit",
 		title = "Free Public Transit",
-		description = "Eliminates transit ticket fares (ticket rev x0) while boosting citizen happiness (+5).",
+		description = "Waive fares, attract more passengers and raise happiness by 5.",
 		upkeepFlat = 0,
 		upkeepPerRes = 0,
 	},
 	{
 		id = "high_tech_housing",
-		title = "High-Tech Housing",
-		description = "$2/tick per residential building; lifts residential demand (+8) and happiness (+4).",
+		title = "High-Tech Residential",
+		description = "$2 per home daily · +7 home value, +8 housing demand and +4 happiness.",
 		upkeepFlat = 0,
 		upkeepPerRes = 2,
+	},
+	{
+		id = "heavy_traffic_ban",
+		title = "Heavy Traffic Ban",
+		description = "$20 daily · Route trucks off local streets. +3 home value and +2 happiness.",
+		upkeepFlat = 20,
+		upkeepPerRes = 0,
 	},
 	{
 		id = "small_business_boost",
@@ -277,6 +284,27 @@ function CityDevelopmentRules.getNode(id: string): DevNodeDef?
 	return NODE_BY_ID[id]
 end
 
+local constructionNodes: { [string]: string } = {
+	Terminal = "transit_rail_logistics",
+	Depot = "transit_rail_logistics",
+	LargePowerPlant = "util_smart_grid",
+	SewagePlant = "util_water_reclaim",
+	RecyclingCenter = "util_water_reclaim",
+	Hospital = "svc_dispatch_net",
+	HighSchool = "svc_dispatch_net",
+	WastePlant = "svc_dispatch_net",
+	University = "svc_higher_ed",
+	UniversityCampus = "svc_higher_ed",
+}
+
+function CityDevelopmentRules.requiredNode(kind: string, elevation: number?): DevNodeDef?
+	local id = constructionNodes[kind]
+	if id then
+		return NODE_BY_ID[id]
+	end
+	return if elevation and elevation > 0 then NODE_BY_ID.transit_priority else nil
+end
+
 function CityDevelopmentRules.getPolicy(id: string): CityPolicyDef?
 	return POLICY_BY_ID[id]
 end
@@ -331,6 +359,26 @@ function CityDevelopmentRules.canUnlock(
 		return false, string.format("Needs %d Development Points", def.costPoints)
 	end
 	return true, nil
+end
+
+function CityDevelopmentRules.freightAllowed(roadType: string, cityBan: boolean, districtBan: boolean): boolean
+	if districtBan then
+		return roadType == "Highway" or roadType == "Arterial" or roadType == "Elevated"
+	end
+	return not cityBan or roadType ~= "Local"
+end
+
+-- Local benefits apply once per residential building. A citywide program
+-- already covers the same lot, so it supersedes the district program.
+function CityDevelopmentRules.residentialPolicy(city: { [string]: boolean }, district: any): (number, number, number)
+	local highTech = district and district.HighTechHousing and not city.high_tech_housing
+	local quiet = district and district.HeavyTrafficBan and not city.heavy_traffic_ban
+	local free = district and district.FreePublicTransit and not city.free_public_transit
+	local value = (if highTech or city.high_tech_housing then 7 else 0)
+		+ (if quiet or city.heavy_traffic_ban then 3 else 0)
+	local upkeep = (if highTech then 2 else 0) + (if quiet then 1 else 0)
+	local happiness = (if highTech then 4 else 0) + (if quiet then 2 else 0) + (if free then 5 else 0)
+	return value, upkeep, happiness
 end
 
 function CityDevelopmentRules.aggregateEffects(
@@ -424,6 +472,10 @@ function CityDevelopmentRules.aggregateEffects(
 	end
 
 	if activePolicies then
+		if activePolicies.heavy_traffic_ban then
+			eff.happinessDelta += 2
+			eff.upkeepFlat += 20
+		end
 		if activePolicies.free_public_transit then
 			eff.ticketRevMult = 0
 			eff.happinessDelta += 5

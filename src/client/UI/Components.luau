@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local IconConfig = require(ReplicatedStorage.Shared.IconConfig)
 
+local Feedback = require(script.Parent.Feedback)
 local Components = {}
 
 local function ensureTarget(size: UDim2): UDim2
@@ -68,6 +69,11 @@ function Components.responsiveScale(target: GuiObject): UIScale
 end
 
 function Components.tooltip(target: GuiObject, text: string)
+	target:SetAttribute("TooltipText", text)
+	if target:GetAttribute("HasTooltip") then
+		return
+	end
+	target:SetAttribute("HasTooltip", true)
 	local tip = Instance.new("TextLabel")
 	tip.Name = "Tooltip"
 	tip.Size = UDim2.fromOffset(Theme.Tooltip.width, 0)
@@ -84,28 +90,50 @@ function Components.tooltip(target: GuiObject, text: string)
 	Theme.applyPadding(tip, Theme.Space.sm)
 	Theme.applyCorner(tip, Theme.Radius.sm)
 	Theme.applyStroke(tip, Theme.Colors.strokeStrong, Theme.Stroke.hairline)
-	tip.Parent = target
-	tip.Position = UDim2.new(0, 0, 1, Theme.Space.xs)
-	target.MouseEnter:Connect(function()
-		if target.Active then
-			tip.Visible = true
+	-- Parent to the HUD on demand so scrolling shelves don't clip the reason.
+	local function show()
+		local hud = target:FindFirstAncestorOfClass("ScreenGui")
+		local caption = target:GetAttribute("DisabledReason") or target:GetAttribute("TooltipText")
+		if not hud or not caption or caption == "" then
+			return
 		end
-	end)
-	target.MouseLeave:Connect(function()
+		tip.Text = caption
+		tip.Parent = hud
+		local pos, size = target.AbsolutePosition, target.AbsoluteSize
+		local x = math.clamp(pos.X, 8, math.max(8, hud.AbsoluteSize.X - Theme.Tooltip.width - 8))
+		local above = pos.Y > hud.AbsoluteSize.Y * 0.5
+		tip.AnchorPoint = Vector2.new(0, if above then 1 else 0)
+		tip.Position = UDim2.fromOffset(x, pos.Y + (if above then -6 else size.Y + 6))
+		tip.Visible = true
+	end
+	local function hide()
 		tip.Visible = false
+		tip.Parent = nil
+	end
+	target.Destroying:Connect(function()
+		tip:Destroy()
 	end)
+	target.MouseEnter:Connect(show)
+	target.MouseLeave:Connect(hide)
+	target.SelectionGained:Connect(show)
+	target.SelectionLost:Connect(hide)
+	target:GetPropertyChangedSignal("AbsolutePosition"):Connect(hide)
+	target.AncestryChanged:Connect(hide)
+	if target:IsA("GuiButton") then
+		target.Activated:Connect(hide)
+	end
 	-- Touch alternative: holding briefly on a control shows its tooltip for 2.5s without blocking taps.
 	local touchSerial = 0
 	target.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch and target.Active then
+		if input.UserInputType == Enum.UserInputType.Touch then
 			touchSerial += 1
 			local serial = touchSerial
 			task.delay(Theme.Tooltip.holdSeconds, function()
-				if touchSerial == serial and tip.Parent and target.Active then
-					tip.Visible = true
+				if touchSerial == serial and target.Parent then
+					show()
 					task.delay(Theme.Tooltip.displaySeconds, function()
 						if touchSerial == serial and tip.Parent then
-							tip.Visible = false
+							hide()
 						end
 					end)
 				end
@@ -115,7 +143,7 @@ function Components.tooltip(target: GuiObject, text: string)
 	target.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			touchSerial += 1
-			tip.Visible = false
+			hide()
 		end
 	end)
 end
@@ -123,42 +151,59 @@ end
 local function applyButtonState(button: GuiButton)
 	local selected = button:GetAttribute("Selected") == true
 	local disabled = not button.Active
-	local primary = button:GetAttribute("Variant") == "primary"
+	local variant = button:GetAttribute("Variant")
+	local primary = variant == "primary"
+	local danger = variant == "danger"
+	local hover = button:GetAttribute("Hovered") == true
+	local pressed = button:GetAttribute("Pressed") == true
 	button.BackgroundColor3 = if disabled
 		then Theme.Colors.bgDisabled
-		elseif selected or button:GetAttribute("Pressed") == true then Theme.Colors.bgActive
-		elseif button:GetAttribute("Hovered") == true then (if primary
-			then Theme.Colors.accent
-			else Theme.Colors.bgHover)
-		else if primary then Theme.Colors.accentSoft else Theme.Colors.bgAlt
-	if disabled then
-		if not button:GetAttribute("SavedTextColor") then
-			button:SetAttribute("SavedTextColor", button.TextColor3)
-		end
-		button.TextColor3 = Theme.Colors.textDisabled
-	else
-		local savedTextColor = button:GetAttribute("SavedTextColor")
-		if typeof(savedTextColor) == "Color3" then
-			button.TextColor3 = savedTextColor
+		elseif selected or pressed then Theme.Colors.bgActive
+		elseif danger then (if hover then Theme.Colors.dangerHover else Theme.Colors.danger)
+		elseif primary then (if hover then Theme.Colors.accentHover else Theme.Colors.accentPrimary)
+		elseif hover then Theme.Colors.bgHover
+		else Theme.Colors.bgAlt
+	if button:IsA("TextButton") then
+		local saved = button:GetAttribute("SavedTextColor")
+		if disabled or primary or danger then
+			if not saved then
+				button:SetAttribute("SavedTextColor", button.TextColor3)
+			end
+			button.TextColor3 = if disabled
+				then Theme.Colors.textDisabled
+				elseif selected or pressed then Theme.Colors.textPrimary
+				else Theme.Colors.bg
+		elseif typeof(saved) == "Color3" then
+			button.TextColor3 = saved
 			button:SetAttribute("SavedTextColor", nil)
 		end
 	end
 	local stroke = button:FindFirstChildOfClass("UIStroke")
 	if stroke then
-		stroke.Color = if selected then Theme.Colors.accent else Theme.Colors.stroke
-		stroke.Thickness = if selected then Theme.Stroke.strong else Theme.Stroke.hairline
+		local focused = button:GetAttribute("Focused") == true
+		stroke.Color = if focused
+			then Theme.Colors.focus
+			elseif selected then Theme.Colors.accent
+			elseif hover and not disabled then Theme.Colors.strokeStrong
+			else Theme.Colors.stroke
+		stroke.Thickness = if focused
+			then Theme.Stroke.focus
+			elseif selected then Theme.Stroke.strong
+			else Theme.Stroke.hairline
 	end
 end
 
 local function bindButtonStates(button: GuiButton)
 	button.Selectable = true
+	button.Activated:Connect(function()
+		if button.Active then
+			Feedback.select()
+		end
+	end)
 	button.MouseEnter:Connect(function()
 		if button.Active and button:GetAttribute("Selected") ~= true then
-			local hoverColor = if button:GetAttribute("Variant") == "primary"
-				then Theme.Colors.accent
-				else Theme.Colors.bgHover
 			button:SetAttribute("Hovered", true)
-			button.BackgroundColor3 = hoverColor
+			applyButtonState(button)
 		end
 	end)
 	button.MouseLeave:Connect(function()
@@ -177,13 +222,11 @@ local function bindButtonStates(button: GuiButton)
 		applyButtonState(button)
 	end)
 	button.SelectionGained:Connect(function()
-		local stroke = button:FindFirstChildOfClass("UIStroke")
-		if stroke then
-			stroke.Color = Theme.Colors.focus
-			stroke.Thickness = Theme.Stroke.focus
-		end
+		button:SetAttribute("Focused", true)
+		applyButtonState(button)
 	end)
 	button.SelectionLost:Connect(function()
+		button:SetAttribute("Focused", false)
 		applyButtonState(button)
 	end)
 	button:GetPropertyChangedSignal("Active"):Connect(function()
@@ -264,7 +307,9 @@ function Components.segment(parent: Instance, name: string, height: number?): Fr
 	f.BackgroundTransparency = 0.35
 	f.BorderSizePixel = 0
 	Theme.applyCorner(f, Theme.Radius.sm)
-	Theme.applyPadding(f, Theme.Space.sm)
+	local padding = Theme.applyPadding(f, Theme.Space.sm)
+	padding.PaddingTop = UDim.new()
+	padding.PaddingBottom = UDim.new()
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -312,10 +357,9 @@ function Components.button(parent: Instance, name: string, text: string, size: U
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Size = ensureTarget(size or UDim2.fromOffset(88, Theme.Target.minTouch))
-	b.BackgroundColor3 = if variant == "primary" then Theme.Colors.accentSoft else Theme.Colors.bgAlt
-	b.BackgroundTransparency = 0.15
+	b.BackgroundTransparency = 0
 	b.TextColor3 = Theme.Colors.text
-	b.Font = Theme.Font.medium
+	b.Font = if variant == "primary" then Theme.Font.bold else Theme.Font.medium
 	b.TextSize = Theme.TextSize.sm
 	b.Text = text
 	b.AutoButtonColor = false
@@ -326,6 +370,7 @@ function Components.button(parent: Instance, name: string, text: string, size: U
 	Theme.applyStroke(b, Theme.Colors.stroke, Theme.Stroke.hairline)
 	b.Parent = parent
 	bindButtonStates(b)
+	applyButtonState(b)
 	return b
 end
 
@@ -333,10 +378,9 @@ function Components.setSelected(btn: GuiObject, selected: boolean)
 	btn:SetAttribute("Selected", selected)
 	if btn:IsA("GuiButton") then
 		applyButtonState(btn)
-		local stroke = btn:FindFirstChildOfClass("UIStroke")
-		if stroke then
-			stroke.Color = if selected then Theme.Colors.accent else Theme.Colors.stroke
-			stroke.Thickness = if selected then Theme.Stroke.strong else Theme.Stroke.hairline
+		local indicator = btn:FindFirstChild("SelectionMark")
+		if indicator and indicator:IsA("Frame") then
+			indicator.Visible = selected
 		end
 		local swatch = btn:FindFirstChild("Swatch")
 		if swatch and swatch:IsA("Frame") then
@@ -348,7 +392,11 @@ function Components.setSelected(btn: GuiObject, selected: boolean)
 	end
 end
 
-function Components.setEnabled(btn: GuiButton, enabled: boolean)
+function Components.setEnabled(btn: GuiButton, enabled: boolean, reason: string?)
+	btn:SetAttribute("DisabledReason", if enabled then nil else reason or "Currently unavailable")
+	if not enabled and not btn:GetAttribute("HasTooltip") then
+		Components.tooltip(btn, "")
+	end
 	btn.Active = enabled
 	btn.Selectable = enabled
 	applyButtonState(btn)
@@ -423,7 +471,7 @@ function Components.vectorIcon(parent: Instance, kind: string, size: number, tin
 	root.Name = "VectorIcon"
 	root.Size = UDim2.fromOffset(size, size)
 	root.AnchorPoint = Vector2.new(0.5, 0)
-	root.Position = UDim2.new(0.5, 0, 0, 3)
+	root.Position = UDim2.new(0.5, 0, 0, 6)
 	root.BackgroundTransparency = 1
 	root.Active = false
 	root.Parent = parent
@@ -501,7 +549,7 @@ function Components.slider(
 	initialValue: number,
 	formatValue: ((number) -> string)?,
 	onChanged: (number) -> ()
-): Frame
+): (Frame, (number) -> ())
 	local root = Instance.new("Frame")
 	root.Name = name
 	root.Size = UDim2.new(1, 0, 0, 72)
@@ -550,36 +598,59 @@ function Components.slider(
 		local alpha = math.clamp((input.Position.X - track.AbsolutePosition.X) / width, 0, 1)
 		render(minimum + (maximum - minimum) * alpha, true)
 	end
+	local pointer: InputObject? = nil
+	track.MouseEnter:Connect(function()
+		track.BackgroundColor3 = Theme.Colors.bgHover
+	end)
+	track.MouseLeave:Connect(function()
+		track.BackgroundColor3 = Theme.Colors.surfaceInset
+	end)
 	track.InputBegan:Connect(function(input)
 		if
-			input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch
+			track.Active
+			and not dragging
+			and (
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			)
 		then
 			dragging = true
+			pointer = input
+			thumb.Size = UDim2.fromOffset(24, 24)
 			update(input)
 		end
 	end)
-	track.InputEnded:Connect(function(input)
+	local moved = UserInputService.InputChanged:Connect(function(input)
 		if
-			input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch
-		then
-			dragging = false
-		end
-	end)
-	track.InputChanged:Connect(function(input)
-		if
-			dragging
+			pointer
 			and (
-				input.UserInputType == Enum.UserInputType.MouseMovement
-				or input.UserInputType == Enum.UserInputType.Touch
+				input == pointer
+				or (
+					pointer.UserInputType == Enum.UserInputType.MouseButton1
+					and input.UserInputType == Enum.UserInputType.MouseMovement
+				)
 			)
 		then
 			update(input)
 		end
 	end)
+	local ended = UserInputService.InputEnded:Connect(function(input)
+		if input == pointer then
+			dragging = false
+			pointer = nil
+			thumb.Size = UDim2.fromOffset(20, 20)
+		end
+	end)
+	root.Destroying:Connect(function()
+		moved:Disconnect()
+		ended:Disconnect()
+	end)
 	render(value, false)
-	return root
+	return root, function(nextValue: number)
+		if not dragging then
+			render(nextValue, false)
+		end
+	end
 end
 
 function Components.tabs(
@@ -732,10 +803,10 @@ function Components.iconButton(parent: Instance, opts: IconButtonOpts): TextButt
 		cap.Name = "Caption"
 		cap.BackgroundTransparency = 1
 		cap.Size = UDim2.new(1, -4, 0, 14)
-		cap.Position = UDim2.new(0, 2, 1, -15)
+		cap.Position = UDim2.new(0, 2, 1, -19)
 		cap.Font = Theme.Font.medium
 		cap.TextSize = Theme.TextSize.caption
-		cap.TextColor3 = Theme.Colors.textSecondary
+		cap.TextColor3 = Theme.Colors.textPrimary
 		cap.Text = opts.caption
 		cap.TextTruncate = Enum.TextTruncate.AtEnd
 		cap.Parent = btn
@@ -785,7 +856,7 @@ export type ToolTileOpts = {
 function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	local btn = Instance.new("TextButton")
 	btn.Name = opts.name
-	btn.Size = ensureTarget(UDim2.fromOffset(166, 76))
+	btn.Size = ensureTarget(UDim2.fromOffset(184, 76))
 	btn.BackgroundColor3 = Theme.Colors.bgAlt
 	btn.BackgroundTransparency = 0.1
 	btn.Text = ""
@@ -810,7 +881,9 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	glyph.Size = UDim2.fromScale(1, 1)
 	glyph.Font = Theme.Font.bold
 	glyph.TextSize = Theme.TextSize.md
-	glyph.TextColor3 = Theme.Colors.text
+	local tint = swatch.BackgroundColor3
+	local brightness = 0.213 * tint.R + 0.715 * tint.G + 0.072 * tint.B
+	glyph.TextColor3 = if brightness > 0.48 then Theme.Colors.bg else Theme.Colors.textPrimary
 	glyph.Text = opts.glyph or "·"
 	glyph.Parent = swatch
 
@@ -841,8 +914,10 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	local hint = Instance.new("TextLabel")
 	hint.Name = "Hint"
 	hint.BackgroundTransparency = 1
-	hint.Size = UDim2.new(1, -12, 0, 14)
-	hint.Position = UDim2.new(0, 8, 1, -18)
+	hint.Size = UDim2.new(1, -16, 0, 30)
+	hint.Position = UDim2.fromOffset(8, 41)
+	hint.TextWrapped = true
+	hint.TextYAlignment = Enum.TextYAlignment.Top
 	hint.Font = Theme.Font.regular
 	hint.TextSize = Theme.TextSize.caption
 	hint.TextColor3 = Theme.Colors.textSecondary
@@ -859,7 +934,7 @@ function Components.toolTile(parent: Instance, opts: ToolTileOpts): TextButton
 	applyAfford(opts.affordable)
 	Components.tooltip(btn, table.concat({ opts.title, opts.costText or "", opts.hint or "" }, " · "))
 	if opts.onClick then
-		btn.MouseButton1Click:Connect(opts.onClick)
+		btn.Activated:Connect(opts.onClick)
 	end
 
 	btn:SetAttribute("UpdateAfford", true)

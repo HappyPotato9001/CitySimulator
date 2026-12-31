@@ -18,9 +18,11 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CityDemographicsRules = require(ReplicatedStorage.Shared.CityDemographicsRules)
+local CityLotRules = require(ReplicatedStorage.Shared.CityLotRules)
 local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local Log = require(ReplicatedStorage.Shared.Log)
+local LotOutlookRules = require(ReplicatedStorage.Shared.LotOutlookRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
@@ -116,6 +118,18 @@ local function computeCityLevel(population: number, roadCount: number, buildingC
 	return CityProgressionRules.resolveLevel(xp)
 end
 
+-- Street placement, removal and road-type upgrades all advance the graph version.
+local frontageVersion = -1
+local lotFrontage: { [Types.CellKey]: boolean } = {}
+local function hasFrontage(key: Types.CellKey, x: number, z: number): boolean
+	local access = lotFrontage[key]
+	if access == nil then
+		access = GridService.hasRoadAccess(x, z)
+		lotFrontage[key] = access
+	end
+	return access
+end
+
 local function buildSnapshot(): Types.CityStateSnapshot
 	local demand = DemandService.get()
 	local budget = EconomyService.getLastBudget()
@@ -126,13 +140,20 @@ local function buildSnapshot(): Types.CityStateSnapshot
 
 	local ZoningService = require(script.Parent.ZoningService)
 	local roadCount = RoadService.getRoadCount()
-	local zoneCount, residentialZoneCount = ZoningService.getZoneCount()
+	local graphVersion = RoadNetworkService.getGraphVersion()
+	if frontageVersion ~= graphVersion then
+		table.clear(lotFrontage)
+		frontageVersion = graphVersion
+	end
+	local zoneCount, residentialZoneCount, lotOutlook =
+		LotOutlookRules.summarize(ZoningService.getAllZones(), demand, Config.GROW_MIN_DEMAND, hasFrontage)
 	agg.roadCount = roadCount
 	agg.zoneCount = zoneCount
 	local currentLvl = computeCityLevel(agg.population, roadCount, agg.buildingCount, HappinessService.get())
 	EconomicPolicyService.setCurrentCityLevel(currentLvl.level)
 
 	local snapshot: Types.CityStateSnapshot = {
+		cityXp = currentLvl.xp,
 		money = EconomyService.getMoney(),
 		population = agg.population,
 		populationDelta = lastPopulationDelta,
@@ -158,6 +179,7 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		roadCount = roadCount,
 		zoneCount = zoneCount,
 		residentialZoneCount = residentialZoneCount,
+		lotOutlook = lotOutlook,
 		utilities = UtilityService.getStats(),
 		traffic = nil,
 		busRoutes = nil,
@@ -176,7 +198,7 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		tourism = TourismService.getStats(),
 		economyIndicators = EconomyService.getIndicators(),
 		economyPolicy = EconomicPolicyService.getSnapshot(),
-		congestionOverlay = RoadNetworkService.getOverlayData(),
+		congestionOverlay = RoadNetworkService.getOverlayData(TrafficSimulationService.junctionQueues()),
 		happinessFactors = HappinessService.getFactors(),
 	}
 	local okG, GoalService = pcall(function()
@@ -194,8 +216,15 @@ local function buildSnapshot(): Types.CityStateSnapshot
 	end
 	snapshot.eventCenter = CityEventService.buildEventCenter(snapshot)
 
+	snapshot.minLandValue, snapshot.maxLandValue = LandValueService.getRange()
 	local traffic = TrafficSimulationService.getStats()
-	local activeRoutes, waiting, transitCost, _paxTick = TransitService.getStatsExtras()
+	local activeRoutes, waiting, transitCost, _paxTick, transit = TransitService.getStatsExtras()
+	traffic.passengersServed += transit.railPassengersServed
+	traffic.transitCoverage = transit.transitCoverage
+	traffic.trafficReduction = transit.trafficReduction
+	traffic.railStations = transit.railStations
+	traffic.railWaiting = transit.railWaiting
+	traffic.railLineCount = transit.railLineCount
 	traffic.activeRoutes = activeRoutes
 	traffic.passengersWaiting = waiting
 	traffic.transitOperatingCost = transitCost
@@ -445,6 +474,17 @@ function SimulationService.runTick()
 
 		-- 2b. Apply active Citywide Policies + Development Tree modifiers to tick
 		local devEffects = EconomicPolicyService.getDevEffects()
+		local districtCost, districtHappiness = 0, 0
+		for _, home in BuildingService.getBuildings() do
+			if home.zoneType == "Residential" then
+				local _, cost, mood =
+					EconomicPolicyService.residentialPolicy(DistrictService.getDistrictAt(home.x, home.z))
+				districtCost += cost
+				districtHappiness += mood * home.occupied
+			end
+		end
+		devEffects.happinessDelta += districtHappiness / math.max(1, agg.population)
+		devEffects.upkeepFlat += districtCost
 		PublicServiceService.setPolicyModifiers(
 			devEffects.serviceRadiusBonus,
 			devEffects.wasteGenMult,
@@ -463,7 +503,7 @@ function SimulationService.runTick()
 		local transitMaint, ticketRev, paxServed = TransitService.simulationTick()
 		transitMaint *= devEffects.transitMaintMult
 		ticketRev *= devEffects.ticketRevMult
-		TrafficSimulationService.generateTrips(agg, paxServed)
+		TrafficSimulationService.generateTrips(agg, paxServed, TransitService.getTrafficReduction())
 		TrafficSimulationService.setPaused(simSpeed <= 0)
 		CitizenPresentationService.setPaused(simSpeed <= 0)
 
@@ -562,7 +602,7 @@ function SimulationService.runTick()
 			policyDemandRes = devEffects.demandResBonus,
 			policyDemandCom = devEffects.demandComBonus,
 			avgLandValue = LandValueService.getAverage(),
-			activeTransitRoutes = activeRoutes + countActiveTrains(),
+			activeTransitRoutes = activeRoutes,
 		})
 
 		-- 5. Happiness (includes utility / traffic / transit / services)
@@ -587,6 +627,18 @@ function SimulationService.runTick()
 			cleanliness = PublicServiceService.getCleanliness(),
 			crimeRisk = PublicServiceService.getCrimeRisk(),
 			policyHappinessDelta = devEffects.happinessDelta,
+			fundingHappinessDelta = require(ReplicatedStorage.Shared.CityDashboardRules).fundingHappiness(
+				svcStats.budgets,
+				{
+					Power = utilStats.power.facilityCount > 0,
+					Water = utilStats.water.facilityCount + utilStats.sewage.facilityCount > 0,
+					Transit = activeRoutes > 0,
+					Safety = svcStats.fireStations + svcStats.policeStations > 0,
+					Healthcare = svcStats.clinics + svcStats.hospitals > 0,
+					Education = svcStats.schools > 0,
+					Waste = svcStats.wasteFacilities > 0,
+				}
+			),
 			educationLevel = PublicServiceService.getEducationLevel(),
 			activeEvent = if DisasterService and DisasterService.getActive then DisasterService.getActive() else nil,
 		})
@@ -815,6 +867,7 @@ end
 
 function SimulationService.resetPhase6Transient()
 	tickId = 0
+	frontageVersion = -1 -- a new world can reuse an earlier graph version
 	history = {}
 	CityEventService.reset()
 	CitizenPresentationService.clearAll()
@@ -903,6 +956,8 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			civicKind = civic.kind,
 			civicId = civic.id,
 			civicUpgrades = if civic.upgrades then table.clone(civic.upgrades) else nil,
+			upgrades = civic.upgrades,
+			disabledUpgrades = civic.disabledUpgrades,
 			civicRadius = effRadius,
 			civicCapacity = effCapacity,
 			displayName = if def then def.displayName else civic.kind,
@@ -934,6 +989,9 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			x = x,
 			z = z,
 			facilityKind = fac.kind,
+			facilityId = fac.id,
+			upgrades = fac.upgrades,
+			disabledUpgrades = fac.disabledUpgrades,
 			utilityKind = fac.network,
 			displayName = if def then def.displayName else fac.kind,
 			maintenancePerTick = fac.maintenance,
@@ -1023,14 +1081,20 @@ function SimulationService.querySelection(x: number, z: number): Types.Selection
 			zoneTax,
 			act,
 			bld.occupied,
-			bld.capacity
+			bld.capacity,
+			bld.pollutionScore
 		)
+		local levelLimit: number? = nil
+		if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT and bld.zoneType == "Residential" then
+			levelLimit = CityLotRules.levelLimit(if lot then lot.density else nil, true)
+		end
 		return {
 			kind = "building",
 			x = x,
 			z = z,
 			zoneType = bld.zoneType,
 			building = bld,
+			levelLimit = levelLimit,
 			wealthTier = wealthTier,
 			rentLabel = rentInfo.rentLabel,
 			efficiencyPct = rentInfo.efficiencyPct,

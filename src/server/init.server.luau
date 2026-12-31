@@ -23,7 +23,10 @@ local ProgressionConfig = require(Shared:WaitForChild("ProgressionConfig"))
 local CityProgressionRules = require(Shared:WaitForChild("CityProgressionRules"))
 local RailModelRules = require(Shared:WaitForChild("RailModelRules"))
 local RailPlacementRules = require(Shared:WaitForChild("RailPlacementRules"))
+local RailSaveRules = require(Shared:WaitForChild("RailSaveRules"))
 local ReturnToLobbyRules = require(Shared:WaitForChild("ReturnToLobbyRules"))
+local GridUtil = require(Shared:WaitForChild("GridUtil"))
+local BulldozeAreaRules = require(Shared:WaitForChild("BulldozeAreaRules"))
 
 local Services = script:WaitForChild("Services")
 
@@ -426,7 +429,7 @@ end
 -- Bound attacker-controlled argument trees before any endpoint reaches a service.
 local function safeRemoteValue(value: any, depth: number, budget: { count: number }): boolean
 	budget.count += 1
-	if budget.count > 10000 or depth > 8 then
+	if budget.count > 2048 or depth > 8 then
 		return false
 	end
 	local valueType = typeof(value)
@@ -438,7 +441,7 @@ local function safeRemoteValue(value: any, depth: number, budget: { count: numbe
 		local count = 0
 		for key, item in value do
 			count += 1
-			if count > 4096 then
+			if count > 512 then
 				return false
 			end
 			local keyType = typeof(key)
@@ -588,7 +591,9 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 			if SaveDataService.isLobbyHost and SaveDataService.isLobbyHost(player) then
 				return { ok = false, message = "Choose a city slot before using city controls" }
 			end
-			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true
+			-- Only this read action shares PlaceRail with host-controlled construction.
+			local railOverview = name == "PlaceRail" and select(1, ...) == "GetOverview"
+			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true or railOverview
 			local guestBuild = GUEST_BUILD_ACTIONS[name] == true
 			if not playerLocal and not (guestBuild and SaveDataService.areGuestsAllowedToBuild()) then
 				return {
@@ -635,6 +640,8 @@ bindRF(remotes.PlaceRoad, "PlaceRoad", function(player, startX, startZ, endX, en
 		or typeof(startZ) ~= "number"
 		or typeof(endX) ~= "number"
 		or typeof(endZ) ~= "number"
+		or (roadType ~= nil and typeof(roadType) ~= "string")
+		or (waypoints ~= nil and typeof(waypoints) ~= "table")
 	then
 		return { ok = false, message = "Invalid road arguments" }
 	end
@@ -716,7 +723,7 @@ bindRF(remotes.ModifyTerrain, "ModifyTerrain", function(player, mode, x, z, radi
 	return result
 end)
 
-bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, zoneType, density)
+bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, zoneType, density, roadsideOnly)
 	local gate = worldGate()
 	if gate then
 		return gate
@@ -727,10 +734,11 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 		or typeof(maxX) ~= "number"
 		or typeof(maxZ) ~= "number"
 		or typeof(zoneType) ~= "string"
+		or (roadsideOnly ~= nil and typeof(roadsideOnly) ~= "boolean")
 	then
 		return { ok = false, message = "Invalid zone arguments" }
 	end
-	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType, density)
+	local result = ZoningService.placeZones(player, minX, minZ, maxX, maxZ, zoneType, density, roadsideOnly)
 	if result and result.ok then
 		afterMutate()
 		if ReleaseAnalytics and ReleaseAnalytics.record then
@@ -740,13 +748,53 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 	return result
 end)
 
-bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z)
+bindRF(remotes.Bulldoze, "Bulldoze", function(player, x, z, endX, endZ)
 	local gate = worldGate()
 	if gate then
 		return gate
 	end
 	if typeof(x) ~= "number" or typeof(z) ~= "number" then
 		return { ok = false, message = "Invalid bulldoze arguments" }
+	end
+	if endX ~= nil or endZ ~= nil then
+		if typeof(endX) ~= "number" or typeof(endZ) ~= "number" then
+			return { ok = false, message = "Invalid area bulldoze arguments" }
+		end
+		local plan = BulldozeAreaRules.planArea(x, z, endX, endZ)
+		if not plan.valid then
+			return { ok = false, message = plan.reason or "Demolish area too large" }
+		end
+		local cleared = 0
+		for cx = plan.minX, plan.maxX do
+			for cz = plan.minZ, plan.maxZ do
+				if GridUtil.inBounds(cx, cz) then
+					local res = BulldozeService.bulldoze(player, cx, cz)
+					if
+						(not res or not res.ok)
+						and ReleaseConfig.ENABLE_TRAINS
+						and RailService
+						and RailService.isCellReserved
+					then
+						if RailService.isCellReserved(cx, cz) then
+							res = RailService.demolishAt(cx, cz)
+						end
+					end
+					if res and res.ok then
+						cleared += 1
+					end
+				end
+			end
+		end
+		if cleared > 0 then
+			afterMutate()
+			SimulationService.markStreetChange()
+			return {
+				ok = true,
+				cellsPlaced = cleared,
+				message = string.format("Demolished %d tile%s", cleared, if cleared == 1 then "" else "s"),
+			}
+		end
+		return { ok = false, message = "Nothing to demolish in selected area" }
 	end
 	local result = BulldozeService.bulldoze(player, x, z)
 	if (not result or not result.ok) and ReleaseConfig.ENABLE_TRAINS and RailService and RailService.isCellReserved then
@@ -862,9 +910,10 @@ bindRF(remotes.SetTaxRates, "SetTaxRates", function(player, r, c, i)
 	if typeof(r) ~= "number" or typeof(c) ~= "number" or typeof(i) ~= "number" then
 		return { ok = false, message = "Invalid tax rates" }
 	end
-	local ok, msg, rates = EconomyService.setTaxRates(r, c, i)
+	local ok, msg, rates = EconomicPolicyService.setTaxRates(r, c, i)
 	if ok then
 		afterMutate()
+		SimulationService.forceBroadcast()
 		return { ok = true, message = msg or "Taxes updated", taxRates = rates, money = EconomyService.getMoney() }
 	end
 	return { ok = false, message = msg or "Could not set taxes" }
@@ -1165,11 +1214,11 @@ bindRF(remotes.SetServiceBudgets, "SetServiceBudgets", function(player, budgets)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set budgets" }
 	end
-	if typeof(budgets) ~= "table" then
-		return { ok = false, message = "Invalid service budgets" }
+	if not PublicServiceService.setBudgets(budgets) then
+		return { ok = false, message = "Use a valid service and funding between 50% and 150%" }
 	end
-	PublicServiceService.setBudgets(budgets)
 	afterMutate()
+	SimulationService.forceBroadcast()
 	return { ok = true, message = "Budgets updated", budgets = PublicServiceService.getBudgets() }
 end)
 
@@ -1215,7 +1264,7 @@ bindRF(remotes.PaintDistrict, "PaintDistrict", function(player, cells, erase)
 end)
 
 bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, districtId, policies)
-	if typeof(districtId) ~= "string" or typeof(policies) ~= "table" then
+	if typeof(districtId) ~= "string" or #districtId == 0 or #districtId > 64 or typeof(policies) ~= "table" then
 		return { ok = false, message = "Invalid district policies" }
 	end
 	local district = DistrictService.getDistrict(districtId)
@@ -1234,8 +1283,8 @@ bindRF(remotes.SetDistrictPolicies, "SetDistrictPolicies", function(_player, dis
 			)
 		then
 			LocalEconomyService.markChange(districtId)
-			SimulationService.forceBroadcast()
 		end
+		SimulationService.forceBroadcast()
 	end
 	return result
 end)
@@ -1333,7 +1382,7 @@ bindRF(remotes.SetAutoTrade, "SetAutoTrade", function(player, enabled)
 	return { ok = true, message = if enabled then "Auto-trade on" else "Auto-trade off", autoTrade = enabled }
 end)
 
-bindRF(remotes.UpgradeCivic, "UpgradeCivic", function(player, civicId, upgradeId)
+bindRF(remotes.UpgradeCivic, "UpgradeCivic", function(player, civicId, upgradeId, enabled)
 	local gate = worldGate()
 	if gate then
 		return gate
@@ -1345,10 +1394,11 @@ bindRF(remotes.UpgradeCivic, "UpgradeCivic", function(player, civicId, upgradeId
 		or typeof(upgradeId) ~= "string"
 		or #upgradeId < 1
 		or #upgradeId > 64
+		or (enabled ~= nil and typeof(enabled) ~= "boolean")
 	then
 		return { ok = false, message = "Invalid service upgrade arguments" }
 	end
-	local result = PublicServiceService.upgradeCivic(player, civicId, upgradeId)
+	local result = PublicServiceService.upgradeCivic(player, civicId, upgradeId, enabled ~= false)
 	if result and result.ok then
 		afterMutate()
 		SimulationService.forceBroadcast()
@@ -1637,7 +1687,7 @@ end)
 bindRF(
 	remotes.PlaceRail,
 	"PlaceRail",
-	function(player, action, x, z, heading, kindOrShape, elevation, hitX, hitZ, trainModelId)
+	function(player, action, x, z, heading, kindOrShape, elevation, hitX, hitZ, trainModelId, servicePattern, stopList)
 		if not ReleaseConfig.ENABLE_TRAINS or not RailService then
 			return { ok = false, message = "Trains are disabled in this version" }
 		end
@@ -1664,7 +1714,10 @@ bindRF(
 		if action == "Segment" then
 			result = RailService.placeSegment(x, z, heading, kindOrShape, nil, elev :: number)
 		elseif action == "Chain" then
-			local exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
+			local exStr, ezStr, flagsStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+),([CD]+)$")
+			if not exStr then
+				exStr, ezStr = string.match(kindOrShape, "^(%-?%d+),(%-?%d+)$")
+			end
 			local ex = if exStr then tonumber(exStr) else nil
 			local ez = if ezStr then tonumber(ezStr) else nil
 			if
@@ -1679,7 +1732,9 @@ bindRF(
 			then
 				return { ok = false, message = "Invalid rail chain coordinates" }
 			end
-			result = RailService.placeSegmentChain(x, z, ex, ez, heading, nil, elev :: number)
+			local curved = flagsStr ~= nil and string.find(flagsStr, "C", 1, true) ~= nil
+			local doubleTrack = flagsStr ~= nil and string.find(flagsStr, "D", 1, true) ~= nil
+			result = RailService.placeSegmentChain(x, z, ex, ez, heading, nil, elev :: number, curved, doubleTrack)
 		elseif action == "Station" then
 			result = RailService.placeStation(x, z, heading, kindOrShape)
 		elseif action == "Demolish" then
@@ -1718,29 +1773,50 @@ bindRF(
 				end
 				point = Vector2.new(hitX, hitZ)
 			end
-			result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount, point, trainModelId)
+			local spawnHeading = if RailPlacementRules.VALID_HEADINGS[heading] then heading else nil
+			result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount, point, trainModelId, spawnHeading)
 		elseif action == "SwitchJunction" then
 			return RailSimulationService.toggleJunction(player)
 		elseif action == "DespawnTrain" then
 			result = RailService.despawnTrains()
 		elseif action == "GetOverview" then
-			return RailService.getOverview()
-		elseif action == "CreateLine" then
-			local anchors: { { x: number, z: number } } = {}
-			for pair in string.gmatch(kindOrShape, "[^;]+") do
-				local sx, sz = string.match(pair, "^(%-?%d+),(%-?%d+)$")
-				local ax = if sx then tonumber(sx) else nil
-				local az = if sz then tonumber(sz) else nil
-				if not ax or not az or ax < 0 or az < 0 or ax >= Config.MAP_CELLS or az >= Config.MAP_CELLS then
-					return { ok = false, message = "Invalid station stop coordinates" }
-				end
-				table.insert(anchors, { x = ax, z = az })
-				if #anchors >= 16 then
-					break
-				end
+			local overview = RailService.getOverview()
+			overview.canManage = SaveDataService.isOwner(player) or SaveDataService.areGuestsAllowedToBuild()
+			return overview
+		elseif action == "CreateLine" or action == "UpdateLine" then
+			if
+				not RailSaveRules.validLineOptions(heading, hitX, hitZ, servicePattern)
+				or (trainModelId ~= nil and typeof(trainModelId) ~= "string")
+				or x ~= 0
+				or z ~= 0
+				or elev ~= 0
+			then
+				return { ok = false, message = "Invalid rail fleet, fare or service pattern" }
 			end
-			local trainCount = math.clamp(math.floor(heading), 1, 2)
-			result = RailService.createLineFromAnchors(anchors, trainCount)
+			if action == "CreateLine" then
+				if stopList ~= nil or servicePattern ~= nil then
+					return { ok = false, message = "Unexpected line options" }
+				end
+				local anchors, reason = RailSaveRules.decodeLineStops(kindOrShape, Config.MAP_CELLS)
+				if not anchors then
+					return { ok = false, message = reason }
+				end
+				result = RailService.createLineFromAnchors(anchors, heading, hitX, hitZ, trainModelId)
+			else
+				if #kindOrShape < 1 or #kindOrShape > 40 then
+					return { ok = false, message = "Invalid rail line identifier" }
+				end
+				local stops = nil
+				if stopList ~= nil then
+					local anchors, reason = RailSaveRules.decodeLineStops(stopList, Config.MAP_CELLS)
+					if not anchors then
+						return { ok = false, message = reason }
+					end
+					stops = anchors
+				end
+				result =
+					RailService.updateLineConfig(kindOrShape, heading, hitX, hitZ, trainModelId, servicePattern, stops)
+			end
 		elseif action == "DeleteLine" then
 			if #kindOrShape < 1 or #kindOrShape > 40 then
 				return { ok = false, message = "Invalid rail line identifier" }
@@ -1944,6 +2020,9 @@ Players.PlayerAdded:Connect(ensureLeaderstats)
 task.spawn(function()
 	while true do
 		task.wait(2)
+		if #Players:GetPlayers() == 0 or (SimulationService.isWorldReady and not SimulationService.isWorldReady()) then
+			continue
+		end
 		local okCash, cashVal = pcall(function()
 			return math.floor(EconomyService.getMoney())
 		end)

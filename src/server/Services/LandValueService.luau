@@ -26,6 +26,11 @@ local GridService = require(script.Parent.GridService)
 local LandValueService = {}
 
 local avgLandValue = Config.LAND_VALUE_BASE
+local minimum, maximum = nil :: number?, nil :: number?
+
+function LandValueService.getRange(): (number?, number?)
+	return minimum, maximum
+end
 
 local function clamp100(n: number): number
 	if n ~= n or n == math.huge or n == -math.huge then
@@ -35,6 +40,7 @@ local function clamp100(n: number): number
 end
 
 function LandValueService.init()
+	minimum, maximum = nil, nil
 	avgLandValue = Config.LAND_VALUE_BASE
 	debugLog("[LandValueService] Ready")
 end
@@ -129,6 +135,7 @@ function LandValueService.updateAll(
 	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	local TourismService = require(script.Parent.TourismService)
 	local EconomicPolicyService = require(script.Parent.EconomicPolicyService)
+	local DistrictService = require(script.Parent.DistrictService)
 	local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 	local okL, LandscapingService = pcall(function()
 		return require(script.Parent.LandscapingService)
@@ -138,18 +145,22 @@ function LandValueService.updateAll(
 
 	local sum = 0
 	local count = 0
+	local low, high = 100, 0
 	for _, data in buildings do
 		local nearTransit = TransitService.hasStopNear(data.x, data.z, SimulationConfig.LAND_VALUE_TRANSIT_RADIUS)
 		local seg = RoadNetworkService.getSegmentStats(data.x, data.z)
-		-- Prefer adjacent road congestion; fall back to city-wide
+		-- Prefer worst-case adjacent road congestion (order-independent on corners); fall back to city-wide
 		local localCong = congCity
 		if not seg then
+			local maxCong: number? = nil
 			for _, n in GridUtil.neighbors4(data.x, data.z) do
 				local ns = RoadNetworkService.getSegmentStats(n.x, n.z)
-				if ns then
-					localCong = ns.congestion
-					break
+				if ns and (maxCong == nil or ns.congestion > maxCong) then
+					maxCong = ns.congestion
 				end
+			end
+			if maxCong ~= nil then
+				localCong = maxCong
 			end
 		else
 			localCong = seg.congestion
@@ -157,19 +168,29 @@ function LandValueService.updateAll(
 
 		local attractionBonus =
 			TourismService.getAttractivenessNear(data.x, data.z, EconomyConfig.LAND_ATTRACTION_RADIUS)
+		if data.zoneType == "Residential" then
+			local policyValue = EconomicPolicyService.residentialPolicy(DistrictService.getDistrictAt(data.x, data.z))
+			attractionBonus += policyValue
+		end
 		if okL and LandscapingService and LandscapingService.getGreenBonusNear then
 			attractionBonus += LandscapingService.getGreenBonusNear(data.x, data.z, 3)
 		end
 
-		-- Local industrial density raises effective pollution near this lot
+		-- Local industrial density raises effective pollution near this lot (dist 1 full, dist 2 half weight)
 		local localPollution = pollutionHint
 		if data.zoneType == "Industrial" then
 			localPollution += 0.15
 		end
-		for _, n in GridUtil.neighbors4(data.x, data.z) do
-			local nb = getBuildingAt(n.x, n.z)
-			if nb and nb.zoneType == "Industrial" then
-				localPollution += 0.08
+		for dx = -2, 2 do
+			for dz = -2, 2 do
+				if dx == 0 and dz == 0 then
+					continue
+				end
+				local nb = getBuildingAt(data.x + dx, data.z + dz)
+				if nb and nb.zoneType == "Industrial" then
+					local dist = math.max(math.abs(dx), math.abs(dz))
+					localPollution += if dist == 1 then 0.08 else 0.04
+				end
 			end
 		end
 
@@ -181,9 +202,12 @@ function LandValueService.updateAll(
 		})
 		-- Store for client pollution overlay (actual computed value)
 		data.pollutionScore = math.clamp(localPollution, -0.2, 1.5)
+		low, high = math.min(low, data.landValue), math.max(high, data.landValue)
 		sum += data.landValue
 		count += 1
 	end
+	minimum = if count > 0 then low else nil
+	maximum = if count > 0 then high else nil
 	avgLandValue = if count > 0 then clamp100(sum / count) else Config.LAND_VALUE_BASE
 	return avgLandValue
 end

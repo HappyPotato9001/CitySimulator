@@ -109,4 +109,30 @@ local h3 = rules.nextHint({
 	activeTrains = 0,
 })
 assert(string.find(h3, "2 Development Point", 1, true) ~= nil, "hint surfaces unspent dev points")
-print("PASS onboarding nextHint covers starter, utility, civic, dev-point, and transit states")
+local hPower = rules.nextHint({
+	roads = 4,
+	zones = 2,
+	homes = 1,
+	population = 4,
+	powerMissing = 1,
+	waterMissing = 0,
+	civicCount = 0,
+	devPointsAvailable = 0,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(hPower, "Power Plant", 1, true) ~= nil and string.find(hPower, "Water Tower", 1, true) == nil)
+local hWater = rules.nextHint({
+	roads = 4,
+	zones = 2,
+	homes = 1,
+	population = 4,
+	powerMissing = 0,
+	waterMissing = 1,
+	civicCount = 0,
+	devPointsAvailable = 0,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(hWater, "Water Tower", 1, true) ~= nil and string.find(hWater, "Power Plant", 1, true) == nil)
+print("PASS onboarding nextHint covers starter, power/water utility, civic, dev-point, and transit states")

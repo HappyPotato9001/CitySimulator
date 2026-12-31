@@ -1195,111 +1195,348 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 		kBody.Parent = kGui
 		kGui.Parent = boardPart
 		kiosk.Parent = plaza
-	end
 
-	-- Elevated harbor rail viaduct & 3-car animated Showcase Express Train (North edge, Z = -84)
-	do
-		local viaduct = Instance.new("Model")
-		viaduct.Name = "HarborViaduct"
+		-- Lobby Express 360 Loop Train Boarding Kiosk (East of Arrival Walk: 10.5, 16.5)
+		local txKiosk = Instance.new("Model")
+		txKiosk.Name = "LobbyExpressKiosk"
+		local exX, exZ = 10.5, 16.5
 		makePart(
-			viaduct,
-			"ViaductDeck",
-			Vector3.new(240, 1.6, 7.5),
-			Vector3.new(0, 14.0, -84),
+			txKiosk,
+			"KioskBase",
+			Vector3.new(3.8, 0.55, 1.4),
+			Vector3.new(exX, 0.275, exZ),
 			stone,
 			Enum.Material.Concrete,
 			true
 		)
-		for _, rOff in { -1.5, 1.5 } do
+		local exBoard = makePart(
+			txKiosk,
+			"KioskBoard",
+			Vector3.new(3.4, 2.8, 0.36),
+			Vector3.new(exX, 2.35, exZ),
+			darkSteel,
+			Enum.Material.Metal,
+			true
+		)
+		makePart(
+			txKiosk,
+			"KioskTop",
+			Vector3.new(3.7, 0.28, 0.65),
+			Vector3.new(exX, 3.88, exZ),
+			brass,
+			Enum.Material.Metal
+		)
+		makePart(
+			txKiosk,
+			"KioskBeacon",
+			Vector3.new(2.8, 0.14, 0.2),
+			Vector3.new(exX, 4.08, exZ),
+			Color3.fromRGB(240, 184, 72),
+			Enum.Material.Neon
+		)
+		local exGui = Instance.new("SurfaceGui")
+		exGui.Name = "ExpressDisplay"
+		exGui.Face = Enum.NormalId.Back
+		exGui.CanvasSize = Vector2.new(380, 300)
+		local exTitle = Instance.new("TextLabel")
+		exTitle.Size = UDim2.new(1, -16, 0, 56)
+		exTitle.Position = UDim2.fromOffset(8, 12)
+		exTitle.BackgroundTransparency = 1
+		exTitle.Font = Enum.Font.GothamBold
+		exTitle.TextScaled = true
+		exTitle.TextColor3 = Color3.fromRGB(240, 184, 72)
+		exTitle.Text = "LOBBY EXPRESS · 360° LOOP"
+		exTitle.Parent = exGui
+		local exBody = Instance.new("TextLabel")
+		exBody.Size = UDim2.new(1, -20, 1, -78)
+		exBody.Position = UDim2.fromOffset(10, 68)
+		exBody.BackgroundTransparency = 1
+		exBody.Font = Enum.Font.GothamMedium
+		exBody.TextScaled = true
+		exBody.TextWrapped = true
+		exBody.TextColor3 = Color3.fromRGB(232, 240, 245)
+		exBody.Text =
+			"Elevated scenic perimeter railway!\nPress E here anytime to board.\nPress Space to return to the plaza."
+		exBody.Parent = exGui
+		exGui.Parent = exBoard
+
+		local boardPrompt = Instance.new("ProximityPrompt")
+		boardPrompt.Name = "BoardLoopTrainPrompt"
+		boardPrompt.ActionText = "Ride Loop Train"
+		boardPrompt.ObjectText = "Lobby Express"
+		boardPrompt.HoldDuration = 0
+		boardPrompt.MaxActivationDistance = 12
+		boardPrompt.RequiresLineOfSight = false
+		boardPrompt.Parent = exBoard
+		txKiosk.Parent = plaza
+	end
+
+	-- Elevated 360° perimeter rail viaduct & rideable 3-car articulated Showcase Express Train
+	do
+		local viaduct = Instance.new("Model")
+		viaduct.Name = "HarborViaduct"
+		local function addViaductSpan(name: string, length: number, cf: CFrame, includeRails: boolean?)
+			local deck =
+				makePart(viaduct, name, Vector3.new(length, 1.6, 7.5), cf.Position, stone, Enum.Material.Concrete, true)
+			deck.CFrame = cf
+			if includeRails ~= false then
+				for _, rOff in { -1.5, 1.5 } do
+					local rail = makePart(
+						viaduct,
+						"ViaductRail",
+						Vector3.new(length, 0.25, 0.22),
+						cf.Position,
+						darkSteel,
+						Enum.Material.Metal
+					)
+					rail.CFrame = cf * CFrame.new(0, 0.92, rOff)
+				end
+				for _, pOff in { -3.55, 3.55 } do
+					local par = makePart(
+						viaduct,
+						"ViaductParapet",
+						Vector3.new(length, 0.9, 0.35),
+						cf.Position,
+						lightStone,
+						Enum.Material.Concrete
+					)
+					par.CFrame = cf * CFrame.new(0, 1.25, pOff)
+				end
+			end
+		end
+
+		-- Straight spans (North Z=-84, South Z=+74, East X=+90, West X=-90)
+		addViaductSpan("ViaductDeckNorth", 148, CFrame.new(0, 14.0, -84))
+		addViaductSpan("ViaductDeckSouth", 148, CFrame.new(0, 14.0, 74))
+		addViaductSpan("ViaductDeckEast", 126, CFrame.new(90, 14.0, -5) * CFrame.Angles(0, math.pi * 0.5, 0))
+		addViaductSpan("ViaductDeckWest", 126, CFrame.new(-90, 14.0, -5) * CFrame.Angles(0, math.pi * 0.5, 0))
+
+		-- 4 smooth 6-segment rounded corners (R = 18)
+		local cornerCenters = {
+			{ cx = 72, cz = -66, a0 = -math.pi * 0.5, a1 = 0 },
+			{ cx = 72, cz = 56, a0 = 0, a1 = math.pi * 0.5 },
+			{ cx = -72, cz = 56, a0 = math.pi * 0.5, a1 = math.pi },
+			{ cx = -72, cz = -66, a0 = math.pi, a1 = math.pi * 1.5 },
+		}
+		local segs = 4
+		local segLen = (0.5 * math.pi * 18) / segs + 1.1
+		for _, cc in cornerCenters do
+			for s = 0, segs - 1 do
+				local a = cc.a0 + ((s + 0.5) / segs) * (cc.a1 - cc.a0)
+				local px = cc.cx + math.cos(a) * 18
+				local pz = cc.cz + math.sin(a) * 18
+				local hx, hz = -math.sin(a), math.cos(a)
+				local yaw = math.atan2(-hz, hx)
+				addViaductSpan("ViaductCorner", segLen, CFrame.new(px, 14.0, pz) * CFrame.Angles(0, yaw, 0), false)
+			end
+		end
+
+		-- North Overlook Station canopy at (0, 14.0, -84)
+		makePart(
+			viaduct,
+			"NorthOverlookPlatform",
+			Vector3.new(36, 0.5, 4.6),
+			Vector3.new(0, 15.05, -78.2),
+			lightStone,
+			Enum.Material.Concrete,
+			true
+		)
+		makePart(
+			viaduct,
+			"NorthOverlookCanopy",
+			Vector3.new(36, 0.3, 5.2),
+			Vector3.new(0, 20.1, -78.2),
+			slate,
+			Enum.Material.Metal
+		)
+		for _, px in { -14, 0, 14 } do
 			makePart(
 				viaduct,
-				"ViaductRail",
-				Vector3.new(240, 0.25, 0.22),
-				Vector3.new(0, 14.92, -84 + rOff),
+				"StationPillar",
+				Vector3.new(0.55, 4.9, 0.55),
+				Vector3.new(px, 17.5, -76.3),
 				darkSteel,
-				Enum.Material.Metal
-			)
-		end
-		for _, pOff in { -3.55, 3.55 } do
-			makePart(
-				viaduct,
-				"ViaductParapet",
-				Vector3.new(240, 0.9, 0.35),
-				Vector3.new(0, 15.25, -84 + pOff),
-				lightStone,
-				Enum.Material.Concrete
-			)
-		end
-		for _, px in { -90, -60, -30, 0, 30, 60, 90 } do
-			makePart(
-				viaduct,
-				"ViaductPier",
-				Vector3.new(2.8, 15.4, 4.2),
-				Vector3.new(px, 5.5, -84),
-				slate,
-				Enum.Material.Concrete,
+				Enum.Material.Metal,
 				true
 			)
+		end
+
+		-- Support piers around all 4 sides
+		for _, px in { -68, -34, 0, 34, 68 } do
+			for _, pz in { -84, 74 } do
+				makePart(
+					viaduct,
+					"ViaductPier",
+					Vector3.new(2.8, 15.4, 4.2),
+					Vector3.new(px, 5.5, pz),
+					slate,
+					Enum.Material.Concrete,
+					true
+				)
+			end
+		end
+		for _, pz in { -54, -20, 14, 48 } do
+			for _, px in { -90, 90 } do
+				makePart(
+					viaduct,
+					"ViaductPier",
+					Vector3.new(4.2, 15.4, 2.8),
+					Vector3.new(px, 5.5, pz),
+					slate,
+					Enum.Material.Concrete,
+					true
+				)
+			end
 		end
 		viaduct.Parent = plaza
 
 		local train = Instance.new("Model")
 		train.Name = "ShowcaseTrain"
-		local carX = { { name = "LeadBody", x = 16 }, { name = "MidBody", x = 0 }, { name = "RearBody", x = -16 } }
+		local carSpecs = {
+			{ carName = "Car_1", bodyName = "LeadBody", x = 16.5, noseDir = 1 },
+			{ carName = "Car_2", bodyName = "MidBody", x = 0, noseDir = 0 },
+			{ carName = "Car_3", bodyName = "RearBody", x = -16.5, noseDir = -1 },
+		}
 		local leadBody: Part? = nil
-		for _, spec in carX do
+		for _, spec in carSpecs do
+			local car = Instance.new("Model")
+			car.Name = spec.carName
 			local cBody = makePart(
-				train,
-				spec.name,
-				Vector3.new(14.2, 2.8, 3.6),
-				Vector3.new(spec.x, 16.4, -84),
-				Color3.fromRGB(238, 242, 246),
-				Enum.Material.SmoothPlastic
+				car,
+				spec.bodyName,
+				Vector3.new(14.2, 0.55, 3.8),
+				Vector3.new(spec.x, 15.95, -84),
+				slate,
+				Enum.Material.Metal,
+				true
 			)
 			if not leadBody then
 				leadBody = cBody
 			end
 			makePart(
-				train,
+				car,
+				"CarBodyLower",
+				Vector3.new(14.2, 0.9, 3.7),
+				Vector3.new(spec.x, 16.45, -84),
+				Color3.fromRGB(238, 242, 246),
+				Enum.Material.SmoothPlastic,
+				true
+			)
+			makePart(
+				car,
 				"TrainStripe",
-				Vector3.new(14.24, 0.38, 3.66),
-				Vector3.new(spec.x, 15.65, -84),
+				Vector3.new(14.24, 0.34, 3.76),
+				Vector3.new(spec.x, 16.35, -84),
 				gateTeal,
 				Enum.Material.SmoothPlastic
 			)
+			for _, sideZ in { -1.78, 1.78 } do
+				local win = makePart(
+					car,
+					"TrainWindows",
+					Vector3.new(12.8, 1.25, 0.14),
+					Vector3.new(spec.x, 17.52, -84 + sideZ),
+					glassTeal,
+					Enum.Material.Glass
+				)
+				win.Transparency = 0.45
+			end
+			for _, endX in { -6.95, 6.95 } do
+				makePart(
+					car,
+					"EndBulkhead",
+					Vector3.new(0.28, 2.2, 3.6),
+					Vector3.new(spec.x + endX, 17.35, -84),
+					slate,
+					Enum.Material.Metal
+				)
+			end
 			makePart(
-				train,
-				"TrainWindows",
-				Vector3.new(12.2, 0.95, 3.64),
-				Vector3.new(spec.x, 16.75, -84),
-				glassTeal,
-				Enum.Material.Glass
-			)
-			makePart(
-				train,
+				car,
 				"TrainRoof",
-				Vector3.new(13.4, 0.35, 3.1),
-				Vector3.new(spec.x, 17.95, -84),
+				Vector3.new(14.2, 0.35, 3.7),
+				Vector3.new(spec.x, 18.32, -84),
 				slate,
-				Enum.Material.Metal
+				Enum.Material.Metal,
+				true
 			)
+			makePart(
+				car,
+				"InteriorLightStrip",
+				Vector3.new(11.6, 0.10, 0.6),
+				Vector3.new(spec.x, 18.10, -84),
+				warm,
+				Enum.Material.Neon
+			)
+			-- 2 real passenger seats inside the cabin facing +X
+			for idx, sxOff in { -2.8, 2.8 } do
+				makePart(
+					car,
+					"SeatBench_" .. tostring(idx),
+					Vector3.new(1.2, 0.45, 2.2),
+					Vector3.new(spec.x + sxOff, 16.45, -84),
+					Color3.fromRGB(48, 86, 128),
+					Enum.Material.Fabric
+				)
+				local seat = Instance.new("Seat")
+				seat.Name = "TrainSeat_" .. tostring(idx)
+				seat.Size = Vector3.new(1.1, 0.4, 1.8)
+				seat.CFrame = CFrame.new(spec.x + sxOff, 16.75, -84) * CFrame.Angles(0, -math.pi * 0.5, 0)
+				seat.Anchored = true
+				seat.CanCollide = false
+				seat.Transparency = 1
+				seat.Parent = car
+			end
+			-- Sloped bullet noses on Car_1 front (+X) & Car_3 rear (-X)
+			if spec.noseDir ~= 0 then
+				local nose = Instance.new("WedgePart")
+				nose.Name = if spec.noseDir > 0 then "BulletNoseF" else "BulletNoseR"
+				nose.Size = Vector3.new(3.6, 2.2, 2.6)
+				nose.Color = Color3.fromRGB(238, 242, 246)
+				nose.Material = Enum.Material.SmoothPlastic
+				nose.Anchored = true
+				nose.CanCollide = false
+				nose.CFrame = CFrame.new(spec.x + spec.noseDir * 8.4, 17.05, -84)
+					* CFrame.Angles(0, if spec.noseDir > 0 then -math.pi * 0.5 else math.pi * 0.5, 0)
+				nose.Parent = car
+
+				local lamp = makePart(
+					car,
+					if spec.noseDir > 0 then "Headlamp" else "Taillamp",
+					Vector3.new(0.24, 0.42, 2.0),
+					Vector3.new(spec.x + spec.noseDir * 9.72, 16.35, -84),
+					if spec.noseDir > 0 then warm else Color3.fromRGB(220, 48, 48),
+					Enum.Material.Neon
+				)
+				lamp.Transparency = 0.05
+			end
+			-- Bogies & spinning wheelsets flush on viaduct rails
+			for _, endSign in { -1, 1 } do
+				makePart(
+					car,
+					"TrainBogie",
+					Vector3.new(2.8, 0.42, 2.2),
+					Vector3.new(spec.x + endSign * 4.2, 15.58, -84),
+					darkSteel,
+					Enum.Material.Metal
+				)
+				for _, axleSign in { -1, 1 } do
+					local wheel = makePart(
+						car,
+						"TrainWheelset",
+						Vector3.new(3.55, 0.96, 0.96),
+						Vector3.new(spec.x + endSign * 4.2 + axleSign * 0.95, 15.52, -84),
+						Color3.fromRGB(168, 176, 184),
+						Enum.Material.Metal
+					)
+					wheel.Shape = Enum.PartType.Cylinder
+					wheel.CFrame = CFrame.new(spec.x + endSign * 4.2 + axleSign * 0.95, 15.52, -84)
+						* CFrame.Angles(0, math.pi / 2, 0)
+				end
+			end
+			car.PrimaryPart = cBody
+			car.Parent = train
 		end
-		makePart(
-			train,
-			"Headlamp",
-			Vector3.new(0.25, 0.45, 2.2),
-			Vector3.new(23.15, 15.8, -84),
-			warm,
-			Enum.Material.Neon
-		)
-		makePart(
-			train,
-			"Taillamp",
-			Vector3.new(0.25, 0.45, 2.2),
-			Vector3.new(-23.15, 15.8, -84),
-			Color3.fromRGB(220, 48, 48),
-			Enum.Material.Neon
-		)
 		train.PrimaryPart = leadBody
 		train.Parent = plaza
 	end
@@ -1516,8 +1753,7 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 	if resolvedParkour then
 		local courseList = if typeof(resolvedParkour.COURSES) == "table"
 			then resolvedParkour.COURSES
-			elseif typeof(resolvedParkour.PLATFORMS) == "table"
-			then {
+			elseif typeof(resolvedParkour.PLATFORMS) == "table" then {
 				{
 					id = "Skyline",
 					modelName = "MiniParkour",
@@ -1646,10 +1882,92 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 						deckMat,
 						true
 					)
-					pad.CanTouch = spec.role ~= "step"
+					pad.CanTouch = true
 					pad:SetAttribute("CourseId", course.id)
+					pad:SetAttribute("StageIndex", spec.stage)
+					pad:SetAttribute("BaseX", spec.x)
+					pad:SetAttribute("BaseY", spec.y)
+					pad:SetAttribute("BaseZ", spec.z)
+					if spec.motion then
+						pad:SetAttribute("MotionAxis", spec.motion.axis)
+						pad:SetAttribute("MotionAmp", spec.motion.amp)
+						pad:SetAttribute("MotionFreq", spec.motion.freq)
+						pad:SetAttribute("MotionPhase", spec.motion.phase)
+						trimColor = Color3.fromRGB(78, 210, 245)
+					end
+					if spec.blink then
+						pad:SetAttribute("BlinkPeriod", spec.blink.period)
+						pad:SetAttribute("BlinkDuty", spec.blink.duty)
+						pad:SetAttribute("BlinkPhase", spec.blink.phase)
+						trimColor = Color3.fromRGB(246, 128, 72)
+					end
 
-					makePart(
+					if spec.role ~= "start" then
+						local stageGui = Instance.new("SurfaceGui")
+						stageGui.Name = "StageSign"
+						stageGui.Face = Enum.NormalId.Top
+						stageGui.CanvasSize = Vector2.new(128, 128)
+						local stageLbl = Instance.new("TextLabel")
+						stageLbl.Name = "Label"
+						stageLbl.Size = UDim2.fromScale(1, 1)
+						stageLbl.BackgroundTransparency = 1
+						stageLbl.Font = Enum.Font.GothamBold
+						stageLbl.TextScaled = true
+						stageLbl.TextColor3 = if spec.role == "finish"
+							then Color3.fromRGB(244, 198, 76)
+							elseif spec.role == "checkpoint" then accent
+							else slate
+						stageLbl.Text = if spec.role == "finish"
+							then "FINISH"
+							elseif spec.role == "checkpoint" then "CP"
+							else tostring(spec.stage)
+						stageLbl.Parent = stageGui
+						stageGui.Parent = pad
+					else
+						local halfW = spec.sx * 0.45
+						makePart(
+							parkour,
+							"StartArchLeft",
+							Vector3.new(0.45, 4.4, 0.45),
+							Vector3.new(spec.x - halfW, spec.y + 2.2, spec.z),
+							darkSteel,
+							Enum.Material.Metal,
+							true
+						)
+						makePart(
+							parkour,
+							"StartArchRight",
+							Vector3.new(0.45, 4.4, 0.45),
+							Vector3.new(spec.x + halfW, spec.y + 2.2, spec.z),
+							darkSteel,
+							Enum.Material.Metal,
+							true
+						)
+						local archTop = makePart(
+							parkour,
+							"StartArchBanner",
+							Vector3.new(spec.sx, 0.85, 0.55),
+							Vector3.new(spec.x, spec.y + 4.55, spec.z),
+							accent,
+							Enum.Material.Neon
+						)
+						local archSign = Instance.new("SurfaceGui")
+						archSign.Name = "StartArchGui"
+						archSign.Face = Enum.NormalId.Front
+						archSign.CanvasSize = Vector2.new(320, 80)
+						local archTxt = Instance.new("TextLabel")
+						archTxt.Name = "Label"
+						archTxt.Size = UDim2.fromScale(1, 1)
+						archTxt.BackgroundTransparency = 1
+						archTxt.Font = Enum.Font.GothamBold
+						archTxt.TextScaled = true
+						archTxt.TextColor3 = Color3.fromRGB(20, 26, 32)
+						archTxt.Text = "START · " .. string.upper(course.id or "RUN")
+						archTxt.Parent = archSign
+						archSign.Parent = archTop
+					end
+
+					local trimPart = makePart(
 						parkour,
 						spec.id .. "_Trim",
 						Vector3.new(spec.sx + 0.16, 0.14, spec.sz + 0.16),
@@ -1657,6 +1975,9 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 						trimColor,
 						Enum.Material.Neon
 					)
+					trimPart:SetAttribute("BaseX", spec.x)
+					trimPart:SetAttribute("BaseY", spec.y - spec.sy * 0.5 + 0.09)
+					trimPart:SetAttribute("BaseZ", spec.z)
 
 					if spec.stage == 3 or spec.stage == 5 or spec.stage == 8 or spec.role == "finish" then
 						local colH = math.max(0.5, spec.y - spec.sy * 0.5)
@@ -1680,7 +2001,7 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 							darkSteel,
 							Enum.Material.Metal
 						)
-						makePart(
+						local cpBeacon = makePart(
 							parkour,
 							"CheckpointBeacon",
 							Vector3.new(1.2, 0.85, 0.2),
@@ -1688,6 +2009,17 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 							accent,
 							Enum.Material.Neon
 						)
+						local cpSparkles = Instance.new("ParticleEmitter")
+						cpSparkles.Name = "CheckpointSparkles"
+						cpSparkles.Enabled = false
+						cpSparkles.Color = ColorSequence.new(accent)
+						cpSparkles.Size = NumberSequence.new(0.28, 0.05)
+						cpSparkles.Speed = NumberRange.new(4, 9)
+						cpSparkles.Acceleration = Vector3.new(0, -10, 0)
+						cpSparkles.Lifetime = NumberRange.new(0.6, 1.1)
+						cpSparkles.Rate = 20
+						cpSparkles.SpreadAngle = Vector2.new(180, 180)
+						cpSparkles.Parent = cpBeacon
 					elseif spec.role == "finish" then
 						makePart(
 							parkour,
@@ -1770,6 +2102,46 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 			bounceFolder.Parent = plaza
 		end
 
+		-- Promenade speed boost strips
+		if typeof(resolvedParkour.SPEED_PADS) == "table" then
+			local speedFolder = Instance.new("Folder")
+			speedFolder.Name = "LobbySpeedPads"
+			for _, spec in resolvedParkour.SPEED_PADS do
+				local pad = makePart(
+					speedFolder,
+					spec.id,
+					Vector3.new(spec.sx, spec.sy, spec.sz),
+					Vector3.new(spec.x, spec.y, spec.z),
+					Color3.fromRGB(48, 188, 224),
+					Enum.Material.Neon,
+					true
+				)
+				pad.CanTouch = true
+				pad:SetAttribute("SpeedMult", spec.speedMult or 1.45)
+				pad:SetAttribute("SpeedDuration", spec.duration or 3.0)
+				makePart(
+					speedFolder,
+					spec.id .. "_Frame",
+					Vector3.new(spec.sx + 0.4, 0.14, spec.sz + 0.4),
+					Vector3.new(spec.x, spec.y - 0.05, spec.z),
+					darkSteel,
+					Enum.Material.Metal,
+					true
+				)
+				for _, offset in { -1.2, 1.2 } do
+					makePart(
+						speedFolder,
+						spec.id .. "_Chevron",
+						Vector3.new(0.55, 0.08, spec.sz * 0.72),
+						Vector3.new(spec.x + offset, spec.y + spec.sy * 0.5 + 0.03, spec.z),
+						Color3.fromRGB(245, 205, 86),
+						Enum.Material.Neon
+					)
+				end
+			end
+			speedFolder.Parent = plaza
+		end
+
 		-- Warmup hop pillars near the Welcome Arch
 		if typeof(resolvedParkour.WARMUP_PILLARS) == "table" then
 			local warmup = Instance.new("Model")
@@ -1795,6 +2167,344 @@ function LobbyPlaza.build(parent: Instance, parkourRules: any?): Model
 			end
 			warmup.Parent = plaza
 		end
+	end
+
+	-- CS2 Metropolis Master Plan Mini-City Showcase Diorama (East Crosswalk Promenade: 30, 0, 0)
+	do
+		local showcase = Instance.new("Model")
+		showcase.Name = "CityModelShowcase"
+		local sx, sz = 30, 0
+		makePart(
+			showcase,
+			"PlinthBase",
+			Vector3.new(7.4, 0.55, 7.4),
+			Vector3.new(sx, 0.275, sz),
+			stone,
+			Enum.Material.Concrete,
+			true
+		)
+		makePart(
+			showcase,
+			"PedestalBody",
+			Vector3.new(6.2, 1.85, 6.2),
+			Vector3.new(sx, 1.45, sz),
+			slate,
+			Enum.Material.SmoothPlastic,
+			true
+		)
+		makePart(
+			showcase,
+			"BrassTrim",
+			Vector3.new(6.5, 0.18, 6.5),
+			Vector3.new(sx, 2.42, sz),
+			brass,
+			Enum.Material.Metal
+		)
+		makePart(
+			showcase,
+			"DioramaDeck",
+			Vector3.new(5.8, 0.16, 5.8),
+			Vector3.new(sx, 2.55, sz),
+			Color3.fromRGB(58, 92, 72),
+			Enum.Material.SmoothPlastic
+		)
+		-- Miniature avenues & rail line
+		makePart(
+			showcase,
+			"MiniAvenueX",
+			Vector3.new(5.6, 0.06, 0.42),
+			Vector3.new(sx, 2.66, sz),
+			darkSteel,
+			Enum.Material.SmoothPlastic
+		)
+		makePart(
+			showcase,
+			"MiniAvenueZ",
+			Vector3.new(0.42, 0.06, 5.6),
+			Vector3.new(sx, 2.66, sz),
+			darkSteel,
+			Enum.Material.SmoothPlastic
+		)
+		local miniTowers = {
+			{ dx = -1.6, dz = -1.6, h = 1.9, c = glassTeal },
+			{ dx = -1.6, dz = 1.5, h = 1.2, c = Color3.fromRGB(116, 198, 134) },
+			{ dx = 1.5, dz = -1.5, h = 2.4, c = Color3.fromRGB(108, 174, 224) },
+			{ dx = 1.7, dz = 1.6, h = 1.45, c = Color3.fromRGB(236, 176, 84) },
+			{ dx = 0.0, dz = -1.8, h = 2.9, c = gateTeal },
+		}
+		for idx, mt in miniTowers do
+			makePart(
+				showcase,
+				"MiniTower_" .. tostring(idx),
+				Vector3.new(0.85, mt.h, 0.85),
+				Vector3.new(sx + mt.dx, 2.65 + mt.h * 0.5, sz + mt.dz),
+				mt.c,
+				Enum.Material.SmoothPlastic
+			)
+		end
+		local hood = makePart(
+			showcase,
+			"DisplayHood",
+			Vector3.new(5.9, 3.2, 5.9),
+			Vector3.new(sx, 4.18, sz),
+			glassTeal,
+			Enum.Material.Glass
+		)
+		hood.Transparency = 0.72
+		local plaquePart = makePart(
+			showcase,
+			"ShowcasePlaque",
+			Vector3.new(4.2, 0.72, 0.22),
+			Vector3.new(sx, 1.5, sz + 3.18),
+			darkSteel,
+			Enum.Material.Metal
+		)
+		local plaqueGui = Instance.new("SurfaceGui")
+		plaqueGui.Name = "PlaqueDisplay"
+		plaqueGui.Face = Enum.NormalId.Front
+		plaqueGui.CanvasSize = Vector2.new(320, 64)
+		local plaqueLbl = Instance.new("TextLabel")
+		plaqueLbl.Size = UDim2.fromScale(1, 1)
+		plaqueLbl.BackgroundTransparency = 1
+		plaqueLbl.Font = Enum.Font.GothamBold
+		plaqueLbl.TextScaled = true
+		plaqueLbl.TextColor3 = brass
+		plaqueLbl.Text = "METROPOLIS MASTER PLAN"
+		plaqueLbl.Parent = plaqueGui
+		plaqueGui.Parent = plaquePart
+		showcase.Parent = plaza
+	end
+
+	-- Civic Clock Tower (West Crosswalk Promenade: -36, 0, 0)
+	do
+		local tower = Instance.new("Model")
+		tower.Name = "PlazaClockTower"
+		local tx, tz = -36, 0
+		makePart(
+			tower,
+			"TowerPlinth",
+			Vector3.new(6.8, 1.2, 6.8),
+			Vector3.new(tx, 0.6, tz),
+			stone,
+			Enum.Material.Concrete,
+			true
+		)
+		makePart(
+			tower,
+			"TowerShaft",
+			Vector3.new(4.8, 18.0, 4.8),
+			Vector3.new(tx, 10.2, tz),
+			lightStone,
+			Enum.Material.Concrete,
+			true
+		)
+		local clockCore = makePart(
+			tower,
+			"ClockBelfry",
+			Vector3.new(5.2, 5.0, 5.2),
+			Vector3.new(tx, 21.7, tz),
+			slate,
+			Enum.Material.Slate,
+			true
+		)
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
+			local cGui = Instance.new("SurfaceGui")
+			cGui.Name = "ClockFace_" .. face.Name
+			cGui.Face = face
+			cGui.CanvasSize = Vector2.new(200, 200)
+			local cLbl = Instance.new("TextLabel")
+			cLbl.Size = UDim2.fromScale(1, 1)
+			cLbl.BackgroundColor3 = Color3.fromRGB(26, 34, 42)
+			cLbl.Font = Enum.Font.GothamBold
+			cLbl.TextScaled = true
+			cLbl.TextColor3 = warm
+			cLbl.Text = "12 · 3 · 6 · 9"
+			cLbl.Parent = cGui
+			cGui.Parent = clockCore
+		end
+		makePart(
+			tower,
+			"TowerCopperRoof",
+			Vector3.new(4.4, 2.2, 4.4),
+			Vector3.new(tx, 25.3, tz),
+			copper,
+			Enum.Material.Metal
+		)
+		local spireLantern = makePart(
+			tower,
+			"TowerLantern",
+			Vector3.new(1.0, 2.2, 1.0),
+			Vector3.new(tx, 27.5, tz),
+			warm,
+			Enum.Material.Neon
+		)
+		local towerGlow = Instance.new("PointLight")
+		towerGlow.Color = warm
+		towerGlow.Range = 28
+		towerGlow.Brightness = 0.75
+		towerGlow.Parent = spireLantern
+		tower.Parent = plaza
+	end
+
+	-- Parkour Hall of Fame Podium (South-West Open Courtyard: -39, 0, 19.5)
+	do
+		local podium = Instance.new("Model")
+		podium.Name = "ParkourPodium"
+		local px, pz = -39, 19.5
+		makePart(
+			podium,
+			"PodiumDeck",
+			Vector3.new(9.8, 0.35, 5.4),
+			Vector3.new(px, 0.175, pz),
+			stone,
+			Enum.Material.Concrete,
+			true
+		)
+		local stepSpecs = {
+			{ name = "GoldStep", dx = 0, h = 1.65, c = Color3.fromRGB(244, 198, 76), rank = "1" },
+			{ name = "SilverStep", dx = -2.6, h = 1.15, c = Color3.fromRGB(206, 214, 224), rank = "2" },
+			{ name = "BronzeStep", dx = 2.6, h = 0.85, c = Color3.fromRGB(198, 134, 82), rank = "3" },
+		}
+		for _, st in stepSpecs do
+			local block = makePart(
+				podium,
+				st.name,
+				Vector3.new(2.3, st.h, 2.2),
+				Vector3.new(px + st.dx, 0.35 + st.h * 0.5, pz + 0.6),
+				slate,
+				Enum.Material.Slate,
+				true
+			)
+			makePart(
+				podium,
+				st.name .. "_Cap",
+				Vector3.new(2.42, 0.16, 2.32),
+				Vector3.new(px + st.dx, 0.35 + st.h + 0.08, pz + 0.6),
+				st.c,
+				Enum.Material.Metal,
+				true
+			)
+			local rGui = Instance.new("SurfaceGui")
+			rGui.Name = "RankSign"
+			rGui.Face = Enum.NormalId.Front
+			rGui.CanvasSize = Vector2.new(96, 96)
+			local rLbl = Instance.new("TextLabel")
+			rLbl.Size = UDim2.fromScale(1, 1)
+			rLbl.BackgroundTransparency = 1
+			rLbl.Font = Enum.Font.GothamBold
+			rLbl.TextScaled = true
+			rLbl.TextColor3 = st.c
+			rLbl.Text = st.rank
+			rLbl.Parent = rGui
+			rGui.Parent = block
+		end
+		local podiumBoard = makePart(
+			podium,
+			"PodiumBoard",
+			Vector3.new(8.2, 3.8, 0.45),
+			Vector3.new(px, 3.1, pz - 1.7),
+			darkSteel,
+			Enum.Material.Metal,
+			true
+		)
+		makePart(
+			podium,
+			"PodiumBoardFrame",
+			Vector3.new(8.5, 0.25, 0.6),
+			Vector3.new(px, 5.1, pz - 1.7),
+			brass,
+			Enum.Material.Metal
+		)
+		local pGui = Instance.new("SurfaceGui")
+		pGui.Name = "PodiumDisplay"
+		pGui.Face = Enum.NormalId.Front
+		pGui.CanvasSize = Vector2.new(600, 320)
+		local pTitle = Instance.new("TextLabel")
+		pTitle.Name = "TitleLine"
+		pTitle.Size = UDim2.new(1, -24, 0, 68)
+		pTitle.Position = UDim2.fromOffset(12, 14)
+		pTitle.BackgroundTransparency = 1
+		pTitle.Font = Enum.Font.GothamBold
+		pTitle.TextScaled = true
+		pTitle.TextColor3 = Color3.fromRGB(244, 198, 76)
+		pTitle.Text = "PARKOUR HALL OF FAME"
+		pTitle.Parent = pGui
+		local pLeader = Instance.new("TextLabel")
+		pLeader.Name = "LeaderLine"
+		pLeader.Size = UDim2.new(1, -24, 1, -96)
+		pLeader.Position = UDim2.fromOffset(12, 84)
+		pLeader.BackgroundTransparency = 1
+		pLeader.Font = Enum.Font.GothamMedium
+		pLeader.TextScaled = true
+		pLeader.TextWrapped = true
+		pLeader.TextColor3 = Color3.fromRGB(235, 242, 246)
+		pLeader.Text = "Skyline: --\nHarbor: --\nSprint: --"
+		pLeader.Parent = pGui
+		pGui.Parent = podiumBoard
+		podium.Parent = plaza
+	end
+
+	-- North-East Harbor Lighthouse Beacon (108, -0.65, -104)
+	do
+		local lh = Instance.new("Model")
+		lh.Name = "HarborLighthouse"
+		local lx, lz = 108, -104
+		makePart(
+			lh,
+			"LighthouseBase",
+			Vector3.new(7.4, 2.4, 7.4),
+			Vector3.new(lx, 0.55, lz),
+			stone,
+			Enum.Material.Concrete,
+			true
+		)
+		makePart(
+			lh,
+			"LighthouseShaft",
+			Vector3.new(4.6, 16.0, 4.6),
+			Vector3.new(lx, 9.75, lz),
+			Color3.fromRGB(236, 238, 240),
+			Enum.Material.Concrete,
+			true
+		)
+		makePart(
+			lh,
+			"LighthouseStripe",
+			Vector3.new(4.78, 4.2, 4.78),
+			Vector3.new(lx, 10.5, lz),
+			terracotta,
+			Enum.Material.Concrete
+		)
+		makePart(
+			lh,
+			"LighthouseGallery",
+			Vector3.new(6.2, 0.65, 6.2),
+			Vector3.new(lx, 18.05, lz),
+			darkSteel,
+			Enum.Material.Metal
+		)
+		local lantern = makePart(
+			lh,
+			"LighthouseBeacon",
+			Vector3.new(3.2, 3.0, 3.2),
+			Vector3.new(lx, 19.85, lz),
+			warm,
+			Enum.Material.Neon
+		)
+		local beaconLight = Instance.new("PointLight")
+		beaconLight.Color = warm
+		beaconLight.Range = 42
+		beaconLight.Brightness = 0.9
+		beaconLight.Parent = lantern
+		makePart(
+			lh,
+			"LighthouseCap",
+			Vector3.new(4.0, 1.4, 4.0),
+			Vector3.new(lx, 22.0, lz),
+			terracotta,
+			Enum.Material.Metal
+		)
+		lh.Parent = plaza
 	end
 
 	-- Four spaced SpawnLocations for large multiplayer server arrivals

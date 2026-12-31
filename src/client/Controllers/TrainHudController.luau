@@ -23,8 +23,11 @@ local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 
+local Keybinds = require(script.Parent.Keybinds)
+local CameraController = require(script.Parent.CameraController)
 local PlacementController = require(script.Parent.PlacementController)
 local okEnv, EnvironmentController = pcall(require, script.Parent.EnvironmentController)
+local okGameplayMode, GameplayModeController = pcall(require, script.Parent.GameplayModeController)
 local Notify = require(script.Parent.Parent.UI.Notify)
 local RailHud = require(script.Parent.Parent.UI.RailHud)
 
@@ -61,6 +64,7 @@ type ConsistVisualState = {
 	visualLeadDist: number?,
 	visualRoute: RailGraphRules.Polyline?,
 	routeSource: StringValue?,
+	routeValue: string?,
 	doorParts: { [Model]: { BasePart } },
 	wheelParts: { [Model]: { BasePart } },
 }
@@ -110,9 +114,23 @@ local remotesRef: Remotes.RemoteMap? = nil
 local dockContextObj: GuiObject? = nil
 local lastPlacementState: PlacementController.RailPreviewState? = nil
 local drawerOpen = false
+local drawerTab: "Spawn" | "Lines" = "Spawn"
 local drawerLoading = false
+local follow: {
+	lineId: string,
+	lead: Model,
+	index: number,
+	count: number,
+	mode: string,
+	pose: typeof(CameraController.getPose()),
+	cameraType: Enum.CameraType,
+}?
+local worldPickActive = false
+local worldPickStops: { { x: number, z: number, pos: Vector3 } } = {}
+local worldPickPreviewFolder: Folder? = nil
 local lastObservedConsistCount = 0
 local cachedOverview: {
+	canManage: boolean,
 	activeTrains: number,
 	maxTrains: number,
 	stations: { RailHud.StationSummary },
@@ -121,8 +139,9 @@ local cachedOverview: {
 	isError: boolean?,
 } =
 	{
+		canManage = false,
 		activeTrains = 0,
-		maxTrains = 2,
+		maxTrains = 0,
 		stations = {},
 		lines = {},
 		message = nil,
@@ -321,12 +340,12 @@ local function ensureCabOverlay(cam: Camera)
 	limTag.Font = Theme.Font.mono
 	limTag.TextScaled = true
 	limTag.TextColor3 = Theme.Colors.textMuted
-	limTag.Text = "ATC LIM 160"
+	limTag.Text = "ATC LIM --"
 	limTag.Parent = cabSpeedScreen.LcdGui.Screen
 	cabSpeedLimLabel = limTag
 
 	cabTimsScreen = makeFramePart("TimsScreen", Vector3.new(0.62, 0.34, 0.05), Color3.fromRGB(22, 26, 34))
-	local tBody, tBar = createCabLcd(cabTimsScreen, "JR TIMS", "N · FWD", "DOORS OPEN")
+	local tBody, tBar = createCabLcd(cabTimsScreen, "TCMS", "N · FWD", "DOORS OPEN")
 	cabTimsLabel = tBody
 	cabTimsDoorBar = tBar
 
@@ -649,9 +668,12 @@ local function pushDrawerState()
 	if not hudHandle then
 		return
 	end
+	local target = follow
 	hudHandle.updateDrawer({
 		open = drawerOpen,
+		canManage = cachedOverview.canManage and (not okGameplayMode or GameplayModeController.getMode() == "Manager"),
 		loading = drawerLoading,
+		activeTab = drawerTab,
 		activeTrains = cachedOverview.activeTrains,
 		maxTrains = cachedOverview.maxTrains,
 		selectedTrainType = selectedTrainType,
@@ -659,9 +681,141 @@ local function pushDrawerState()
 		selectedCarCount = selectedCarCount,
 		stations = cachedOverview.stations,
 		lines = cachedOverview.lines,
+		worldPickActive = worldPickActive,
+		worldPickCount = #worldPickStops,
+		followTitle = if target
+			then string.format("%s · Train %d/%d", target.lineId, target.index, target.count)
+			else nil,
+		followCount = if target then target.count else 0,
 		message = cachedOverview.message,
 		isError = cachedOverview.isError,
 	})
+end
+
+local function clearWorldPickPreview()
+	if worldPickPreviewFolder then
+		worldPickPreviewFolder:Destroy()
+		worldPickPreviewFolder = nil
+	end
+end
+
+local function rebuildWorldPickPreview()
+	clearWorldPickPreview()
+	if not worldPickActive or #worldPickStops == 0 then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "RailLinePickPreview"
+	folder.Parent = Workspace
+	worldPickPreviewFolder = folder
+
+	local choice = RailModelRules.getFleetChoice(selectedModelId, selectedTrainType)
+	local col = Color3.fromRGB(choice.stripePrimary[1], choice.stripePrimary[2], choice.stripePrimary[3])
+
+	for idx, stop in worldPickStops do
+		local pPos = stop.pos + Vector3.new(0, 14, 0)
+		local marker = Instance.new("Part")
+		marker.Name = "StopPin_" .. tostring(idx)
+		marker.Size = Vector3.new(4, 1.2, 4)
+		marker.CFrame = CFrame.new(pPos)
+		marker.Color = col
+		marker.Material = Enum.Material.Neon
+		marker.Anchored = true
+		marker.CanCollide = false
+		marker.CanTouch = false
+		marker.CanQuery = false
+		marker.CastShadow = false
+		marker.Parent = folder
+
+		if idx >= 2 then
+			local prevPos = worldPickStops[idx - 1].pos + Vector3.new(0, 14, 0)
+			local delta = pPos - prevPos
+			local dist = delta.Magnitude
+			if dist > 0.5 then
+				local beam = Instance.new("Part")
+				beam.Name = "RouteBeam_" .. tostring(idx - 1)
+				beam.Size = Vector3.new(1.2, 0.7, dist)
+				beam.CFrame = CFrame.lookAt((prevPos + pPos) * 0.5, pPos)
+				beam.Color = col
+				beam.Material = Enum.Material.Neon
+				beam.Anchored = true
+				beam.CanCollide = false
+				beam.CanTouch = false
+				beam.CanQuery = false
+				beam.CastShadow = false
+				beam.Parent = folder
+			end
+		end
+	end
+end
+
+local function cancelWorldPick()
+	if not worldPickActive and #worldPickStops == 0 and worldPickPreviewFolder == nil then
+		return
+	end
+	worldPickActive = false
+	table.clear(worldPickStops)
+	clearWorldPickPreview()
+	pushDrawerState()
+end
+
+local function resolveClickedStationStop(inst: Instance?): { x: number, z: number, pos: Vector3 }?
+	local cur: Instance? = inst
+	while cur and cur ~= Workspace do
+		if cur:IsA("Model") and string.sub(cur.Name, 1, 4) == "stn:" then
+			local ax = cur:GetAttribute("StationAnchorX")
+			local az = cur:GetAttribute("StationAnchorZ")
+			if typeof(ax) == "number" and typeof(az) == "number" then
+				return { x = ax, z = az, pos = cur:GetPivot().Position }
+			end
+		end
+		cur = cur.Parent
+	end
+	return nil
+end
+
+local function encodeStops(stops: { { x: number, z: number } }): string
+	local encoded = {}
+	for _, stop in stops do
+		table.insert(encoded, string.format("%d,%d", stop.x, stop.z))
+	end
+	return table.concat(encoded, ";")
+end
+
+local function submitCreateLineStops(stops: { { x: number, z: number } })
+	if not remotesRef then
+		return
+	end
+	if #stops < 2 or #stops > 16 then
+		cachedOverview.message = "Select 2 to 16 stations to create a rail line."
+		cachedOverview.isError = true
+		pushDrawerState()
+		return
+	end
+	local encoded = encodeStops(stops)
+	local chosenModel = selectedModelId or selectedTrainType
+	local r = remotesRef :: Remotes.RemoteMap
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return r.PlaceRail:InvokeServer(
+				"CreateLine",
+				0,
+				0,
+				1,
+				encoded,
+				0,
+				selectedCarCount,
+				RailSimulationRules.DEFAULT_TICKET_PRICE,
+				chosenModel
+			)
+		end)
+		local succeeded = ok and typeof(res) == "table" and res.ok == true
+		local msg = (ok and typeof(res) == "table" and res.message) or "Could not create rail line"
+		cachedOverview.message = msg
+		cachedOverview.isError = not succeeded
+		Notify.push(msg, if succeeded then "success" else "warning")
+		TrainHudController.refreshRailOverview()
+	end)
 end
 
 local function pushPlacementState()
@@ -669,6 +823,7 @@ local function pushPlacementState()
 		return
 	end
 	local dockOpen = if dockContextObj then dockContextObj.Visible else false
+	local choice = RailModelRules.getFleetChoice(selectedModelId, selectedTrainType)
 	hudHandle.updatePlacement({
 		active = lastPlacementState.active,
 		label = lastPlacementState.label,
@@ -681,7 +836,27 @@ local function pushPlacementState()
 		valid = lastPlacementState.valid,
 		touchDraft = lastPlacementState.touchDraft,
 		dockContextOpen = dockOpen,
+		doubleTrack = lastPlacementState.doubleTrack,
+		selectedTrainName = choice.displayName,
+		selectedCarCount = selectedCarCount,
+		selectedAccent = Color3.fromRGB(choice.stripePrimary[1], choice.stripePrimary[2], choice.stripePrimary[3]),
 	})
+end
+
+local function applyTrainChoice(choiceId: string)
+	local choice = RailModelRules.getFleetChoice(choiceId, choiceId)
+	selectedTrainType = choice.trainType
+	selectedModelId = choice.modelId
+	PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
+	pushDrawerState()
+	pushPlacementState()
+end
+
+local function cycleCarCount()
+	selectedCarCount = if selectedCarCount >= RailSimulationRules.MAX_CARS_PER_TRAIN then 2 else selectedCarCount + 1
+	PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
+	pushDrawerState()
+	pushPlacementState()
 end
 
 function TrainHudController.refreshRailOverview()
@@ -697,7 +872,8 @@ function TrainHudController.refreshRailOverview()
 		drawerLoading = false
 		if ok and typeof(res) == "table" and res.ok then
 			cachedOverview.activeTrains = res.activeTrains or 0
-			cachedOverview.maxTrains = res.maxTrains or 2
+			cachedOverview.maxTrains = res.maxTrains or 0
+			cachedOverview.canManage = res.canManage == true
 			cachedOverview.stations = res.stations or {}
 			cachedOverview.lines = res.lines or {}
 			cachedOverview.isError = false
@@ -709,17 +885,141 @@ function TrainHudController.refreshRailOverview()
 	end)
 end
 
-function TrainHudController.toggleRailLinesDrawer()
+local function stopFollowing()
+	local old = follow
+	if not old then
+		return
+	end
+	follow = nil
+	if old.mode == "Manager" then
+		CameraController.applyPose(old.pose)
+	elseif
+		Workspace.CurrentCamera
+		and GameplayModeController.getMode() == "Citizen"
+		and not player:GetAttribute("RidingTrainId")
+	then
+		Workspace.CurrentCamera.CameraType = old.cameraType
+	end
+end
+
+-- Spectating only moves the local camera. Boarding and driving still require
+-- being physically at a stopped train through the normal server checks.
+local function followTrain(lineId: string)
+	local mode = if okGameplayMode then GameplayModeController.getMode() else nil
+	local camera = Workspace.CurrentCamera
+	if (mode ~= "Manager" and mode ~= "Citizen") or player:GetAttribute("RidingTrainId") or not camera then
+		Notify.push("Switch to Manager or Citizen to follow a train.", "warning")
+		return
+	end
+	local candidates: { ActiveConsistRef } = {}
+	for _, item in collectActiveConsists() do
+		if item.lead:GetAttribute("TrainLineId") == lineId and item.lead.PrimaryPart then
+			table.insert(candidates, item)
+		end
+	end
+	if #candidates == 0 then
+		stopFollowing()
+		Notify.push("No active train is visible on this line yet.", "warning")
+		TrainHudController.refreshRailOverview()
+		return
+	end
+	table.sort(candidates, function(a, b)
+		return a.id < b.id
+	end)
+	local old = follow
+	local index = 1
+	if old then
+		for i, item in candidates do
+			if item.lead == old.lead then
+				index = i % #candidates + 1
+				break
+			end
+		end
+	else
+		PlacementController.setTool("None")
+		cancelWorldPick()
+	end
+	local lead = candidates[index].lead
+	follow = {
+		lineId = lineId,
+		lead = lead,
+		index = index,
+		count = #candidates,
+		mode = mode,
+		pose = if old then old.pose else CameraController.getPose(),
+		cameraType = if old then old.cameraType else camera.CameraType,
+	}
+	if mode == "Manager" then
+		local pose = CameraController.getPose()
+		pose.distance = math.min(pose.distance, 138)
+		CameraController.applyPose(pose)
+	else
+		camera.CameraType = Enum.CameraType.Scriptable
+	end
+	pushDrawerState()
+end
+
+function TrainHudController.closeRailLinesDrawer()
+	stopFollowing()
+	drawerOpen = false
+	cancelWorldPick()
+	pushDrawerState()
+	pushPlacementState()
+end
+
+function TrainHudController.toggleRailLinesDrawer(tab: ("Spawn" | "Lines")?)
 	if not ReleaseConfig.ENABLE_TRAINS or not hudHandle then
 		return
 	end
-	drawerOpen = not drawerOpen
+	stopFollowing()
+	if tab ~= nil then
+		if drawerOpen and drawerTab == tab then
+			drawerOpen = false
+		else
+			drawerOpen = true
+			drawerTab = tab
+		end
+	else
+		drawerOpen = not drawerOpen
+	end
+	cachedOverview.message = nil
+	cachedOverview.isError = false
+	if not drawerOpen then
+		TrainHudController.closeRailLinesDrawer()
+	else
+		pushDrawerState()
+		TrainHudController.refreshRailOverview()
+	end
+end
+
+function TrainHudController.openRailLinesDrawer(tab: ("Spawn" | "Lines")?)
+	if not ReleaseConfig.ENABLE_TRAINS or not hudHandle then
+		return
+	end
+	stopFollowing()
+	drawerOpen = true
+	drawerTab = tab or "Spawn"
 	cachedOverview.message = nil
 	cachedOverview.isError = false
 	pushDrawerState()
-	if drawerOpen then
-		TrainHudController.refreshRailOverview()
+	TrainHudController.refreshRailOverview()
+end
+
+function TrainHudController.beginTrainPlacement()
+	drawerOpen = false
+	cancelWorldPick()
+	pushDrawerState()
+	if
+		okGameplayMode
+		and GameplayModeController
+		and GameplayModeController.getMode
+		and GameplayModeController.requestMode
+		and GameplayModeController.getMode() ~= "Manager"
+	then
+		GameplayModeController.requestMode("Manager")
 	end
+	PlacementController.selectTrainSpawn(selectedTrainType, selectedCarCount, selectedModelId)
+	Notify.push("Click any rail track or station to place your train.", "info")
 end
 
 local function refreshTrainHud()
@@ -812,6 +1112,19 @@ local function refreshTrainHud()
 	local junctionBranch = if lead and typeof(lead:GetAttribute("TrainJunctionBranch")) == "string"
 		then lead:GetAttribute("TrainJunctionBranch") :: string
 		else "Straight"
+	local passengerCount = if lead and typeof(lead:GetAttribute("TrainPassengers")) == "number"
+		then lead:GetAttribute("TrainPassengers") :: number
+		else 0
+	local stopFractions: { number } = {}
+	local rawFracs = if lead then lead:GetAttribute("TrainStopFractions") else nil
+	if typeof(rawFracs) == "string" and rawFracs ~= "" then
+		for token in string.gmatch(rawFracs, "[^,]+") do
+			local num = tonumber(token)
+			if num then
+				table.insert(stopFractions, num)
+			end
+		end
+	end
 
 	if riding and driving then
 		local _, _, notchLabel = RailDriverRules.notchToControls(notch)
@@ -847,6 +1160,8 @@ local function refreshTrainHud()
 			endLabel = endLabel,
 			junctionAhead = junctionAhead,
 			junctionBranch = junctionBranch,
+			stopFractions = stopFractions,
+			passengers = passengerCount,
 		})
 		hudHandle.updatePassenger({
 			visible = false,
@@ -855,6 +1170,8 @@ local function refreshTrainHud()
 			doorsOpen = doorsOpen,
 			doorSide = doorSide,
 			camMode = camMode,
+			kmh = RailDriverRules.speedToKmh(spd),
+			passengers = passengerCount,
 		})
 		hudHandle.updateBoardPrompt({
 			visible = false,
@@ -902,6 +1219,8 @@ local function refreshTrainHud()
 			doorsOpen = doorsOpen,
 			doorSide = doorSide,
 			camMode = camMode,
+			kmh = RailDriverRules.speedToKmh(spd),
+			passengers = passengerCount,
 		})
 		hudHandle.updateBoardPrompt({
 			visible = false,
@@ -974,7 +1293,7 @@ local function refreshTrainHud()
 		end
 	end
 	hudHandle.updateBoardPrompt({
-		visible = showBoard,
+		visible = showBoard and not follow and not drawerOpen,
 		hasDriver = hasDriver,
 		busy = boardingBusy,
 		trainName = trainName,
@@ -1158,21 +1477,13 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onExitTrain = exitTrain,
 		onToggleJunction = toggleJunction,
 		onSelectTrainModel = function(choice: string)
-			if choice == "Subway" or choice == "Freight" then
-				selectedTrainType = choice
-				selectedModelId = nil
-			else
-				local model = RailModelRules.getTrainModel(choice)
-				selectedModelId = model.id
-				selectedTrainType = if model.category == "Commuter" then "Commuter" else "Express"
-			end
-			PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
-			pushDrawerState()
+			applyTrainChoice(choice)
 		end,
 		onSelectCarCount = function(count: number)
 			selectedCarCount = math.clamp(math.round(count), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
 			PlacementController.syncTrainSpawnChoice(selectedTrainType, selectedCarCount, selectedModelId)
 			pushDrawerState()
+			pushPlacementState()
 		end,
 		onBoardTrain = boardTrain,
 		onRotateRail = function()
@@ -1181,6 +1492,9 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onElevStep = function(delta)
 			PlacementController.stepRailElevation(delta)
 		end,
+		onToggleDoubleTrack = function()
+			PlacementController.toggleDoubleTrack()
+		end,
 		onConfirmRailTouch = function()
 			PlacementController.confirmRailTouch()
 		end,
@@ -1188,16 +1502,46 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			PlacementController.cancelRailTouch()
 		end,
 		onToggleLinesDrawer = function()
-			TrainHudController.toggleRailLinesDrawer()
+			if
+				lastPlacementState ~= nil
+				and lastPlacementState.active
+				and lastPlacementState.action == "SpawnTrain"
+			then
+				TrainHudController.toggleRailLinesDrawer("Spawn")
+			else
+				TrainHudController.toggleRailLinesDrawer("Lines")
+			end
+		end,
+		onCloseDrawer = TrainHudController.closeRailLinesDrawer,
+		onSwitchDrawerTab = function(tab: "Spawn" | "Lines")
+			drawerTab = tab
+			if tab ~= "Lines" then
+				cancelWorldPick()
+			end
+			pushDrawerState()
 		end,
 		onRefreshOverview = function()
-			TrainHudController.refreshRailOverview()
+			local target = follow
+			if target then
+				followTrain(target.lineId)
+			else
+				TrainHudController.refreshRailOverview()
+			end
 		end,
+		onFollowTrain = followTrain,
 		onSpawnTrain = function()
-			drawerOpen = false
-			pushDrawerState()
-			PlacementController.selectTrainSpawn(selectedTrainType, selectedCarCount, selectedModelId)
-			Notify.push("Click the track where you want the cab to spawn.", "info")
+			TrainHudController.beginTrainPlacement()
+		end,
+		onSpawnTrainWithModel = function(choiceId: string)
+			applyTrainChoice(choiceId)
+			TrainHudController.beginTrainPlacement()
+		end,
+		onCycleTrainModel = function(delta: number)
+			local nextChoice = RailModelRules.cycleFleetChoice(selectedModelId, selectedTrainType, delta)
+			applyTrainChoice(nextChoice.id)
+		end,
+		onCycleCarCount = function()
+			cycleCarCount()
 		end,
 		onDespawnTrains = function()
 			task.spawn(function()
@@ -1212,26 +1556,63 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			end)
 		end,
 		onCreateLine = function(stops)
-			if #stops < 2 then
-				cachedOverview.message = "Select at least 2 stations to create a rail line."
-				cachedOverview.isError = true
-				pushDrawerState()
+			submitCreateLineStops(stops)
+		end,
+		onToggleWorldLinePick = function()
+			if worldPickActive then
+				cancelWorldPick()
 				return
 			end
-			local encoded = {}
-			for _, stop in stops do
-				table.insert(encoded, string.format("%d,%d", stop.x, stop.z))
+			PlacementController.setTool("None")
+			worldPickActive = true
+			table.clear(worldPickStops)
+			cachedOverview.message = "Click 2+ stations in the world, then press Enter or Create."
+			cachedOverview.isError = false
+			rebuildWorldPickPreview()
+			pushDrawerState()
+		end,
+		onConfirmWorldLinePick = function()
+			local stops: { { x: number, z: number } } = {}
+			for _, stop in worldPickStops do
+				table.insert(stops, { x = stop.x, z = stop.z })
 			end
+			cancelWorldPick()
+			submitCreateLineStops(stops)
+		end,
+		onUpdateLine = function(lineId, trainCount, carCount, ticketPrice, trainModelId, pattern, stops)
+			local stopList = if stops then encodeStops(stops) else nil
+			drawerLoading = true
+			pushDrawerState()
 			task.spawn(function()
 				local ok, res = pcall(function()
-					return remotes.PlaceRail:InvokeServer("CreateLine", 0, 0, 1, table.concat(encoded, ";"), 0)
+					return remotes.PlaceRail:InvokeServer(
+						"UpdateLine",
+						0,
+						0,
+						trainCount,
+						lineId,
+						0,
+						carCount,
+						ticketPrice,
+						trainModelId,
+						pattern,
+						stopList
+					)
 				end)
 				local succeeded = ok and typeof(res) == "table" and res.ok == true
-				local msg = (ok and typeof(res) == "table" and res.message) or "Could not create rail line"
+				local msg = (ok and typeof(res) == "table" and res.message) or "Could not update rail line"
 				cachedOverview.message = msg
 				cachedOverview.isError = not succeeded
 				Notify.push(msg, if succeeded then "success" else "warning")
-				TrainHudController.refreshRailOverview()
+				if succeeded then
+					if hudHandle then
+						hudHandle.closeLineEditor()
+					end
+					TrainHudController.refreshRailOverview()
+				else
+					drawerLoading = false
+					pushDrawerState()
+				end
 			end)
 		end,
 		onDeleteLine = function(lineId)
@@ -1243,6 +1624,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				local msg = (ok and typeof(res) == "table" and res.message) or "Could not remove line"
 				cachedOverview.message = msg
 				cachedOverview.isError = not succeeded
+				Notify.push(msg, if succeeded then "success" else "warning")
 				TrainHudController.refreshRailOverview()
 			end)
 		end,
@@ -1257,16 +1639,80 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 
 	PlacementController.onRailPreviewChanged(function(state)
 		lastPlacementState = state
+		if worldPickActive and state.tool ~= "None" then
+			cancelWorldPick()
+		end
 		pushPlacementState()
 	end)
 	lastPlacementState = PlacementController.getRailPreviewState()
 	pushPlacementState()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or UserInputService:GetFocusedTextBox() then
+		if processed or Keybinds.isCapturing() or UserInputService:GetFocusedTextBox() then
 			return
 		end
 		if player:GetAttribute("RidingTrainId") == nil then
+			if follow and input.KeyCode == Enum.KeyCode.Escape then
+				TrainHudController.closeRailLinesDrawer()
+				return
+			end
+			if worldPickActive then
+				if input.KeyCode == Enum.KeyCode.Escape then
+					cancelWorldPick()
+					return
+				elseif input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+					local stops: { { x: number, z: number } } = {}
+					for _, stop in worldPickStops do
+						table.insert(stops, { x = stop.x, z = stop.z })
+					end
+					cancelWorldPick()
+					submitCreateLineStops(stops)
+					return
+				elseif
+					input.UserInputType == Enum.UserInputType.MouseButton1
+					or input.UserInputType == Enum.UserInputType.Touch
+				then
+					local cam = Workspace.CurrentCamera
+					if cam then
+						local ray = cam:ViewportPointToRay(input.Position.X, input.Position.Y)
+						local hit = Workspace:Raycast(ray.Origin, ray.Direction * 1400)
+						local stn = resolveClickedStationStop(if hit then hit.Instance else nil)
+						if stn then
+							local removedAt: number? = nil
+							for idx, existing in worldPickStops do
+								if existing.x == stn.x and existing.z == stn.z then
+									removedAt = idx
+									break
+								end
+							end
+							if removedAt then
+								table.remove(worldPickStops, removedAt)
+							elseif #worldPickStops >= 16 then
+								Notify.push("A line can have up to 16 stations.", "warning")
+								return
+							else
+								table.insert(worldPickStops, stn)
+							end
+							rebuildWorldPickPreview()
+							pushDrawerState()
+							return
+						end
+					end
+				end
+			end
+			if
+				lastPlacementState ~= nil
+				and lastPlacementState.active
+				and lastPlacementState.action == "SpawnTrain"
+			then
+				if input.KeyCode == Enum.KeyCode.LeftBracket then
+					local prevChoice = RailModelRules.cycleFleetChoice(selectedModelId, selectedTrainType, -1)
+					applyTrainChoice(prevChoice.id)
+				elseif input.KeyCode == Enum.KeyCode.RightBracket then
+					local nextChoice = RailModelRules.cycleFleetChoice(selectedModelId, selectedTrainType, 1)
+					applyTrainChoice(nextChoice.id)
+				end
+			end
 			return
 		end
 		if camMode == "Orbit" then
@@ -1278,9 +1724,9 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				orbitTouchInput = input
 			end
 		end
-		if input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.F then
+		if input.KeyCode == Enum.KeyCode.ButtonB or Keybinds.matches("interact", input.KeyCode) then
 			exitTrain()
-		elseif input.KeyCode == Enum.KeyCode.V then
+		elseif Keybinds.matches("perspective", input.KeyCode) then
 			toggleView()
 		elseif player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true then
 			if input.KeyCode == Enum.KeyCode.W or input.KeyCode == Enum.KeyCode.Up then
@@ -1303,7 +1749,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				toggleJunction()
 			elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
-			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode.H then
+			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
 				hornQueued = true
 			end
 		end
@@ -1386,12 +1832,12 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			cam.CameraType = Enum.CameraType.Scriptable
 			local reduced = Theme.isReducedMotion()
 			local speedRatio = math.clamp(spd / math.max(24, spdLim), 0, 1)
-			local absRatio = math.clamp(spd / 76, 0, 1)
+			local absRatio = math.clamp(spd / 114, 0, 1)
 			local sense = math.max(speedRatio * 0.65, absRatio)
 			local targetFov = if reduced
 				then BASE_FOV
-				elseif camMode == "Cab" and driving then BASE_FOV + 18 * (sense ^ 1.15)
-				else BASE_FOV + 10 * sense
+				elseif camMode == "Cab" and driving then BASE_FOV + 22 * (sense ^ 1.1)
+				else BASE_FOV + 14 * sense
 			currentFov += (targetFov - currentFov) * math.clamp(dt * 6, 0, 1)
 			cam.FieldOfView = currentFov
 
@@ -1400,8 +1846,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				applyHiddenCabModel(cabTargetCar)
 				local camPos = (cabFwd * CFrame.new(0, 1.8, noseZ)).Position
 				local camCf = CFrame.lookAt(camPos, camPos + cabFwd.LookVector, Vector3.yAxis)
-				if not reduced and spd > 10 then
-					local intensity = math.clamp((spd - 10) / 65, 0, 1) ^ 1.3
+				if not reduced and spd > 12 then
+					local intensity = math.clamp((spd - 12) / 95, 0, 1) ^ 1.2
 					local now = os.clock()
 					local bobY = (math.sin(now * 28) * 0.018 + math.sin(now * 7.5) * 0.014) * intensity
 					local swayX = math.sin(now * 11.3) * 0.014 * intensity
@@ -1462,8 +1908,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		local riding = player:GetAttribute("RidingTrainId") ~= nil
 		local driving = player:GetAttribute("DrivingTrain") == true or player:GetAttribute("IsTrainDriver") == true
 		if riding then
-			drawerOpen = false
-			pushDrawerState()
+			TrainHudController.closeRailLinesDrawer()
 			if driving then
 				local lead = findActiveTrains()
 				local curDir = if lead then lead:GetAttribute("TrainDirection") :: number? else nil
@@ -1487,19 +1932,42 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	player:GetAttributeChangedSignal("DrivingTrain"):Connect(refreshVisibility)
 	player:GetAttributeChangedSignal("IsTrainDriver"):Connect(refreshVisibility)
 	player.CharacterAdded:Connect(function()
+		if follow then
+			TrainHudController.closeRailLinesDrawer()
+		end
 		if player:GetAttribute("RidingTrainId") == nil then
 			restoreCamera()
 		end
 	end)
 	playerGui:GetAttributeChangedSignal("GameplayMode"):Connect(function()
-		if playerGui:GetAttribute("GameplayMode") ~= "Manager" and drawerOpen then
-			drawerOpen = false
-			pushDrawerState()
+		if drawerOpen then
+			TrainHudController.closeRailLinesDrawer()
 		end
 	end)
 	refreshVisibility()
 
 	RunService:BindToRenderStep("TrainConsistMotion", Enum.RenderPriority.Camera.Value - 1, function(dt)
+		local watched = follow
+		if watched then
+			local camera = Workspace.CurrentCamera
+			if
+				not watched.lead.Parent
+				or not watched.lead.PrimaryPart
+				or not camera
+				or not cityHud.Parent
+				or PlacementController.getTool() ~= "None"
+			then
+				TrainHudController.closeRailLinesDrawer()
+			else
+				local center = watched.lead.PrimaryPart.Position
+				if watched.mode == "Manager" then
+					CameraController.focusOn(center)
+				else
+					camera.CFrame = CFrame.lookAt(center + Vector3.new(52, 30, 54), center)
+					camera.Focus = CFrame.new(center)
+				end
+			end
+		end
 		local activeConsists = collectActiveConsists()
 		local seenLeads: { [Model]: boolean } = {}
 		local ridingAttr = player:GetAttribute("RidingTrainId")
@@ -1519,14 +1987,16 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 						visualLeadDist = nil,
 						visualRoute = nil,
 						routeSource = nil,
+						routeValue = nil,
 						doorParts = {},
 						wheelParts = {},
 					}
 					consistVisuals[lead] = state
 				end
-				if route ~= state.routeSource then
+				if route ~= state.routeSource or route.Value ~= state.routeValue then
 					state.visualRoute = RailGraphRules.buildPolyline(HttpService:JSONDecode(route.Value))
 					state.routeSource = route
+					state.routeValue = route.Value
 					table.clear(state.doorParts)
 					table.clear(state.wheelParts)
 					state.visualLeadDist = nil
@@ -1567,7 +2037,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 						then (if lead:GetAttribute("TrainDoorsOpen") == true then 1 else 0)
 						elseif typeof(rawDoorProg) == "number" then rawDoorProg
 						else (if lead:GetAttribute("TrainDoorsOpen") == true then 1 else 0)
-					local side = if lead:GetAttribute("TrainDoorSide") == "Left" then -1 else 1
+					local doorSideAttr = lead:GetAttribute("TrainDoorSide")
+					local side = if doorSideAttr == "Both" then 0 elseif doorSideAttr == "Left" then -1 else 1
 					for _, car in children do
 						local index = car:GetAttribute("ConsistIndex")
 						if car:IsA("Model") and typeof(index) == "number" and distances[index] and car.PrimaryPart then
@@ -1576,6 +2047,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 								else RailSimulationRules.TRAILER_HALF_WHEELBASE
 							local pose = RailPose.carCFrame(poly, distances[index], half)
 							local isRev = car:GetAttribute("ReverseOriented") == true
+							local isTrailer = car.Name == "RailTrailerCar"
+								and car:GetAttribute("TrainStyle") ~= "Freight"
 							reverseOriented[index] = isRev
 							if isRev then
 								pose *= CFrame.Angles(0, math.pi, 0)
@@ -1597,7 +2070,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 								state.doorParts[car] = panels
 								state.wheelParts[car] = wheels
 							end
-							local targetSide = if isRev then -side else side
+							local targetSide = if side == 0 then 0 elseif isRev then -side else side
 							for _, panel in state.doorParts[car] do
 								local dSide = panel:GetAttribute("DoorSide")
 								local x, y, z =
@@ -1610,12 +2083,31 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 									and typeof(y) == "number"
 									and typeof(z) == "number"
 								then
-									local openAmt = if dSide == targetSide then doorProg else 0
+									local openThisSide = (targetSide == 0) or (dSide == targetSide)
+									local openAmt = if openThisSide then doorProg else 0
 									local slideAttr = panel:GetAttribute("SlideDelta")
-									local zSlide = if typeof(slideAttr) == "number"
-										then openAmt * slideAttr
-										else math.sign(z) * openAmt * 3.4
-									panel.CFrame = pose * CFrame.new(x - dSide * openAmt * 0.14, y, z + zSlide)
+									local slideDelta = if typeof(slideAttr) == "number"
+										then slideAttr
+										else math.sign(z) * 1.75
+									local doorModeAttr = panel:GetAttribute("DoorMode")
+									local doorMode = if typeof(doorModeAttr) == "string" then doorModeAttr else nil
+									local xShift, zSlide = RailSimulationRules.doorLeafOffsets(
+										openAmt,
+										dSide,
+										slideDelta,
+										doorMode,
+										isTrailer
+									)
+									panel.CFrame = pose * CFrame.new(x + xShift, y, z + zSlide)
+									if
+										isTrailer
+										and (
+											string.sub(panel.Name, 1, 9) == "DoorLeft_"
+											or string.sub(panel.Name, 1, 10) == "DoorRight_"
+										)
+									then
+										panel.CanCollide = RailSimulationRules.isDoorCollidable(openAmt)
+									end
 								end
 							end
 							if not reduced then

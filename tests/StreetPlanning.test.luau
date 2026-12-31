@@ -19,6 +19,26 @@ x, z, label = rules.snap(7, 3, degreeAt)
 assert(x == 7 and z == 3 and label == nil)
 assert(rules.approach(6, 4, 5, 4) == "West" and rules.approach(6, 4, 6, 5) == "South")
 
+for _, example in
+	{
+		{ 6, 5, 90, false, 6, 0 },
+		{ 6, -5, 45, false, 6, -6 },
+		{ -7, 1, 45, true, -8, 0 },
+		{ 3, 8, 0, true, 4, 8 },
+		{ 5, 2, 0, false, 5, 2 },
+		{ 0, 0, 90, false, 0, 0 },
+	}
+do
+	local ex, ez = rules.endpoint(10, 10, 10 + example[1], 10 + example[2], example[3], example[4])
+	assert(ex == 10 + example[5] and ez == 10 + example[6])
+	local cells = rules.path(10, 10, ex, ez)
+	assert(cells[#cells].x == ex and cells[#cells].z == ez)
+	for i = 2, #cells do
+		assert(math.abs(cells[i].x - cells[i - 1].x) + math.abs(cells[i].z - cells[i - 1].z) == 1)
+	end
+end
+assert(rules.measure(2, 3, 5, 7, 4) == "20.0 m  ·  5.0 cells  ·  53°")
+
 local roads = { ["4,4"] = "Street", ["9,9"] = "Pedestrian" }
 local parking = {}
 local city = rb.Instance.new("Folder")

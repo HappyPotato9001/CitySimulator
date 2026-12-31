@@ -14,6 +14,7 @@ end
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CityDemandRules = require(ReplicatedStorage.Shared.CityDemandRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local SimulationConfig = require(ReplicatedStorage.Shared.SimulationConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -175,13 +176,13 @@ function DemandService.compute(
 	local vacancyPenalty = vacancyRatio * Config.DEMAND_RES_VACANCY_PENALTY
 	local emptyCityBonus = if agg.buildingCount == 0 then 25 else 0
 	local happinessBonus = (happiness / 100) * Config.DEMAND_RES_HAPPINESS_WEIGHT
-	local resTaxPenalty = math.max(0, taxRates.residential - 8) * Config.DEMAND_RES_TAX_PENALTY
+	local resTax = CityDemandRules.taxFactor("Residential", taxRates.residential, Config.DEMAND_RES_TAX_PENALTY)
 
 	local rawRes = Config.DEMAND_BASE
 		+ housingPressure
 		- vacancyPenalty
 		+ happinessBonus
-		- resTaxPenalty
+		+ resTax.delta
 		+ emptyCityBonus
 		- utilPenalty * 0.6
 		- roadPenalty
@@ -197,7 +198,7 @@ function DemandService.compute(
 	pushFactor(resFactors, "Housing pressure", housingPressure)
 	pushFactor(resFactors, "Vacancy", -vacancyPenalty)
 	pushFactor(resFactors, "Happiness", happinessBonus)
-	pushFactor(resFactors, "Residential tax", -resTaxPenalty)
+	pushFactor(resFactors, resTax.label, resTax.delta)
 	pushFactor(resFactors, "Utilities", -utilPenalty * 0.6)
 	pushFactor(resFactors, "Road access", -roadPenalty)
 	pushFactor(resFactors, "Unemployment", -unempResPenalty)
@@ -216,7 +217,7 @@ function DemandService.compute(
 		reasons.residential = "Unemployment reducing desire to move in"
 	elseif utilPenalty > 5 then
 		reasons.residential = "Utility shortages cooling residential demand"
-	elseif resTaxPenalty > 5 then
+	elseif resTax.delta < -5 then
 		reasons.residential = "High residential taxes cooling demand"
 	elseif emptyCityBonus > 0 then
 		reasons.residential = "New city — soft residential demand"
@@ -232,13 +233,13 @@ function DemandService.compute(
 	local workerSupport = safeDiv(agg.totalJobsFilled, math.max(agg.availableWorkers, 1))
 	local workerBonus = math.clamp(workerSupport, 0, 1) * Config.DEMAND_COM_WORKER_BONUS
 	local comEmptyBonus = if agg.population > 0 and agg.commercialJobCapacity == 0 then 30 else 0
-	local comTaxPenalty = math.max(0, taxRates.commercial - 8) * Config.DEMAND_COM_TAX_PENALTY
+	local comTax = CityDemandRules.taxFactor("Commercial", taxRates.commercial, Config.DEMAND_COM_TAX_PENALTY)
 
 	local rawCom = Config.DEMAND_BASE
 		+ popPressure
 		- comVacancyPenalty
 		+ workerBonus
-		- comTaxPenalty
+		+ comTax.delta
 		+ comEmptyBonus
 		- utilPenalty * 0.5
 		- congPenalty
@@ -255,7 +256,7 @@ function DemandService.compute(
 	pushFactor(comFactors, "Customer pressure", popPressure)
 	pushFactor(comFactors, "Shop vacancy", -comVacancyPenalty)
 	pushFactor(comFactors, "Workers employed", workerBonus)
-	pushFactor(comFactors, "Commercial tax", -comTaxPenalty)
+	pushFactor(comFactors, comTax.label, comTax.delta)
 	pushFactor(comFactors, "Congestion", -congPenalty)
 	pushFactor(comFactors, "Education", eduBonusCom)
 	pushFactor(comFactors, "Goods shortage", -shortagePenalty)
@@ -266,7 +267,9 @@ function DemandService.compute(
 	pushFactor(comFactors, "City policies & tech", polCom)
 	factors.commercial = comFactors
 
-	if shortagePenalty > 4 then
+	if comTax.delta < -5 then
+		reasons.commercial = "High commercial taxes discourage shops"
+	elseif shortagePenalty > 4 then
 		reasons.commercial = "Goods shortage hurting retail"
 	elseif comVacancyRatio > 0.45 and agg.commercialJobCapacity > 0 then
 		reasons.commercial = "Too many vacant shop jobs"
@@ -293,12 +296,12 @@ function DemandService.compute(
 	end
 	local jobNeedScore = math.clamp(jobNeed, 0, 1) * Config.DEMAND_IND_JOB_NEED_WEIGHT
 	local indEmptyBonus = if agg.availableWorkers > 4 and agg.industrialJobCapacity == 0 then 28 else 0
-	local indTaxPenalty = math.max(0, taxRates.industrial - 8) * Config.DEMAND_IND_TAX_PENALTY
+	local indTax = CityDemandRules.taxFactor("Industrial", taxRates.industrial, Config.DEMAND_IND_TAX_PENALTY)
 
 	local rawInd = Config.DEMAND_BASE
 		+ jobNeedScore
 		- indVacancyPenalty
-		- indTaxPenalty
+		+ indTax.delta
 		+ indEmptyBonus
 		- utilPenalty * 0.7
 		- roadPenalty * 0.5
@@ -310,7 +313,7 @@ function DemandService.compute(
 	local indFactors: { Types.DemandFactor } = {}
 	pushFactor(indFactors, "Job need", jobNeedScore)
 	pushFactor(indFactors, "Factory vacancy", -indVacancyPenalty)
-	pushFactor(indFactors, "Industrial tax", -indTaxPenalty)
+	pushFactor(indFactors, indTax.label, indTax.delta)
 	pushFactor(indFactors, "Utilities", -utilPenalty * 0.7)
 	pushFactor(indFactors, "Road access", -roadPenalty * 0.5)
 	pushFactor(indFactors, "Education", eduBonusInd)
@@ -318,7 +321,9 @@ function DemandService.compute(
 	pushFactor(indFactors, "Specialization", specInd)
 	factors.industrial = indFactors
 
-	if indVacancyRatio > 0.4 and agg.industrialJobCapacity > 0 then
+	if indTax.delta < -5 then
+		reasons.industrial = "High industrial taxes discourage factories"
+	elseif indVacancyRatio > 0.4 and agg.industrialJobCapacity > 0 then
 		reasons.industrial = "Vacant factories — less need for more industry"
 	elseif utilPenalty > 6 then
 		reasons.industrial = "Industry needs reliable utilities"

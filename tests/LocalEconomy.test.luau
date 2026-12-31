@@ -214,8 +214,26 @@ assert(district.getDistrictAt(7, 2).id == market and district.getDistrictAt(1, 2
 assert(district.setPolicies(market, { RecyclingPriority = true }).ok)
 assert(district.setPolicies(market, { DaytimeDeliveries = true, ClearCurbParking = true }).ok)
 assert(not district.setPolicies(market, { ClearCurbParking = "true" }).ok)
+assert(not district.setPolicies(market, { HighTechHousing = true, ResTaxAdj = 7 }).ok)
+assert(not district.getDistrict(market).policies.HighTechHousing)
+assert(district.setPolicies(market, { HighTechHousing = true, FreePublicTransit = true, HeavyTrafficBan = true }).ok)
+assert(district.getDistrict(market).policies.HeavyTrafficBan)
+assert(district.setPolicies(market, { HeavyTrafficBan = false }).ok)
+assert(not district.getDistrict(market).policies.HeavyTrafficBan)
 
 buildRoads()
+do
+	local direct = assert(network.findPath(1, 3, 7, 3))
+	assert(table.find(direct, "4,3"))
+	local diverted = assert(network.findPath(1, 3, 7, 3, nil, function(k)
+		return k ~= "4,3"
+	end))
+	assert(not table.find(diverted, "4,3") and table.find(diverted, "4,4"))
+	assert(not network.findPath(1, 3, 7, 3, nil, function()
+		return false
+	end))
+	assert(table.find(network.findPath(1, 3, 7, 3), "4,3"), "Truck detours must not poison car routes")
+end
 traffic.init()
 assert(not parking.availableParking("7,3"))
 assert(parking.placeTree({}, 7, 4, "ParkingLot").ok and parking.availableParking("7,4"))
@@ -297,6 +315,8 @@ local savedStock = freight.exportState()
 district.restoreDistricts(savedDistricts)
 freight.restoreState(savedStock)
 assert(district.getDistrictAt(7, 2).policies.DaytimeDeliveries)
+assert(district.getDistrictAt(7, 2).policies.FreePublicTransit)
+assert(district.getDistrictAt(7, 2).policies.HighTechHousing)
 assert(conserved().opening > 0)
 assert(district.setPolicies(market, { ClearCurbParking = true }).ok and not parking.availableParking("7,3"))
 flags.ENABLE_LOCAL_ECONOMY = false

@@ -32,7 +32,10 @@ local function makeMockInstance(className)
 				return true
 			end
 			if cls == "BasePart" then
-				return className == "Part" or className == "Seat" or className == "VehicleSeat"
+				return className == "Part"
+					or className == "WedgePart"
+					or className == "Seat"
+					or className == "VehicleSeat"
 			end
 			return false
 		end,
@@ -289,7 +292,7 @@ do
 		heli.PrimaryPart ~= nil
 			and heli.PrimaryPart.Name == "Chassis"
 			and heli:FindFirstChild("PilotSeat") ~= nil
-			and heli:FindFirstChild("CockpitGlass") ~= nil
+			and heli:FindFirstChild("CanopyWindshield") ~= nil
 			and heli:FindFirstChild("TailBoom") ~= nil
 			and heli:FindFirstChild("TailRotor") ~= nil
 			and heli:FindFirstChild("LandingSkidL") ~= nil
@@ -303,9 +306,9 @@ do
 			and plane.PrimaryPart.Name == "Chassis"
 			and plane:FindFirstChild("PilotSeat") ~= nil
 			and plane:FindFirstChild("NoseCone") ~= nil
-			and plane:FindFirstChild("CockpitGlass") ~= nil
+			and plane:FindFirstChild("CockpitWindshield") ~= nil
 			and plane:FindFirstChild("Wing") ~= nil
-			and plane:FindFirstChild("TailFin") ~= nil
+			and plane:FindFirstChild("TailFinSweep") ~= nil
 			and plane:FindFirstChild("Tailplane") ~= nil
 			and plane:FindFirstChild("Propeller") ~= nil
 			and plane:FindFirstChild("EnginePodL") ~= nil
@@ -477,7 +480,7 @@ do
 		"Helicopter parts stay attached via PivotTo in flight"
 	)
 	check(
-		(plane:FindFirstChild("TailFin").CFrame.Position - plane.PrimaryPart.CFrame.Position).Magnitude < 14,
+		(plane:FindFirstChild("TailFinSweep").CFrame.Position - plane.PrimaryPart.CFrame.Position).Magnitude < 14,
 		"Airplane parts stay attached via PivotTo in flight"
 	)
 end

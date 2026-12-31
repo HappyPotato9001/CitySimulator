@@ -96,7 +96,7 @@ function CitySeasonRules.resolveSeason(day: number, dayPhase: number?, weatherId
 		temperatureC = temp,
 		tourismMult = meta.tourismMult,
 		tint = table.clone(meta.tint),
-		snowPrecip = id == "Winter",
+		snowPrecip = id == "Winter" and temp <= 2,
 	}
 end
 
@@ -132,6 +132,16 @@ function CitySeasonRules.weatherWeightMultiplier(seasonId: SeasonId, weatherId: 
 		return 1.4
 	elseif weatherId == "Clear" then
 		return 1.2
+	end
+	return 1.0
+end
+
+--- Seasonal utility demand multiplier for winter heating and summer cooling.
+function CitySeasonRules.utilityDemandMultiplier(seasonId: SeasonId): number
+	if seasonId == "Winter" then
+		return 1.12
+	elseif seasonId == "Summer" then
+		return 1.10
 	end
 	return 1.0
 end

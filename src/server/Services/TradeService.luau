@@ -315,7 +315,10 @@ function TradeService.placeConnection(_player: Player, x: number, z: number): Ty
 	if not GridUtil.inBounds(x, z) then
 		return { ok = false, message = "Out of bounds" }
 	end
-	if not GridService.hasRoad(x, z) then
+	local depth = EconomyConfig.EDGE_SCAN_DEPTH
+	local maxCell = Config.MAP_CELLS - 1
+	local nearEdge = x < depth or x > maxCell - depth or z < depth or z > maxCell - depth
+	if not GridService.hasRoad(x, z) or not nearEdge then
 		return { ok = false, message = "Place on a road near the map edge" }
 	end
 	for _, c in connections do
@@ -364,8 +367,10 @@ function TradeService.getMaintenance(): number
 	return n
 end
 
+local AUTO_IMPORT_MIN_RESERVE = 250
+
 --- Returns exportRevenue, importCost (applied once by EconomyService — do not mutate treasury here).
-function TradeService.simulationTick(): (number, number)
+function TradeService.simulationTick(treasuryReserve: number?): (number, number)
 	lastImportCost = 0
 	lastExportRevenue = 0
 	lastImportUnits = 0
@@ -405,8 +410,11 @@ function TradeService.simulationTick(): (number, number)
 		end
 	end
 
-	-- Imports for shortages (capped by affordable treasury after planned export credit)
-	local affordable = treasury + lastExportRevenue
+	-- Imports for shortages (keep a cash reserve so auto-imports cannot drain emergency funds)
+	local reserve = if typeof(treasuryReserve) == "number" and treasuryReserve == treasuryReserve
+		then math.max(0, treasuryReserve)
+		else AUTO_IMPORT_MIN_RESERVE
+	local affordable = math.max(0, treasury + lastExportRevenue - reserve)
 	for _, id in EconomyConfig.RESOURCE_ORDER do
 		if remaining <= 0 or affordable <= 0 then
 			break
@@ -516,7 +524,10 @@ function TradeService.restoreState(raw: any)
 					x = math.floor(e.x),
 					z = math.floor(e.z),
 					capacity = if typeof(e.capacity) == "number"
-						then e.capacity
+							and e.capacity == e.capacity
+							and math.abs(e.capacity) ~= math.huge
+							and e.capacity > 0
+						then math.clamp(math.floor(e.capacity), 50, 2000)
 						else EconomyConfig.CONNECTION_CAPACITY_BASE,
 					usage = 0,
 					operational = true,

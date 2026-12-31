@@ -222,7 +222,10 @@ function EconomyService.getTaxRates(): Types.TaxRates
 end
 
 function EconomyService.getLastBudget(): Types.BudgetBreakdown
-	return table.clone(lastBudget)
+	local budget = table.clone(lastBudget)
+	budget.bondRemaining = bond.remaining
+	budget.bondsTaken = bond.taken
+	return budget
 end
 
 function EconomyService.setPopulation(value: number)
@@ -356,9 +359,9 @@ function EconomyService.applySimulationTick(
 			indAdjN += b.occupied
 		end
 	end
-	local resRate = rates.residential + (if resAdjN > 0 then resAdjSum / resAdjN else 0)
-	local comRate = rates.commercial + (if comAdjN > 0 then comAdjSum / comAdjN else 0)
-	local indRate = rates.industrial + (if indAdjN > 0 then indAdjSum / indAdjN else 0)
+	local resRate = math.clamp(rates.residential + (if resAdjN > 0 then resAdjSum / resAdjN else 0), 0, 20)
+	local comRate = math.clamp(rates.commercial + (if comAdjN > 0 then comAdjSum / comAdjN else 0), 0, 20)
+	local indRate = math.clamp(rates.industrial + (if indAdjN > 0 then indAdjSum / indAdjN else 0), 0, 20)
 
 	local shortage = math.clamp(p9.shortageSeverity or 0, 0, 1)
 	local comMult = math.max(0.4, (p9.comTaxMult or 1) * (1 - shortage * 0.35))

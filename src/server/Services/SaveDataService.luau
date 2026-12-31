@@ -98,7 +98,6 @@ local tutorialComplete = false
 local tutorialSkipped = false
 local playerSettings: Types.PlayerSettings = SaveValidator.createEmpty(1).progression.settings :: Types.PlayerSettings
 local autosaveThread: thread? = nil
-local lockThread: thread? = nil
 local progressionModule: any = nil
 local initialized = false
 local loadingPlayer: Player? = nil
@@ -923,7 +922,7 @@ local function startBackgroundLoops()
 		end
 		autosaveThread = nil
 	end)
-	lockThread = task.spawn(function()
+	task.spawn(function()
 		while ownerPlayer and lockHeld do
 			task.wait(SaveConfig.LOCK_HEARTBEAT)
 			if not refreshLock() then
@@ -931,7 +930,6 @@ local function startBackgroundLoops()
 				break
 			end
 		end
-		lockThread = nil
 	end)
 end
 

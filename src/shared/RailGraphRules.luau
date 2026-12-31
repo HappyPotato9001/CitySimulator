@@ -82,7 +82,67 @@ local function areConnected(segA: SegmentRef, segB: SegmentRef): boolean
 			return true
 		end
 	end
+	-- Allow opposing-heading curve-to-straight/station joins.
+	if isStraightLike(segB.shape) and ax == segB.x and az == segB.z and math.abs(ah - segB.heading) == 180 then
+		return true
+	end
+	if isStraightLike(segA.shape) and bx == segA.x and bz == segA.z and math.abs(bh - segA.heading) == 180 then
+		return true
+	end
+	if isStraightLike(segB.shape) then
+		local fax, faz = headingVector(segA.heading)
+		if segA.x - fax == segB.x and segA.z - faz == segB.z and math.abs(segA.heading - segB.heading) == 180 then
+			return true
+		end
+	end
+	if isStraightLike(segA.shape) then
+		local fbx, fbz = headingVector(segB.heading)
+		if segB.x - fbx == segA.x and segB.z - fbz == segA.z and math.abs(segA.heading - segB.heading) == 180 then
+			return true
+		end
+	end
 	return false
+end
+
+function RailGraphRules.areSegmentsConnected(segA: SegmentRef, segB: SegmentRef): boolean
+	return areConnected(segA, segB)
+end
+
+local function terminalConcourseCellSet(stations: { StationRef }?): { [string]: boolean }
+	local blocked: { [string]: boolean } = {}
+	if not stations then
+		return blocked
+	end
+	for _, stn in stations do
+		if stn.kind == "Terminal" then
+			local fx, fz = headingVector(stn.heading)
+			for fwd = 8, 13 do
+				blocked[(stn.anchorX + fx * fwd) .. "," .. (stn.anchorZ + fz * fwd)] = true
+			end
+		end
+	end
+	return blocked
+end
+
+local function findBestConnectedNeighbor(
+	cur: SegmentRef,
+	segments: { SegmentRef },
+	seen: { [string]: boolean },
+	blocked: { [string]: boolean }
+): SegmentRef?
+	local fallback: SegmentRef? = nil
+	for _, cand in segments do
+		local key = cand.x .. "," .. cand.z
+		if not seen[key] and not blocked[key] and areConnected(cur, cand) then
+			if isStraightLike(cand.shape) then
+				return cand
+			end
+			if not fallback then
+				fallback = cand
+			end
+		end
+	end
+	return fallback
 end
 
 function RailGraphRules.stationThroughSegments(stations: { StationRef }): { SegmentRef }
@@ -101,6 +161,173 @@ function RailGraphRules.stationThroughSegments(stations: { StationRef }): { Segm
 		end
 	end
 	return out
+end
+
+function RailGraphRules.extendPathThroughStation(
+	path: { SegmentRef },
+	stn: StationRef,
+	atStart: boolean
+): { SegmentRef }
+	if #path == 0 then
+		return path
+	end
+	local fx, fz = headingVector(stn.heading)
+	local rx, rz = -fz, fx
+	local maxFwd = if stn.kind == "Terminal" then 7 else 13
+	local seen: { [string]: boolean } = {}
+	for _, seg in path do
+		seen[seg.x .. "," .. seg.z] = true
+	end
+
+	local segEnd = if atStart then path[1] else path[#path]
+	local segAdj = if #path >= 2 then (if atStart then path[2] else path[#path - 1]) else nil
+	local dxEnd = segEnd.x - stn.anchorX
+	local dzEnd = segEnd.z - stn.anchorZ
+	local fwdEnd = dxEnd * fx + dzEnd * fz
+	local latEnd = dxEnd * rx + dzEnd * rz
+	if latEnd ~= 0 or fwdEnd < -1 or fwdEnd > maxFwd + 1 then
+		return path
+	end
+
+	local step = 0
+	if segAdj then
+		local dxAdj = segAdj.x - stn.anchorX
+		local dzAdj = segAdj.z - stn.anchorZ
+		local latAdj = dxAdj * rx + dzAdj * rz
+		if latAdj == 0 then
+			local fwdAdj = dxAdj * fx + dzAdj * fz
+			if fwdAdj > fwdEnd then
+				step = -1
+			elseif fwdAdj < fwdEnd then
+				step = 1
+			end
+		end
+	end
+	if step == 0 then
+		step = if fwdEnd <= maxFwd * 0.5 then -1 else 1
+	end
+
+	local extra: { SegmentRef } = {}
+	local f = fwdEnd + step
+	while f >= 0 and f <= maxFwd do
+		local cx = stn.anchorX + fx * f
+		local cz = stn.anchorZ + fz * f
+		if seen[cx .. "," .. cz] then
+			break
+		end
+		seen[cx .. "," .. cz] = true
+		table.insert(extra, {
+			x = cx,
+			z = cz,
+			heading = stn.heading,
+			shape = "Straight",
+			elevation = 0,
+		})
+		f += step
+	end
+
+	if #extra == 0 then
+		return path
+	end
+
+	local out: { SegmentRef } = {}
+	if atStart then
+		for i = #extra, 1, -1 do
+			table.insert(out, extra[i])
+		end
+		for _, seg in path do
+			table.insert(out, seg)
+		end
+	else
+		for _, seg in path do
+			table.insert(out, seg)
+		end
+		for _, seg in extra do
+			table.insert(out, seg)
+		end
+	end
+	return out
+end
+
+function RailGraphRules.extendPathAlongConnectedTrack(
+	path: { SegmentRef },
+	segments: { SegmentRef },
+	atStart: boolean,
+	stations: { StationRef }?
+): { SegmentRef }
+	if #path == 0 then
+		return path
+	end
+	local seen: { [string]: boolean } = {}
+	for _, seg in path do
+		seen[seg.x .. "," .. seg.z] = true
+	end
+	local blocked = terminalConcourseCellSet(stations)
+	local cur = if atStart then path[1] else path[#path]
+	local extra: { SegmentRef } = {}
+	for _ = 1, #segments do
+		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked)
+		if not nxt then
+			break
+		end
+		seen[nxt.x .. "," .. nxt.z] = true
+		table.insert(extra, nxt)
+		cur = nxt
+	end
+	if #extra == 0 then
+		return path
+	end
+	local out: { SegmentRef } = {}
+	if atStart then
+		for i = #extra, 1, -1 do
+			table.insert(out, extra[i])
+		end
+		for _, seg in path do
+			table.insert(out, seg)
+		end
+	else
+		for _, seg in path do
+			table.insert(out, seg)
+		end
+		for _, seg in extra do
+			table.insert(out, seg)
+		end
+	end
+	return out
+end
+
+function RailGraphRules.traceConnectedChain(
+	startSeg: SegmentRef,
+	segments: { SegmentRef },
+	stations: { StationRef }?
+): { SegmentRef }
+	local blocked = terminalConcourseCellSet(stations)
+	local startKey = startSeg.x .. "," .. startSeg.z
+	blocked[startKey] = nil
+
+	local chain: { SegmentRef } = { startSeg }
+	local seen: { [string]: boolean } = { [startKey] = true }
+	local cur = startSeg
+	for _ = 1, #segments do
+		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked)
+		if not nxt then
+			break
+		end
+		seen[nxt.x .. "," .. nxt.z] = true
+		table.insert(chain, nxt)
+		cur = nxt
+	end
+	local backCur = chain[1]
+	for _ = 1, #segments do
+		local prev = findBestConnectedNeighbor(backCur, segments, seen, blocked)
+		if not prev then
+			break
+		end
+		seen[prev.x .. "," .. prev.z] = true
+		table.insert(chain, 1, prev)
+		backCur = prev
+	end
+	return chain
 end
 
 function RailGraphRules.augmentWithStations(segments: { SegmentRef }, stations: { StationRef }): { SegmentRef }
@@ -186,6 +413,19 @@ function RailGraphRules.findSegmentPath(
 		return { segments[startIdx] }
 	end
 
+	-- Spatial cell index avoids O(N^2) neighbor scans on large rail networks.
+	-- Every connected segment pair in areConnected satisfies |dx| <= 1 and |dz| <= 1.
+	local byCell: { [string]: { number } } = {}
+	for idx, seg in segments do
+		local k = tostring(seg.x) .. "," .. tostring(seg.z)
+		local bucket = byCell[k]
+		if not bucket then
+			bucket = {}
+			byCell[k] = bucket
+		end
+		table.insert(bucket, idx)
+	end
+
 	local visited: { [number]: boolean } = { [startIdx] = true }
 	local parent: { [number]: number } = {}
 	local queue: { number } = { startIdx }
@@ -200,11 +440,18 @@ function RailGraphRules.findSegmentPath(
 			break
 		end
 		local segA = segments[cur]
-		for nxt, segB in segments do
-			if not visited[nxt] and areConnected(segA, segB) then
-				visited[nxt] = true
-				parent[nxt] = cur
-				table.insert(queue, nxt)
+		for dx = -1, 1 do
+			for dz = -1, 1 do
+				local bucket = byCell[tostring(segA.x + dx) .. "," .. tostring(segA.z + dz)]
+				if bucket then
+					for _, nxt in bucket do
+						if not visited[nxt] and areConnected(segA, segments[nxt]) then
+							visited[nxt] = true
+							parent[nxt] = cur
+							table.insert(queue, nxt)
+						end
+					end
+				end
 			end
 		end
 	end

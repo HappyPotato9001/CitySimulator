@@ -478,6 +478,17 @@ function BuildingService.allocateEmployment(availableWorkers: number)
 
 	fill(comBuildings, comTarget)
 	fill(indBuildings, indTarget)
+	for _, list in { comBuildings, indBuildings } do
+		for _, b in list do
+			if b.occupied == 0 and b.status == "Ok" then
+				b.status = "Vacant"
+				syncModelAttributes(b)
+			elseif b.occupied > 0 and b.status == "Vacant" then
+				b.status = "Ok"
+				syncModelAttributes(b)
+			end
+		end
+	end
 end
 
 local function recountToEconomy()
@@ -641,6 +652,11 @@ function BuildingService.placeOfficeTower(_player: Player, x: number, z: number,
 	}
 end
 
+local function operationalZoneAt(x: number, z: number): string?
+	local building = BuildingService.getBuildingAt(x, z)
+	return if building and building.operational then building.zoneType else nil
+end
+
 function BuildingService.describeEmptyLot(x: number, z: number, zoneType: Types.ZoneType): string
 	local status = computeStatus(x, z, zoneType, nil)
 	if status == "NoRoad" then
@@ -648,6 +664,11 @@ function BuildingService.describeEmptyLot(x: number, z: number, zoneType: Types.
 	end
 	if status == "NoDemand" then
 		return "Demand is low. Check the Demand panel before zoning more of this type."
+	end
+	local factor, reason = CityLotRules.neighborhoodGrowth(zoneType, x, z, operationalZoneAt)
+	if reason then
+		local qualifier = if zoneType == "Residential" then " after the first home" else ""
+		return string.format("Eligible to grow. %s · %+.0f%% growth chance%s.", reason, (factor - 1) * 100, qualifier)
 	end
 	return "Eligible to grow. Keep the simulation running."
 end
@@ -740,6 +761,9 @@ function BuildingService.tryUpgrade(data: Types.BuildingData): boolean
 	if not data.operational or data.status == "Abandoned" or data.status == "NoRoad" then
 		return false
 	end
+	if data.occupied < math.ceil(data.capacity * 0.5) then
+		return false
+	end
 	if demandFor(data.zoneType) < Config.UPGRADE_MIN_DEMAND then
 		return false
 	end
@@ -783,10 +807,7 @@ function BuildingService.tryUpgrade(data: Types.BuildingData): boolean
 		serviceMult *= 0.8
 	end
 
-	data.upgradeProgress += Config.UPGRADE_PROGRESS_PER_TICK * (demandFor(data.zoneType) / 100) * serviceMult * (if serviceMult
-			< 0.9
-		then 1
-		else 1)
+	data.upgradeProgress += Config.UPGRADE_PROGRESS_PER_TICK * (demandFor(data.zoneType) / 100) * serviceMult
 	if data.upgradeProgress < 1 then
 		return false
 	end
@@ -959,6 +980,8 @@ function BuildingService.updateOccupancyAndAbandonment()
 			end
 		elseif data.status == "Abandoned" or data.status == "NoRoad" then
 			data.occupied = 0
+		elseif data.occupied == 0 and data.status == "Ok" then
+			data.status = "Vacant"
 		end
 
 		syncModelAttributes(data)
@@ -1028,11 +1051,17 @@ function BuildingService.growthTick()
 		end
 		updateLotIndicator(lot.x, lot.z, "Ok")
 
-		local chance = Config.GROW_BASE_CHANCE * (d / 100)
-		if
+		if grown >= Config.BUILDING_GROW_MAX_PER_TICK then
+			continue
+		end
+
+		local firstHome =
 			FirstCityRules.firstHome(lot.zoneType == "Residential", homes, d, Config.FIRST_HOME_MIN_DEMAND)
-			or math.random() <= chance
-		then
+		local chance = Config.GROW_BASE_CHANCE * (d / 100)
+		if not firstHome then
+			chance *= CityLotRules.neighborhoodGrowth(lot.zoneType, lot.x, lot.z, operationalZoneAt)
+		end
+		if firstHome or math.random() <= chance then
 			local level = CityLotRules.initialLevel(lot.density, ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT)
 			if BuildingService.spawnBuilding(lot.x, lot.z, lot.zoneType, level) then
 				grown += 1
@@ -1040,9 +1069,6 @@ function BuildingService.growthTick()
 					homes += 1
 				end
 			end
-		end
-		if grown >= Config.BUILDING_GROW_MAX_PER_TICK then
-			break
 		end
 	end
 

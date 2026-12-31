@@ -64,7 +64,7 @@ local function check(label: string, cond: boolean)
 end
 
 -- 1. Components.segment honors explicit pixel height so TopBar metrics don't collapse to 0px inside ScrollingFrame
-local components = loadModule("client/UI/Components", {})
+local components = loadModule("client/UI/Components", { Feedback = { select = function() end } })
 local holder = roblox.Instance.new("ScrollingFrame")
 local seg = components.segment(holder, "City", 48)
 check("Components.segment honors explicit height inside ScrollingFrame", seg.Size.Y.Offset == 48)
@@ -185,6 +185,9 @@ check(
 	pwrBb ~= nil and pwrBb.Size.X.Offset == shared.Config.STATUS_INDICATOR_SIZE.X.Offset
 )
 local pwrIcon = pwrBb and pwrBb:FindFirstChild("Icon")
-check("NoPower badge uses ASCII glyph (Gotham-safe)", pwrIcon ~= nil and pwrIcon:IsA("TextLabel") and pwrIcon.Text == "P")
+check(
+	"NoPower badge uses ASCII glyph (Gotham-safe)",
+	pwrIcon ~= nil and pwrIcon:IsA("TextLabel") and pwrIcon.Text == "P"
+)
 
 print(string.format("VisualPolishFixes: %d checks passed", checks))

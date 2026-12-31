@@ -105,6 +105,18 @@ do
 			and string.find(healthy.upgradeHint, "progressing toward next level", 1, true) ~= nil,
 		"Healthy lot reports progressing"
 	)
+
+	local polluted = CityDemographicsRules.computeBuildingRentStatus(65, 2, 6, 1, 10, 10, 0.55)
+	check(
+		string.find(string.lower(polluted.upgradeHint), "pollution", 1, true) ~= nil,
+		"High local pollution surfaces actionable pollution hint"
+	)
+
+	local lowOcc = CityDemographicsRules.computeBuildingRentStatus(65, 2, 6, 1, 2, 10)
+	check(
+		string.find(string.lower(lowOcc.upgradeHint), "occupancy", 1, true) ~= nil,
+		"Low occupancy (< 35%) surfaces actionable occupancy hint"
+	)
 end
 
 -- 4. Production balance meter classification
@@ -129,6 +141,9 @@ do
 
 	local empty = CityDemographicsRules.computeProductionBalance(0, 0)
 	check(empty.status == "Balanced" and empty.net == 0 and empty.ratio01 == 0, "Zero goods produces balanced 0 ratio")
+
+	local nearEqual = CityDemographicsRules.computeProductionBalance(100.2, 100)
+	check(nearEqual.status == "Balanced", "Tiny floating delta inside 1% deadband reads Balanced")
 end
 
 print(string.format("CityDemographicsRules: %d checks passed.", passed))

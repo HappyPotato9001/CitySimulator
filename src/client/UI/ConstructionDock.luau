@@ -258,7 +258,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "RailSpawnTrain",
 			title = "Spawn Train",
 			cost = 0,
-			hint = "Click placed station or track",
+			hint = "Choose train & length, then click rail",
 			swatch = Theme.Colors.accent,
 			glyph = "GO",
 		})
@@ -306,7 +306,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "ZoneResidential",
 			title = if ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT then "Detached homes" else "Residential",
 			cost = Config.ZONE_COST_PER_CELL,
-			hint = "Drag to zone · $/cell",
+			hint = "Grow faster near shops and away from factories",
 			swatch = Theme.Colors.zoneRes,
 			glyph = "R",
 		},
@@ -314,7 +314,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "ZoneCommercial",
 			title = "Commercial",
 			cost = Config.ZONE_COST_PER_CELL,
-			hint = "Drag to zone · $/cell",
+			hint = "Shops grow faster near occupied neighborhoods",
 			swatch = Theme.Colors.zoneCom,
 			glyph = "C",
 		},
@@ -322,7 +322,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "ZoneIndustrial",
 			title = "Industrial",
 			cost = Config.ZONE_COST_PER_CELL,
-			hint = "Drag to zone · $/cell",
+			hint = "Group factories together to boost growth",
 			swatch = Theme.Colors.zoneInd,
 			glyph = "I",
 		},
@@ -333,7 +333,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 			tool = "ZoneApartments",
 			title = "Apartments",
 			cost = Config.ZONE_COST_PER_CELL,
-			hint = "Medium density · more residents",
+			hint = "More residents per lot. Favor nearby shops.",
 			swatch = Theme.Colors.zoneRes,
 			glyph = "A",
 		})
@@ -463,7 +463,7 @@ local function buildCatalog(): { [CategoryId]: { ToolEntry } }
 				tool = "Bulldozer",
 				title = "Demolish",
 				cost = nil,
-				hint = "Click to remove",
+				hint = "Click or drag area",
 				swatch = Theme.Colors.danger,
 				glyph = "DM",
 			},
@@ -526,6 +526,7 @@ function ConstructionDock.mount(
 		onDistrictCreate: (() -> ())?,
 		onDistrictOverview: (() -> ())?,
 		onRailLinesToggle: (() -> ())?,
+		onSpawnTrain: (() -> ())?,
 		onUndo: (() -> ())?,
 		onRedo: (() -> ())?,
 		onCitizenMode: (() -> ())?,
@@ -538,6 +539,9 @@ function ConstructionDock.mount(
 	local activeCategory: CategoryId? = nil
 	local categoryButtons: { [CategoryId]: TextButton } = {}
 	local toolTiles: { TextButton } = {}
+	local frontageToggle: TextButton? = nil
+	local roadGridToggle: TextButton? = nil
+	local zoneFillToggle: TextButton? = nil
 	local categoryListeners: { (CategoryId?) -> () } = {}
 
 	local root = Instance.new("Frame")
@@ -590,14 +594,15 @@ function ConstructionDock.mount(
 		root,
 		"ContextPanel",
 		UDim2.new(1, 0, 0, Theme.Layout.contextPanelHeight),
-		UDim2.new(0.5, 0, 0, -(Theme.Layout.contextPanelHeight + Theme.Space.sm)),
+		UDim2.new(0.5, 0, 0, -Theme.Space.sm),
+		true,
 		true
 	)
-	context.AnchorPoint = Vector2.new(0.5, 0)
-	local contextBounds = Instance.new("UISizeConstraint")
-	contextBounds.MaxSize = Vector2.new(880, Theme.Layout.contextPanelHeight)
-	contextBounds.MinSize = Vector2.new(260, Theme.Layout.contextPanelHeight)
-	contextBounds.Parent = context
+	context.AnchorPoint = Vector2.new(0.5, 1)
+	local contextBounds = context:FindFirstChildOfClass("UISizeConstraint")
+	if contextBounds then
+		contextBounds.MaxSize = Vector2.new(880, Theme.Layout.contextPanelHeight)
+	end
 	context.Visible = false
 	Theme.applyPadding(context, Theme.Space.sm)
 
@@ -647,6 +652,8 @@ function ConstructionDock.mount(
 			action.button.Position = UDim2.new(1, -used - width, 0, 0)
 			used += width + Theme.Space.xs
 		end
+		cancelBtn.Text = if compact then "×" else "Close"
+		help.Text = if compact then "?" else "Help"
 		local walk = contextHeader:FindFirstChild("CitizenModeBtn")
 		if walk and walk:IsA("TextButton") then
 			walk.Text = if compact then "Walk" else "Walk (M)"
@@ -697,6 +704,9 @@ function ConstructionDock.mount(
 		local matchedCost: number? = nil
 		local matchedHint: string? = nil
 		for _, tile in toolTiles do
+			if not tile:GetAttribute("Tool") then
+				continue
+			end
 			local selected = tile:GetAttribute("Tool") == tool
 			local tileRoadType = tile:GetAttribute("RoadType")
 			if tileRoadType then
@@ -747,6 +757,18 @@ function ConstructionDock.mount(
 	end
 
 	local function clearTiles()
+		if frontageToggle then
+			frontageToggle:Destroy()
+			frontageToggle = nil
+		end
+		if roadGridToggle then
+			roadGridToggle:Destroy()
+			roadGridToggle = nil
+		end
+		if zoneFillToggle then
+			zoneFillToggle:Destroy()
+			zoneFillToggle = nil
+		end
 		for _, t in toolTiles do
 			t:Destroy()
 		end
@@ -755,9 +777,29 @@ function ConstructionDock.mount(
 
 	local function refreshAffordability()
 		for _, tile in toolTiles do
+			local tool = tile:GetAttribute("Tool")
+			if typeof(tool) == "string" then
+				local required = PlacementController.lockReason(tool)
+				local hint = tile:FindFirstChild("Hint")
+				local costLabel = tile:FindFirstChild("Cost")
+				local elevationLock = if tool == "RailStraight" then PlacementController.lockReason(tool, 1) else nil
+				if hint and hint:IsA("TextLabel") and costLabel and costLabel:IsA("TextLabel") then
+					hint.Text = required
+						or (if elevationLock then "Elevated · " .. elevationLock else tile:GetAttribute("BaseHint"))
+					hint.TextColor3 = if required or elevationLock
+						then Theme.Colors.warning
+						else Theme.Colors.textSecondary
+					costLabel.Text = if required then "LOCKED · Dev tree" else tile:GetAttribute("BaseCost")
+					if required then
+						Components.setEnabled(tile, false, "Open Development to unlock " .. required)
+					elseif not tile.Active then
+						Components.setEnabled(tile, true)
+					end
+				end
+			end
 			local cost = tile:GetAttribute("CostAmount")
 			if typeof(cost) == "number" then
-				Components.setToolTileAffordable(tile, lastMoney >= (cost :: number))
+				Components.setToolTileAffordable(tile, tile.Active and lastMoney >= (cost :: number))
 			end
 		end
 	end
@@ -771,9 +813,110 @@ function ConstructionDock.mount(
 		end
 		contextTitle.Text = IconConfig.getCategory(cat).label or cat
 		local order = 0
+		if cat == "Roads" then
+			local gridToggle = Components.toggle(
+				scroll,
+				"RoadGridMode",
+				"Grid Block\n",
+				PlacementController.getRoadGridMode(),
+				function(enabled)
+					PlacementController.setRoadGridMode(enabled)
+					Notify.push(
+						if enabled
+							then "Grid Block active: drag a rectangle to build a 4-sided city block of roads."
+							else "Standard road drag active.",
+						"info"
+					)
+				end
+			)
+			gridToggle.Size = UDim2.fromOffset(132, 76)
+			gridToggle.LayoutOrder = 0
+			gridToggle.TextWrapped = true
+			gridToggle.Font = Theme.Font.bold
+			roadGridToggle = gridToggle
+			local snap = PlacementController.getRoadSnap()
+			local function apply()
+				PlacementController.setRoadSnap(snap.grid, snap.angle, snap.guidelines)
+			end
+			local grid = Components.toggle(scroll, "SnapGrid", "Grid · 4 cells\n", snap.grid, function(enabled)
+				snap.grid = enabled
+				apply()
+			end)
+			local angle = Components.button(scroll, "SnapAngle", "", UDim2.fromOffset(100, 76))
+			local function updateAngle()
+				angle.Text = "Angle\n" .. (if snap.angle == 0 then "Free" else tostring(snap.angle) .. "°")
+				Components.setSelected(angle, snap.angle > 0)
+				Components.setEnabled(angle, not PlacementController.getRoadGridMode(), "Grid blocks use right angles")
+			end
+			angle.Activated:Connect(function()
+				snap.angle = if snap.angle == 90 then 45 elseif snap.angle == 45 then 0 else 90
+				updateAngle()
+				apply()
+			end)
+			gridToggle.Activated:Connect(updateAngle)
+			updateAngle()
+			local guides = Components.toggle(scroll, "SnapGuides", "Guidelines\n", snap.guidelines, function(enabled)
+				snap.guidelines = enabled
+				apply()
+			end)
+			Components.tooltip(grid, "Align roads to a four-cell grid")
+			Components.tooltip(angle, "Cycle right angles, 45° and free angles")
+			Components.tooltip(guides, "Snap to nearby intersections and road ends")
+			for _, control in { grid, angle, guides } do
+				order += 1
+				control.LayoutOrder = order
+				control.Size = UDim2.fromOffset(108, 76)
+				table.insert(toolTiles, control)
+			end
+		end
+		if cat == "Zoning" then
+			local fillToggle = Components.toggle(
+				scroll,
+				"ZoneFillMode",
+				"Fill Block\n",
+				PlacementController.getZoneFillMode(),
+				function(enabled)
+					PlacementController.setZoneFillMode(enabled)
+					Notify.push(
+						if enabled
+							then "Fill Block active: click once inside a road loop to zone the entire block."
+							else "Rectangle drag zoning active.",
+						"info"
+					)
+				end
+			)
+			fillToggle.Size = UDim2.fromOffset(132, 76)
+			fillToggle.LayoutOrder = 0
+			fillToggle.TextWrapped = true
+			fillToggle.Font = Theme.Font.bold
+			zoneFillToggle = fillToggle
+
+			local toggle = Components.toggle(
+				scroll,
+				"RoadsideOnly",
+				"Roadside only\n",
+				PlacementController.getRoadsideOnly(),
+				function(enabled)
+					PlacementController.setRoadsideOnly(enabled)
+					Notify.push(
+						if enabled
+							then "Only lots beside eligible streets will be zoned and charged."
+							else "Zone all available lots, including those waiting for a road.",
+						"info"
+					)
+				end
+			)
+			toggle.Size = UDim2.fromOffset(140, 76)
+			toggle.TextWrapped = true
+			toggle.Font = Theme.Font.bold
+			frontageToggle = toggle
+		end
 		for _, entry in list do
 			order += 1
 			local costText = if entry.cost then FormatUtil.money(entry.cost) else "—"
+			if cat == "Zoning" then
+				costText ..= " / lot"
+			end
 			local affordable = if entry.cost then lastMoney >= entry.cost else true
 			local tile = Components.toolTile(scroll, {
 				name = entry.tool .. "_" .. tostring(order),
@@ -784,16 +927,30 @@ function ConstructionDock.mount(
 				swatch = entry.swatch,
 				affordable = affordable,
 				onClick = function()
+					if entry.tool == "RailSpawnTrain" and opts and opts.onSpawnTrain then
+						context.Visible = false
+						notifyCategory(nil)
+						opts.onSpawnTrain()
+						return
+					end
 					if entry.roadType and PlacementController.setRoadType then
 						PlacementController.setRoadType(entry.roadType)
 					end
 					PlacementController.setTool(entry.tool)
-					-- Keep tray open for repeat paint (CS2-style tool sticky)
 					syncToolSelection(entry.tool)
+					if parent:IsA("ScreenGui") and parent.AbsoluteSize.Y < 460 then
+						context.Visible = false
+						notifyCategory(nil)
+					end
 				end,
 			})
+			if cat == "Zoning" then
+				tile.Size = UDim2.fromOffset(170, 76)
+			end
 			tile.LayoutOrder = order
 			tile:SetAttribute("Tool", entry.tool)
+			tile:SetAttribute("BaseHint", entry.hint or "")
+			tile:SetAttribute("BaseCost", costText)
 			tile:SetAttribute("RoadType", entry.roadType)
 			if entry.cost then
 				tile:SetAttribute("CostAmount", entry.cost)
@@ -808,7 +965,7 @@ function ConstructionDock.mount(
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
 			create.TextColor3 = Theme.Colors.success
-			create.MouseButton1Click:Connect(function()
+			create.Activated:Connect(function()
 				context.Visible = false
 				notifyCategory(nil)
 				opts.onBusRouteCreate()
@@ -822,7 +979,7 @@ function ConstructionDock.mount(
 			railBtn.TextWrapped = true
 			railBtn.TextSize = Theme.TextSize.xs
 			railBtn.TextColor3 = Theme.Colors.accent
-			railBtn.MouseButton1Click:Connect(function()
+			railBtn.Activated:Connect(function()
 				context.Visible = false
 				notifyCategory(nil)
 				opts.onRailLinesToggle()
@@ -836,7 +993,7 @@ function ConstructionDock.mount(
 			create.TextWrapped = true
 			create.TextSize = Theme.TextSize.xs
 			create.TextColor3 = Theme.Colors.accent
-			create.MouseButton1Click:Connect(function()
+			create.Activated:Connect(function()
 				context.Visible = false
 				notifyCategory(nil)
 				opts.onDistrictCreate()
@@ -856,6 +1013,7 @@ function ConstructionDock.mount(
 			end)
 			table.insert(toolTiles, overview)
 		end
+		refreshAffordability()
 		syncToolSelection(PlacementController.getTool())
 	end
 
@@ -893,19 +1051,18 @@ function ConstructionDock.mount(
 			glyph = def.glyph,
 			imageId = IconConfig.resolveImage(def),
 			caption = caption,
-			size = UDim2.fromOffset(68, 52),
+			size = UDim2.fromOffset(if catId == "Buildings" then 84 else 70, 52),
 			tint = def.tint,
 		})
-		if def.tint then
-			local accentTop = Instance.new("Frame")
-			accentTop.Name = "CategoryAccent"
-			accentTop.Size = UDim2.new(0.75, 0, 0, 3)
-			accentTop.Position = UDim2.new(0.125, 0, 0, 2)
-			accentTop.BackgroundColor3 = def.tint
-			accentTop.BorderSizePixel = 0
-			Theme.applyCorner(accentTop, 2)
-			accentTop.Parent = btn
-		end
+		local mark = Instance.new("Frame")
+		mark.Name = "SelectionMark"
+		mark.Size = UDim2.fromOffset(28, 3)
+		mark.Position = UDim2.new(0.5, -14, 1, -3)
+		mark.BackgroundColor3 = Theme.Colors.accentPrimary
+		mark.BorderSizePixel = 0
+		mark.Visible = false
+		Theme.applyCorner(mark, Theme.Radius.pill)
+		mark.Parent = btn
 		btn.Activated:Connect(function()
 			setActiveCategory(if activeCategory == catId and context.Visible then nil else catId)
 		end)
@@ -918,7 +1075,7 @@ function ConstructionDock.mount(
 	dockBounds.Parent = root
 	local function updateResponsiveWidth()
 		local width = categoryScroll.AbsoluteWindowSize.X
-		local fits = dockLayout.AbsoluteContentSize.X <= width
+		local fits = dockLayout.AbsoluteContentSize.X + 12 <= width
 		dockLayout.HorizontalAlignment = if fits then Enum.HorizontalAlignment.Center else Enum.HorizontalAlignment.Left
 	end
 	categoryScroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(updateResponsiveWidth)

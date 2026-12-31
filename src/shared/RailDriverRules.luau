@@ -20,7 +20,7 @@ RailDriverRules.GRADE_GRAVITY = 2.2
 RailDriverRules.YELLOW_SPEED_LIMIT = 9
 RailDriverRules.MIN_NOTCH = -8
 RailDriverRules.MAX_NOTCH = 4
-RailDriverRules.KMH_PER_STUD = 4
+RailDriverRules.KMH_PER_STUD = 2.5
 
 export type PhysicsOpts = {
 	speedLimit: number?,
@@ -187,7 +187,9 @@ function RailDriverRules.stepTrainPhysics(
 	elseif aspect == "REDUCED" then
 		limit = math.min(limit, limit * 0.75)
 	end
-	local stopDist = (curSpeed * curSpeed) / (2 * brakeRate)
+	local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
+	local effectiveBrake = math.max(1.0, brakeRate - gradeAccel)
+	local stopDist = (curSpeed * curSpeed) / (2 * effectiveBrake)
 	local atpStop = (aspect == "RED" or aspect == "STOP")
 		or (o.distToRed ~= nil and aspect ~= "GREEN" and aspect ~= "CLEAR" and o.distToRed <= stopDist + 4)
 	local atpOverLimit = curSpeed > limit + 0.1
@@ -198,7 +200,7 @@ function RailDriverRules.stepTrainPhysics(
 		nextSpeed = math.max(0, curSpeed - ebRate * clampedDt)
 		if nextSpeed <= 0.05 then
 			nextSpeed = 0
-			if o.emergencyRequested ~= true and thr == 0 and brk == 0 then
+			if o.emergencyRequested ~= true and not deadmanActive and thr == 0 and brk == 0 then
 				ebLatched = false
 			end
 		end
@@ -208,17 +210,16 @@ function RailDriverRules.stepTrainPhysics(
 			nextSpeed = 0
 		end
 	elseif brk > 0 then
-		nextSpeed = math.max(0, curSpeed - brakeRate * brk * clampedDt)
+		local netBrake = math.max(0.5, brakeRate * brk - gradeAccel)
+		nextSpeed = math.max(0, curSpeed - netBrake * clampedDt)
 	elseif atpOverLimit then
 		nextSpeed = math.max(limit, curSpeed - brakeRate * 0.65 * clampedDt)
 	elseif thr > 0 and (o.reverser or 1) ~= 0 then
 		local taper = math.clamp(1.0 - 0.32 * (curSpeed / math.max(1, limit)), 0.55, 1.0)
-		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
 		local netAccel = accelRate * thr * taper + gradeAccel
 		nextSpeed = math.clamp(curSpeed + netAccel * clampedDt, 0, limit)
 	else
 		local drag = RailDriverRules.ROLLING_RESISTANCE + RailDriverRules.AERO_DRAG * curSpeed * curSpeed
-		local gradeAccel = -(o.gradeSlope or 0) * RailDriverRules.GRADE_GRAVITY
 		if curSpeed <= 0.02 and gradeAccel <= drag then
 			nextSpeed = 0
 		else
@@ -257,7 +258,7 @@ function RailDriverRules.canBoard(doorsOpen: boolean, speed: number, currentOccu
 	if not doorsOpen then
 		return false, "Wait until the train doors open at a station"
 	end
-	if not isFinite(speed) or speed > 0.1 then
+	if not isFinite(speed) or math.abs(speed) > 0.1 then
 		return false, "Train must be stopped to board"
 	end
 	if currentOccupants >= RailDriverRules.MAX_PASSENGERS_PER_CAR then

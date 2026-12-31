@@ -49,4 +49,15 @@ local xpNaN = Rules.computeXp({ population = 0 / 0, roadCount = -5, buildingCoun
 local sNeg = Rules.resolveLevel(-500)
 check("NaN and negative inputs sanitize safely to 0 / Level 1", xpNaN == 0 and sNeg.level == 1 and sNeg.xp == 0)
 
+local p0 = Rules.nextMilestonePreview(s0)
+check(
+	"nextMilestonePreview returns Level 2 grant and remaining XP from Level 1",
+	p0.nextLevel == 2 and p0.nextTitle == "Small Village" and p0.xpRemaining == 120 and p0.nextGrantMoney == 2000
+)
+local pMax = Rules.nextMilestonePreview(sMax)
+check(
+	"nextMilestonePreview returns nil nextLevel at max rank",
+	pMax.nextLevel == nil and pMax.nextTitle == nil and pMax.xpRemaining == 0 and pMax.nextGrantMoney == 0
+)
+
 print(string.format("CityProgressionRules: %d checks passed", checks))

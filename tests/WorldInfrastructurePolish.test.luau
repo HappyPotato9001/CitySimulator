@@ -33,7 +33,7 @@ local money = 500_000
 local services = {
 	GridService = {
 		hasRoad = function(x, z)
-			return x == 10 and z == 11
+			return (x == 10 and z == 11) or (x == 1 and z == 11)
 		end,
 		hasZone = function()
 			return false
@@ -147,6 +147,8 @@ for _, mod in
 		"Config",
 		"GridUtil",
 		"RoadCatalog",
+		"RailSimulationRules",
+		"ReleaseConfig",
 		"TrafficConfig",
 		"EconomyConfig",
 		"StreetPlanningRules",
@@ -188,8 +190,11 @@ end
 -- 3. TradeService Regional Gate grounded & gantry architecture
 do
 	services.TradeService.init()
-	local res = services.TradeService.placeConnection(nil, 10, 11)
-	check(res.ok == true, "Trade connection places on road")
+	local moneyBefore = money
+	local centerRes = services.TradeService.placeConnection(nil, 10, 11)
+	check(centerRes.ok == false and money == moneyBefore, "Trade connection rejects non-edge road without charging")
+	local res = services.TradeService.placeConnection(nil, 1, 11)
+	check(res.ok == true, "Trade connection places on road near map edge")
 	local connFolder = city:FindFirstChild(shared.EconomyConfig.FOLDER_CONNECTIONS)
 	local gate = connFolder and connFolder:GetChildren()[1]
 	check(gate ~= nil, "Regional trade gate built")

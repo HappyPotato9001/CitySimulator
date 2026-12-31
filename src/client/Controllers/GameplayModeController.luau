@@ -12,6 +12,7 @@ local function debugLog(...: any)
 	end
 end
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
@@ -22,6 +23,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local GameplayModeConfig = require(ReplicatedStorage.Shared.GameplayModeConfig)
 local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
@@ -50,9 +52,51 @@ local flightLabel: TextLabel? = nil
 local garagePanel: Frame? = nil
 local citizenPanel: Frame? = nil
 local citizenBody: TextLabel? = nil
+local icCardFrame: Frame? = nil
+local icCardBalanceLabel: TextLabel? = nil
+local icCardStatusLabel: TextLabel? = nil
+local icCardStroke: UIStroke? = nil
+local lastIcEventSeq = 0
+local icPulseToken = 0
 local inspectedCitizenId: string? = nil
 local modeListeners: { (string) -> () } = {}
 local shownCitizenTip = false
+local jumpLocked = false
+
+local function setVehicleJumpLocked(locked: boolean)
+	if jumpLocked ~= locked then
+		jumpLocked = locked
+		if locked then
+			ContextActionService:BindActionAtPriority("VehicleBlockJump", function(_actionName, inputState)
+				if inputState == Enum.UserInputState.Begin then
+					keys[Enum.KeyCode.Space] = true
+				elseif inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel then
+					keys[Enum.KeyCode.Space] = false
+				end
+				return Enum.ContextActionResult.Sink
+			end, false, Enum.ContextActionPriority.High.Value + 50, Enum.KeyCode.Space)
+		else
+			ContextActionService:UnbindAction("VehicleBlockJump")
+		end
+	end
+
+	local character = player.Character
+	local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if hum then
+		pcall(function()
+			hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, not locked)
+		end)
+		if locked then
+			hum.Jump = false
+			hum.UseJumpPower = true
+			hum.JumpPower = 0
+			hum.JumpHeight = 0
+		else
+			hum.UseJumpPower = true
+			hum.JumpPower = PlayerScaleRules.PLAYER_JUMP_POWER
+		end
+	end
+end
 
 local function syncCitizenSpeed()
 	local character = player.Character
@@ -128,7 +172,7 @@ local function startAircraftInput()
 	stopAircraftInput()
 	local sendAccumulator = 0
 	aircraftConn = RunService.RenderStepped:Connect(function(dt)
-		if mode ~= "Fly" then
+		if mode ~= "Fly" and mode ~= "Drive" then
 			return
 		end
 		sendAccumulator += dt
@@ -136,6 +180,11 @@ local function startAircraftInput()
 			return
 		end
 		sendAccumulator %= 0.05
+		if mode == "Drive" then
+			local hb = if Keybinds.held("ascend", keys) then 1 else 0
+			remotes.AircraftInput:FireServer(0, 0, 0, 0, hb)
+			return
+		end
 		local throttle = 0
 		local pitch = 0
 		local yaw = 0
@@ -159,8 +208,11 @@ local function startAircraftInput()
 		if Keybinds.held("rollRight", keys) then
 			roll += 1
 		end
-		if Keybinds.held("ascend", keys) or Keybinds.held("descend", keys) then
-			ascend += if Keybinds.held("descend", keys) then -1 else 1
+		if Keybinds.held("ascend", keys) then
+			ascend += 1
+		end
+		if Keybinds.held("descend", keys) then
+			ascend -= 1
 		end
 		-- Pitch from mouse or I/K
 		if Keybinds.held("pitchUp", keys) then
@@ -171,6 +223,41 @@ local function startAircraftInput()
 		end
 		remotes.AircraftInput:FireServer(throttle, pitch, yaw, roll, ascend)
 	end)
+end
+
+local function formatYen(amount: number): string
+	local n = math.max(0, math.floor(amount + 0.5))
+	local formatted = tostring(n)
+	while true do
+		local nextStr, k = string.gsub(formatted, "^(%d+)(%d%d%d)", "%1,%2")
+		formatted = nextStr
+		if k == 0 then
+			break
+		end
+	end
+	return "¥" .. formatted
+end
+
+local function refreshIcCardHud()
+	if not icCardFrame then
+		return
+	end
+	local ridingTrain = player:GetAttribute("RidingTrainId") ~= nil
+	icCardFrame.Visible = (mode == "Citizen") and not ridingTrain
+	local rawBal = player:GetAttribute("ICCardBalance")
+	local bal = if typeof(rawBal) == "number" then math.max(0, math.floor(rawBal)) else 1000
+	local inStation = player:GetAttribute("ICCardInStation") == true
+	local entryStnAttr = player:GetAttribute("ICCardEntryStation")
+	local entryStn = if typeof(entryStnAttr) == "string" and entryStnAttr ~= "" then entryStnAttr else "STATION"
+	if icCardBalanceLabel then
+		icCardBalanceLabel.Text = formatYen(bal)
+		icCardBalanceLabel.TextColor3 = if bal < 180 then Theme.Colors.warning else Theme.Colors.text
+	end
+	if icCardStatusLabel then
+		icCardStatusLabel.Text = if inStation then ("IN · " .. entryStn) else "READY"
+		icCardStatusLabel.BackgroundColor3 = if inStation then Theme.Colors.overlayHigh else Theme.Colors.bgAlt
+		icCardStatusLabel.TextColor3 = if inStation then Theme.Colors.text else Theme.Colors.textDim
+	end
 end
 
 local function updateHud()
@@ -194,7 +281,11 @@ local function updateHud()
 		elseif mode == "Drive" then
 			promptLabel.Text = "WASD drive · Space handbrake · " .. Keybinds.label("interact") .. " exit"
 		elseif mode == "Fly" then
-			promptLabel.Text = "W/S throttle · A/D yaw · Q/E bank/strafe · I/K pitch · Space/C climb · "
+			promptLabel.Text = "W/S throttle · A/D yaw · "
+				.. Keybinds.label("ascend")
+				.. "/"
+				.. Keybinds.label("descend")
+				.. " climb/dive · Q/E bank · I/K pitch · "
 				.. Keybinds.label("interact")
 				.. " exit"
 		end
@@ -212,6 +303,7 @@ local function updateHud()
 	if modeLabel then
 		modeLabel.Visible = mode ~= "Manager" and not ridingTrain
 	end
+	refreshIcCardHud()
 end
 
 local function refreshGaragePanel()
@@ -332,6 +424,81 @@ local function buildModeHud()
 	modeLabel.Text = "Mode: Manager"
 	modeLabel.Parent = gui
 
+	icCardFrame = Instance.new("Frame")
+	icCardFrame.Name = "MetroIcCardHud"
+	icCardFrame.Size = UDim2.fromOffset(if ReleaseConfig.ENABLE_TRAINS then 264 else 198, 56)
+	icCardFrame.Position = UDim2.fromOffset(Theme.Space.md, Theme.Layout.topBarHeight + Theme.Space.md + 26)
+	Theme.applyPanelStyle(icCardFrame, true)
+	icCardFrame.BackgroundTransparency = Theme.Elevation.flat.transparency
+	icCardFrame.Visible = false
+	icCardFrame.Parent = gui
+	icCardStroke = Theme.applyStroke(icCardFrame, Theme.Colors.strokeStrong, Theme.Stroke.hairline)
+	if ReleaseConfig.ENABLE_TRAINS then
+		local lines = Components.button(icCardFrame, "Lines", "Lines", UDim2.fromOffset(64, Theme.Target.minTouch))
+		lines.Position = UDim2.new(1, -70, 0, 6)
+		Components.tooltip(lines, "View scheduled services and follow a train")
+		lines.Activated:Connect(function()
+			local ok, trains = pcall(require, script.Parent.TrainHudController)
+			if ok and trains and trains.toggleRailLinesDrawer then
+				trains.toggleRailLinesDrawer("Lines")
+			else
+				Notify.push("Rail lines are unavailable.", "warning")
+			end
+		end)
+	end
+
+	local icStripe = Instance.new("Frame")
+	icStripe.Size = UDim2.new(0, 4, 1, -8)
+	icStripe.Position = UDim2.fromOffset(4, 4)
+	icStripe.BackgroundColor3 = Theme.Colors.success
+	icStripe.BorderSizePixel = 0
+	Theme.applyCorner(icStripe, 2)
+	icStripe.Parent = icCardFrame
+
+	local icChip = Instance.new("Frame")
+	icChip.Size = UDim2.fromOffset(16, 12)
+	icChip.Position = UDim2.fromOffset(14, 10)
+	icChip.BackgroundColor3 = Theme.Colors.warning
+	icChip.BorderSizePixel = 0
+	Theme.applyCorner(icChip, 3)
+	icChip.Parent = icCardFrame
+
+	local icTitle = Instance.new("TextLabel")
+	icTitle.Size = UDim2.fromOffset(72, 16)
+	icTitle.Position = UDim2.fromOffset(36, 8)
+	icTitle.BackgroundTransparency = 1
+	icTitle.Font = Theme.Font.bold
+	icTitle.TextSize = Theme.TextSize.caption
+	icTitle.TextColor3 = Theme.Colors.textDim
+	icTitle.TextXAlignment = Enum.TextXAlignment.Left
+	icTitle.Text = "METRO IC"
+	icTitle.Parent = icCardFrame
+
+	icCardStatusLabel = Instance.new("TextLabel")
+	icCardStatusLabel.Size = UDim2.fromOffset(82, 18)
+	icCardStatusLabel.Position = UDim2.fromOffset(106, 7)
+	icCardStatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	icCardStatusLabel.BackgroundColor3 = Theme.Colors.bgAlt
+	icCardStatusLabel.BorderSizePixel = 0
+	icCardStatusLabel.Font = Theme.Font.bold
+	icCardStatusLabel.TextSize = Theme.TextSize.caption
+	icCardStatusLabel.TextColor3 = Theme.Colors.textDim
+	icCardStatusLabel.Text = "READY"
+	Theme.applyCorner(icCardStatusLabel, Theme.Radius.sm)
+	icCardStatusLabel.Parent = icCardFrame
+
+	icCardBalanceLabel = Instance.new("TextLabel")
+	icCardBalanceLabel.Size = UDim2.fromOffset(174, 22)
+	icCardBalanceLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	icCardBalanceLabel.Position = UDim2.fromOffset(14, 25)
+	icCardBalanceLabel.BackgroundTransparency = 1
+	icCardBalanceLabel.Font = Theme.Font.mono
+	icCardBalanceLabel.TextSize = Theme.TextSize.lg
+	icCardBalanceLabel.TextColor3 = Theme.Colors.text
+	icCardBalanceLabel.TextXAlignment = Enum.TextXAlignment.Left
+	icCardBalanceLabel.Text = "¥1,000"
+	icCardBalanceLabel.Parent = icCardFrame
+
 	promptLabel = Instance.new("TextLabel")
 	promptLabel.AnchorPoint = Vector2.new(0.5, 1)
 	promptLabel.Size = UDim2.fromOffset(0, 28)
@@ -435,6 +602,8 @@ local function buildModeHud()
 				end)
 				if okEnter and enterRes and enterRes.ok then
 					mode = "Drive"
+					setVehicleJumpLocked(true)
+					startAircraftInput()
 					updateHud()
 				elseif not okEnter then
 					Notify.push("Could not reach server; please try again", "error")
@@ -524,6 +693,7 @@ function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y
 		sprinting = false
 	end
 	stopAircraftInput()
+	setVehicleJumpLocked(newMode == "Drive" or newMode == "Fly")
 	syncCitizenSpeed()
 
 	if newMode == "Manager" then
@@ -550,7 +720,7 @@ function GameplayModeController.applyMode(newMode: string, spawn: { x: number, y
 		end)
 	end
 
-	if newMode == "Fly" then
+	if newMode == "Fly" or newMode == "Drive" then
 		startAircraftInput()
 	end
 
@@ -629,16 +799,12 @@ local function boardNearbyVehicle(vehicleId: string)
 		Notify.push((ok and result and result.message) or "Could not board this vehicle. Try again.", "warning")
 		return
 	end
-	mode = if result.kind == "Car" then "Drive" else "Fly"
-	if mode == "Fly" then
-		startAircraftInput()
-	end
-	updateHud()
+	GameplayModeController.applyMode(if result.kind == "Car" then "Drive" else "Fly")
 	Notify.push(result.message or "Vehicle ready", "success")
 end
 
 function GameplayModeController.tryInteract()
-	if mode == "Manager" or requestingMode or interacting then
+	if player:GetAttribute("RidingTrainId") ~= nil or mode == "Manager" or requestingMode or interacting then
 		return
 	end
 	if mode == "Citizen" and InteriorController.tryInteract() then
@@ -655,9 +821,12 @@ function GameplayModeController.tryInteract()
 			return
 		end
 		if result and result.ok then
+			GameplayModeController.applyMode("Citizen")
+			pcall(function()
+				remotes.SetGameplayMode:InvokeServer("Citizen")
+			end)
 			interacting = false
 			Notify.push("Exited vehicle", "info")
-			GameplayModeController.requestMode("Citizen")
 			return
 		end
 		local found, nearby = pcall(function()
@@ -698,6 +867,9 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 			or prompt.Name == "ExitPrompt"
 			or prompt.Name == "LiftPrompt"
 			or prompt.Name == "GaragePrompt"
+			or prompt.Name == "TicketGatePrompt"
+			or prompt.Name == "TicketKioskPrompt"
+			or prompt.Name == "VendingPrompt"
 			or prompt.ActionText == GameplayModeConfig.DRIVE_PROMPT
 			or prompt.ActionText == GameplayModeConfig.FLY_PROMPT
 		then
@@ -719,18 +891,68 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		table.clear(keys)
 	end)
 	player:GetAttributeChangedSignal("RidingTrainId"):Connect(updateHud)
+	player:GetAttributeChangedSignal("ICCardBalance"):Connect(refreshIcCardHud)
+	player:GetAttributeChangedSignal("ICCardInStation"):Connect(refreshIcCardHud)
+	player:GetAttributeChangedSignal("ICCardEntryStation"):Connect(refreshIcCardHud)
+	player:GetAttributeChangedSignal("ICCardEventSeq"):Connect(function()
+		local seqAttr = tonumber(player:GetAttribute("ICCardEventSeq")) or 0
+		if seqAttr <= lastIcEventSeq then
+			return
+		end
+		lastIcEventSeq = seqAttr
+		local msgAttr = player:GetAttribute("ICCardLastEvent")
+		local kindAttr = player:GetAttribute("ICCardLastEventKind")
+		local kind: "success" | "info" | "warning" = if kindAttr == "warning"
+			then "warning"
+			elseif kindAttr == "success" then "success"
+			else "info"
+		if typeof(msgAttr) == "string" and msgAttr ~= "" then
+			Notify.push(msgAttr, kind)
+		end
+		refreshIcCardHud()
+		if icCardStroke and not Theme.isReducedMotion() then
+			icPulseToken += 1
+			local myToken = icPulseToken
+			icCardStroke.Color = if kind == "warning"
+				then Theme.Colors.warning
+				elseif kind == "success" then Theme.Colors.success
+				else Theme.Colors.accent
+			icCardStroke.Thickness = 2
+			task.delay(1.2, function()
+				if icPulseToken == myToken and icCardStroke then
+					icCardStroke.Color = Theme.Colors.strokeStrong
+					icCardStroke.Thickness = Theme.Stroke.hairline
+				end
+			end)
+		end
+	end)
 	buildModeHud()
 
 	UserInputService.InputBegan:Connect(function(input, processed)
-		if processed or Keybinds.isCapturing() or UserInputService:GetFocusedTextBox() then
+		if Keybinds.isCapturing() or UserInputService:GetFocusedTextBox() then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.ButtonX and mode == "Citizen" then
+		if input.KeyCode == Enum.KeyCode.ButtonX and mode == "Citizen" and not processed then
 			InteriorController.tryInteract()
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.Keyboard then
-			keys[input.KeyCode] = true
+			local character = player.Character
+			local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			local inVehicle = mode == "Drive" or mode == "Fly" or (hum ~= nil and hum.SeatPart ~= nil)
+			if not processed or inVehicle then
+				keys[input.KeyCode] = true
+			end
+			if player:GetAttribute("RidingTrainId") ~= nil then
+				return
+			end
+			if (not processed or inVehicle) and Keybinds.matches("interact", input.KeyCode) then
+				GameplayModeController.tryInteract()
+				return
+			end
+			if processed then
+				return
+			end
 			if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
 				sprinting = true
 				syncCitizenSpeed()
@@ -740,8 +962,6 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 				else
 					GameplayModeController.requestMode("Manager")
 				end
-			elseif Keybinds.matches("interact", input.KeyCode) then
-				GameplayModeController.tryInteract()
 			elseif mode ~= "Manager" and Keybinds.matches("garage", input.KeyCode) then
 				GameplayModeController.toggleGarage()
 			elseif Keybinds.matches("citizen", input.KeyCode) and mode ~= "Manager" then
@@ -777,6 +997,10 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 			mode ~= "Manager"
 			and (inst.ActionText == GameplayModeConfig.DRIVE_PROMPT or inst.ActionText == GameplayModeConfig.FLY_PROMPT)
 		then
+			if mode == "Drive" or mode == "Fly" then
+				GameplayModeController.tryInteract()
+				return
+			end
 			local parent = inst.Parent
 			if parent and parent:IsA("BasePart") then
 				local model = parent.Parent

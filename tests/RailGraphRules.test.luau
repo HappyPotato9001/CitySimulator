@@ -216,4 +216,91 @@ check(
 	near(stnPts[1].x, 168, 1e-4) and near(stnPts[1].z, 176, 1e-4) and near(stnPts[2].z, 16, 1e-4)
 )
 
+-- Opposing-heading curve-to-straight joins, track extension past stations, and Terminal buffer stop
+local curveR = { x = 20, z = 10, heading = 0, shape = "CurveRight" }
+local stnOppR = { x = 21, z = 9, heading = 270, shape = "Straight" }
+local curveL = { x = 20, z = 10, heading = 0, shape = "CurveLeft" }
+local stnOppL = { x = 19, z = 9, heading = 90, shape = "Straight" }
+check(
+	"areSegmentsConnected links opposing-heading CurveRight and CurveLeft to straight/station tracks",
+	Graph.areSegmentsConnected(curveR, stnOppR) and Graph.areSegmentsConnected(curveL, stnOppL)
+)
+
+local extStations = {
+	{ anchorX = 10, anchorZ = 20, heading = 90, kind = "SmallHalt" },
+	{ anchorX = 30, anchorZ = 20, heading = 90, kind = "SmallHalt" },
+	{ anchorX = 50, anchorZ = 20, heading = 90, kind = "Terminal" },
+}
+local extTracks = {}
+for x = 24, 29 do
+	table.insert(extTracks, { x = x, z = 20, heading = 90, shape = "Straight" })
+end
+for x = 44, 49 do
+	table.insert(extTracks, { x = x, z = 20, heading = 90, shape = "Straight" })
+end
+local augExt = Graph.augmentWithStations(extTracks, extStations)
+local twoStnPath = Graph.findSegmentPath(augExt, 16, 20, 36, 20, 4)
+assert(twoStnPath ~= nil, "expected path between station 1 and station 2")
+local extendedPath = Graph.extendPathThroughStation(twoStnPath, extStations[1], true)
+extendedPath = Graph.extendPathThroughStation(extendedPath, extStations[2], false)
+extendedPath = Graph.extendPathAlongConnectedTrack(extendedPath, augExt, true, extStations)
+extendedPath = Graph.extendPathAlongConnectedTrack(extendedPath, augExt, false, extStations)
+local maxExtendedX = -math.huge
+for _, seg in extendedPath do
+	if seg.x > maxExtendedX then
+		maxExtendedX = seg.x
+	end
+end
+check(
+	"extendPathAlongConnectedTrack continues past SmallHalt 2 onto connected track and stops before Terminal concourse",
+	maxExtendedX == 57
+)
+
+local chainSegs = {}
+for x = 24, 29 do
+	table.insert(chainSegs, { x = x, z = 20, heading = 90, shape = "Straight" })
+end
+table.insert(chainSegs, { x = 44, z = 20, heading = 90, shape = "CurveRight" })
+table.insert(chainSegs, { x = 45, z = 21, heading = 180, shape = "Straight" })
+table.insert(chainSegs, { x = 45, z = 22, heading = 180, shape = "Straight" })
+local augChain = Graph.augmentWithStations(chainSegs, { extStations[1], extStations[2] })
+local traced = Graph.traceConnectedChain(
+	{ x = 25, z = 20, heading = 90, shape = "Straight" },
+	augChain,
+	{ extStations[1], extStations[2] }
+)
+local hasStartStn, hasDownstreamCurveEnd = false, false
+for _, seg in traced do
+	if seg.x == 10 and seg.z == 20 then
+		hasStartStn = true
+	end
+	if seg.x == 45 and seg.z == 22 then
+		hasDownstreamCurveEnd = true
+	end
+end
+check(
+	"traceConnectedChain traces continuously through stations and downstream curves",
+	hasStartStn and hasDownstreamCurveEnd
+)
+
+-- 200-segment straight + curve network exercises 3x3 spatial cell index in findSegmentPath
+local largeSegs = {}
+for x = 1, 100 do
+	table.insert(largeSegs, { x = x, z = 10, heading = 90, shape = "Straight" })
+end
+table.insert(largeSegs, { x = 101, z = 10, heading = 90, shape = "CurveRight" })
+for z = 11, 109 do
+	table.insert(largeSegs, { x = 102, z = z, heading = 180, shape = "Straight" })
+end
+local largePath = Graph.findSegmentPath(largeSegs, 1, 10, 102, 109, 1)
+check(
+	"findSegmentPath finds exact 200-segment path via spatial cell index",
+	largePath ~= nil
+		and #largePath == 200
+		and largePath[1].x == 1
+		and largePath[1].z == 10
+		and largePath[200].x == 102
+		and largePath[200].z == 109
+)
+
 print(string.format("RailGraphRules: %d checks passed", checks))

@@ -26,6 +26,9 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local StreetPlanningRules = require(ReplicatedStorage.Shared.StreetPlanningRules)
+local StreetGridRules = require(ReplicatedStorage.Shared.StreetGridRules)
+local ZoneFillRules = require(ReplicatedStorage.Shared.ZoneFillRules)
+local BulldozeAreaRules = require(ReplicatedStorage.Shared.BulldozeAreaRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local CityLotRules = require(ReplicatedStorage.Shared.CityLotRules)
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -33,7 +36,10 @@ local UtilityConfig = require(ReplicatedStorage.Shared.UtilityConfig)
 local ServiceConfig = require(ReplicatedStorage.Shared.ServiceConfig)
 local PlacementRules = require(ReplicatedStorage.Shared.PlacementRules)
 local LargeBuildingRules = require(ReplicatedStorage.Shared.LargeBuildingRules)
+local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailPlacementRules = require(ReplicatedStorage.Shared.RailPlacementRules)
+local RailPose = require(ReplicatedStorage.Shared.RailPose)
+local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
 local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 local RailModelKit = require(ReplicatedStorage.Shared.RailModelKit)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
@@ -87,15 +93,45 @@ local selectedRoadType: string = RoadCatalog.DEFAULT
 local officeTowerRotation = 0
 local railHeading = 0
 local railElevation = 0
+local constructionUnlocks: { [string]: boolean } = {}
+local development = require(ReplicatedStorage.Shared.CityDevelopmentRules)
+
+function PlacementController.setDevelopmentNodes(nodes: { string }?)
+	table.clear(constructionUnlocks)
+	for _, id in nodes or {} do
+		constructionUnlocks[id] = true
+	end
+	if PlacementController.lockReason("RailStraight", 1) then
+		railElevation = 0
+	end
+end
+
+function PlacementController.lockReason(tool: string, elevation: number?): string?
+	local kind = if tool == "RailTerminal"
+		then "Terminal"
+		elseif tool == "RailDepot" then "Depot"
+		elseif tool == "MegaUniversity" then "UniversityCampus"
+		else tool
+	local node = development.requiredNode(kind, elevation)
+	if node and not constructionUnlocks[node.id] then
+		return node.branch .. " · " .. node.title
+	end
+	return nil
+end
 local manualRailRotate = false
+local doubleTrack = false
+local spawnTrainFlipped = false
 local lastEffectiveRailHeading = 0
 local lastRailSnapped = false
 local lastRailIsCrossing = false
 local lastRailIsRamp = false
 local lastRailValid = true
+local lastSnappedRailX: number? = nil
+local lastSnappedRailZ: number? = nil
 local railGhostKey: string? = nil
 local railGhostModels: { Model } = {}
 local railGhostPool: { [string]: { Model } } = {}
+local snapGuideParts: { BasePart } = {}
 export type RailPreviewState = {
 	active: boolean,
 	tool: string,
@@ -108,6 +144,7 @@ export type RailPreviewState = {
 	isRamp: boolean,
 	valid: boolean,
 	touchDraft: boolean,
+	doubleTrack: boolean,
 }
 local onRailPreviewChangedCb: ((RailPreviewState) -> ())? = nil
 local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } = {
@@ -124,6 +161,9 @@ local RAIL_TOOLS: { [string]: { action: string, kind: string, label: string } } 
 local roadWaypoints: { { x: number, z: number } } = {}
 local spawnModelId: string? = RailModelRules.DEFAULT_MODEL_ID
 local multiSegmentMode = false
+local roadGridMode = false
+local roadSnap = { grid = false, angle = 90, guidelines = true }
+local metresPerCell = Config.GRID_SIZE * require(ReplicatedStorage.Shared.RailDriverRules).KMH_PER_STUD / 3.6
 local terrainBrushRadius = RoadCatalog.TERRAIN_DEFAULT_BRUSH
 
 local onToolChanged: ((Types.ToolId) -> ())? = nil
@@ -181,8 +221,18 @@ local function destroyRailGhostPool()
 	table.clear(railGhostPool)
 end
 
+local function clearSnapGuides()
+	for _, p in snapGuideParts do
+		if p.Parent then
+			p:Destroy()
+		end
+	end
+	table.clear(snapGuideParts)
+end
+
 local function clearPreview()
 	releaseRailGhosts()
+	clearSnapGuides()
 	if previewFolder then
 		previewFolder:ClearAllChildren()
 	end
@@ -308,7 +358,7 @@ local function showPlacementEffect(x: number, z: number, tint: Color3?)
 	tween:Play()
 end
 
-local function showCostBillboard(x: number, z: number, text: string, valid: boolean)
+local function showCostBillboard(x: number, z: number, text: string, valid: boolean, zoneSummary: string?)
 	if costLabel then
 		costLabel:Destroy()
 	end
@@ -323,9 +373,18 @@ local function showCostBillboard(x: number, z: number, text: string, valid: bool
 	part.Parent = previewFolder
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(140, 28)
-	if ReleaseConfig.ENABLE_STREETS_PILOT and (currentTool == "Road" or currentTool == "RoadUpgrade") then
+	bb.Size = UDim2.fromOffset(232, 44)
+	if zoneSummary then
+		bb.Size = UDim2.fromOffset(248, 54)
+		bb.SizeOffset = Vector2.new(0, 0.75)
+	elseif ReleaseConfig.ENABLE_STREETS_PILOT and (currentTool == "Road" or currentTool == "RoadUpgrade") then
 		bb.Size = UDim2.fromOffset(218, 44)
+	end
+	if (dragging or touchDraft) and (currentTool == "Road" or currentTool:sub(1, 4) == "Zone") then
+		local measurement = StreetPlanningRules.measure(dragStartX, dragStartZ, hoverX, hoverZ, metresPerCell)
+		text = measurement .. "\n" .. text
+		bb.Size = UDim2.fromOffset(294, 68)
+		bb.SizeOffset = Vector2.new(0, 0.82)
 	end
 	bb.AlwaysOnTop = true
 	bb.Adornee = part
@@ -346,7 +405,7 @@ local function showCostBillboard(x: number, z: number, text: string, valid: bool
 	costLabel = bb
 
 	if onCostPreview then
-		onCostPreview(text)
+		onCostPreview(zoneSummary or text)
 	end
 end
 
@@ -373,7 +432,11 @@ local function highlightCell(x: number, z: number, rejected: boolean?)
 			local folder = city:FindFirstChild(folderName)
 			if folder then
 				for _, child in folder:GetDescendants() do
-					if child:IsA("BasePart") and child:GetAttribute("GridX") == x and child:GetAttribute("GridZ") == z then
+					if
+						child:IsA("BasePart")
+						and child:GetAttribute("GridX") == x
+						and child:GetAttribute("GridZ") == z
+					then
 						adornee = child
 						break
 					end
@@ -481,7 +544,7 @@ local function cellsFromLocalWaypoints(pts: { { x: number, z: number } }): { Typ
 	local seen: { [string]: boolean } = {}
 	for i = 1, #pts - 1 do
 		local a, b = pts[i], pts[i + 1]
-		for _, cell in GridUtil.straightPath(a.x, a.z, b.x, b.z) do
+		for _, cell in StreetPlanningRules.path(a.x, a.z, b.x, b.z) do
 			local key = GridUtil.cellKey(cell.x, cell.z)
 			if not seen[key] then
 				seen[key] = true
@@ -493,8 +556,21 @@ local function cellsFromLocalWaypoints(pts: { { x: number, z: number } }): { Typ
 end
 
 local function snapRoadCell(x: number, z: number): (number, number, string?)
+	local origin = roadWaypoints[#roadWaypoints]
+	local anchored = dragging or touchDraft or origin ~= nil
+	local sx, sz = if origin then origin.x else dragStartX, if origin then origin.z else dragStartZ
+	local angle = if roadGridMode then 0 else roadSnap.angle
+	if anchored then
+		x, z = StreetPlanningRules.endpoint(sx, sz, x, z, angle, roadSnap.grid)
+	elseif roadSnap.grid then
+		x, z = StreetPlanningRules.endpoint(0, 0, x, z, 0, true)
+	end
+	x, z = math.clamp(x, 0, Config.MAP_CELLS - 1), math.clamp(z, 0, Config.MAP_CELLS - 1)
+	if not roadSnap.guidelines then
+		return x, z, nil
+	end
 	local lookup = PlacementRules.zonePreviewLookup(x - 2, z - 2, x + 2, z + 2)
-	return StreetPlanningRules.snap(x, z, function(cx, cz)
+	local gx, gz, label = StreetPlanningRules.snap(x, z, function(cx, cz)
 		local flags = lookup[GridUtil.cellKey(cx, cz)]
 		if not flags or not flags.hasRoad then
 			return nil
@@ -508,6 +584,13 @@ local function snapRoadCell(x: number, z: number): (number, number, string?)
 		end
 		return degree
 	end)
+	if anchored and label then
+		local ax, az = StreetPlanningRules.endpoint(sx, sz, gx, gz, angle, roadSnap.grid)
+		if ax ~= gx or az ~= gz then
+			return x, z, nil
+		end
+	end
+	return gx, gz, label
 end
 
 local function previewStreet(path: { Types.GridCoord }, snap: string?)
@@ -525,8 +608,15 @@ local function previewStreet(path: { Types.GridCoord }, snap: string?)
 		lowZ, highZ = math.min(lowZ, cell.z), math.max(highZ, cell.z)
 	end
 	local lookup = PlacementRules.zonePreviewLookup(lowX - 1, lowZ - 1, highX + 1, highZ + 1)
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local terrain = if city then city:FindFirstChild("TerrainHeights") else nil
+	local lastHeight, maxRise = nil, 0
 	for _, cell in path do
 		local key = GridUtil.cellKey(cell.x, cell.z)
+		local surface = terrain and terrain:FindFirstChild("Terrain_" .. key)
+		local height = if surface and surface:IsA("BasePart") then surface.Size.Y else 0
+		maxRise = math.max(maxRise, math.abs(height - (lastHeight or height)))
+		lastHeight = height
 		local flags = lookup[key] or {}
 		if flags.hasRoad then
 			makeRoadPreviewPart(cell.x, cell.z, Theme.Colors.selection, def, 0.22)
@@ -566,12 +656,13 @@ local function previewStreet(path: { Types.GridCoord }, snap: string?)
 		end
 	end
 	local info = string.format(
-		"%s · $%d · %d blocked\nFrontage +%d · Lots replaced %d",
+		"%s · $%d · %d blocked\nFrontage +%d · Lots replaced %d · Grade %.0f%%",
 		snap or def.displayName,
 		newCells * def.costPerCell,
 		blocked,
 		gained,
-		lost
+		lost,
+		100 * maxRise / Config.GRID_SIZE
 	)
 	showCostBillboard(hoverX, hoverZ, info, blocked == 0 and newCells > 0)
 end
@@ -579,17 +670,43 @@ end
 local function updateRoadPreview()
 	clearPreview()
 	ensurePreviewFolder()
-	if ReleaseConfig.ENABLE_STREETS_PILOT then
-		local rawX, rawZ = hoverX, hoverZ
-		local sx, sz, snap = snapRoadCell(rawX, rawZ)
-		if (dragging or touchDraft) and (sx ~= dragStartX and sz ~= dragStartZ) then
-			sx, sz, snap = rawX, rawZ, nil
+	if roadGridMode then
+		hoverX, hoverZ = snapRoadCell(hoverX, hoverZ)
+		local def = RoadCatalog.get(selectedRoadType)
+		if not dragging and not touchDraft then
+			makeRoadPreviewPart(hoverX, hoverZ, def.color, def, 0.3)
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				string.format("%s · Grid Block · Drag rectangle ($%d/cell)", def.displayName, def.costPerCell),
+				true
+			)
+			return
 		end
+		local plan = StreetGridRules.buildBlock(dragStartX, dragStartZ, hoverX, hoverZ, Config.MAX_ROAD_LENGTH_CELLS)
+		if not plan.valid then
+			showCostBillboard(hoverX, hoverZ, plan.reason or "Block too large", false)
+			return
+		end
+		previewStreet(plan.cells, string.format("Block %d × %d", plan.width, plan.depth))
+		if plan.valid and def.allowsZoning then
+			for _, lot in plan.interiorLots do
+				if GridUtil.inBounds(lot.x, lot.z) then
+					local lotPart = makePreviewPart(lot.x, lot.z, Theme.Colors.zoneRes, 0.12)
+					lotPart.Material = Enum.Material.SmoothPlastic
+					lotPart.Transparency = 0.78
+				end
+			end
+		end
+		return
+	end
+	if ReleaseConfig.ENABLE_STREETS_PILOT then
+		local sx, sz, snap = snapRoadCell(hoverX, hoverZ)
 		local pts = table.clone(roadWaypoints)
 		table.insert(pts, { x = sx, z = sz })
 		local path = if multiSegmentMode and #pts > 1
 			then cellsFromLocalWaypoints(pts)
-			elseif dragging or touchDraft then GridUtil.straightPath(dragStartX, dragStartZ, sx, sz)
+			elseif dragging or touchDraft then StreetPlanningRules.path(dragStartX, dragStartZ, sx, sz)
 			else { { x = sx, z = sz } }
 		hoverX, hoverZ = sx, sz
 		previewStreet(path, snap)
@@ -687,40 +804,87 @@ local function updateTerrainPreview(mode: string)
 end
 
 local zoneDemand: { [string]: number } = {}
-function PlacementController.setZoneDemand(demand: Types.DemandValues)
-	zoneDemand = { residential = demand.residential, commercial = demand.commercial, industrial = demand.industrial }
+local roadsideOnly = false
+local zoneFillMode = false
+
+local function computeZoneFillAt(seedX: number, seedZ: number): ZoneFillRules.FillResult
+	local lookup = PlacementRules.zonePreviewLookup(seedX - 11, seedZ - 11, seedX + 11, seedZ + 11)
+	return ZoneFillRules.findEnclosedBlock(seedX, seedZ, function(cx: number, cz: number): boolean
+		if not GridUtil.inBounds(cx, cz) then
+			return true
+		end
+		local flags = lookup[GridUtil.cellKey(cx, cz)]
+		if not flags then
+			return false
+		end
+		return flags.hasRoad == true
+			or flags.hasBuilding == true
+			or flags.hasUtility == true
+			or flags.hasBusStop == true
+			or flags.hasParking == true
+			or flags.hasZone == true
+	end, 10, math.min(64, Config.MAX_ZONE_AREA_CELLS), Config.MAX_ZONE_AREA_CELLS)
 end
 
 local function updateZonePreview(zoneType: Types.ZoneType, density: Types.ResidentialDensity?)
 	clearPreview()
 	ensurePreviewFolder()
 	local fromX, fromZ = hoverX, hoverZ
+	local toX, toZ = hoverX, hoverZ
+	local fillActive = false
 	if dragging or touchDraft then
 		fromX, fromZ = dragStartX, dragStartZ
+	elseif zoneFillMode then
+		local fill = computeZoneFillAt(hoverX, hoverZ)
+		if not fill.found then
+			makePreviewPart(hoverX, hoverZ, Theme.Colors.previewInvalid, 0.28)
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				fill.reason or "Area not enclosed by roads",
+				false,
+				"Fill Block · click inside road loop"
+			)
+			return
+		end
+		fromX, fromZ = fill.minX, fill.minZ
+		toX, toZ = fill.maxX, fill.maxZ
+		fillActive = true
 	end
-	local area = CityLotRules.rectangleArea(fromX, fromZ, hoverX, hoverZ)
+	local area = CityLotRules.rectangleArea(fromX, fromZ, toX, toZ)
 	if PlacementRules.zoneRectTooLarge(area) then
 		showCostBillboard(hoverX, hoverZ, "Area too large", false)
 		return
 	end
-	local lookup = PlacementRules.zonePreviewLookup(fromX, fromZ, hoverX, hoverZ)
+	local lookup = PlacementRules.zonePreviewLookup(fromX, fromZ, toX, toZ)
 	local color = Config.ZONE_COLORS[zoneType]
 	local emptyColor = (Config.ZONE_COLORS_EMPTY and Config.ZONE_COLORS_EMPTY[zoneType]) or color
-	local priced, roadside, blocked = 0, 0, 0
+	local priced, roadside, blocked, skipped = 0, 0, 0, 0
 	local demandKey = string.lower(zoneType)
-	local lowDemand = zoneDemand[demandKey] ~= nil and zoneDemand[demandKey] < Config.GROW_MIN_DEMAND
+	local demand = zoneDemand[demandKey]
+	local lowDemand = demand ~= nil and demand < Config.GROW_MIN_DEMAND
 	local densityHatch = density == "Apartments"
-	for _, cell in GridUtil.rectCells(fromX, fromZ, hoverX, hoverZ) do
+	for _, cell in GridUtil.rectCells(fromX, fromZ, toX, toZ) do
 		local flags = lookup[GridUtil.cellKey(cell.x, cell.z)] or {}
 		if
 			not PlacementRules.canPlaceZoneFlags(flags)
-			or (flags.zoneType ~= nil and (flags.zoneDensity ~= nil or density ~= nil) and flags.zoneDensity ~= density)
+			or (
+				flags.zoneType ~= nil
+				and (flags.zoneDensity ~= nil or density ~= nil)
+				and (flags.zoneType ~= zoneType or flags.zoneDensity ~= density)
+			)
 		then
 			blocked += 1
 			makePreviewPart(cell.x, cell.z, Theme.Colors.previewInvalid, 0.28)
 		elseif flags.zoneType ~= zoneType or flags.zoneDensity ~= density then
-			priced += 1
 			local frontage = PlacementRules.hasPreviewFrontage(cell.x, cell.z, lookup)
+			if roadsideOnly and not frontage then
+				skipped += 1
+				local ghost = makePreviewPart(cell.x, cell.z, Theme.Colors.textMuted, 0.12)
+				ghost.Transparency = 0.86
+				continue
+			end
+			priced += 1
 			if frontage then
 				roadside += 1
 			end
@@ -730,9 +894,7 @@ local function updateZonePreview(zoneType: Types.ZoneType, density: Types.Reside
 			end
 			local part = makePreviewPart(cell.x, cell.z, tint, 0.22)
 			part.Material = Enum.Material.SmoothPlastic
-			part.Transparency = if frontage
-				then (if lowDemand then 0.42 else Config.ZONE_TRANSPARENCY - 0.12)
-				else 0.62
+			part.Transparency = if frontage then (if lowDemand then 0.42 else Config.ZONE_TRANSPARENCY - 0.12) else 0.62
 			-- Dense residential: thin hatch stripe so density reads before paint settles
 			if densityHatch and frontage then
 				local hatch = makePreviewPart(cell.x, cell.z, color:Lerp(Color3.new(1, 1, 1), 0.25), 0.32, 0.35)
@@ -742,26 +904,116 @@ local function updateZonePreview(zoneType: Types.ZoneType, density: Types.Reside
 			end
 		end
 	end
-	local densityLabel = if density then (" · " .. density) else ""
-	local message = if priced == 0
-		then (if blocked > 0 then "Blocked · Clear existing lots" else "No new lots")
-		else string.format(
-			"%s%s · %d roadside · %d need roads",
-			FormatUtil.money(priced * Config.ZONE_COST_PER_CELL),
-			densityLabel,
-			roadside,
-			priced - roadside
+	if priced == 0 then
+		local reason = if skipped > 0 then "No roadside lots" elseif blocked > 0 then "Lots blocked" else "Already zoned"
+		showCostBillboard(
+			hoverX,
+			hoverZ,
+			reason,
+			false,
+			if skipped > 0 then "Roadside only · Add a street" else reason
 		)
-	if lowDemand and roadside > 0 then
-		message ..= " · Low demand"
+		return
 	end
-	showCostBillboard(hoverX, hoverZ, message, priced > 0)
+	local level = CityLotRules.initialLevel(density, ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT)
+	local capacity = roadside * Config.BUILDING_LEVELS[level].capacity
+	local unit = if zoneType == "Residential" then "residents" else "jobs"
+	local cost = FormatUtil.money(priced * Config.ZONE_COST_PER_CELL)
+	local status = if roadsideOnly
+		then string.format("%d skipped", skipped)
+		else string.format("%d need roads", priced - roadside)
+	local demandText = if demand
+		then string.format("%s %d/100", if lowDemand then "Low demand" else "Demand", demand)
+		else zoneType
+	local forecast =
+		string.format("%s  ·  %d lots  ·  %s\nUp to %d %s at first build", cost, priced, status, capacity, unit)
+	local summary =
+		string.format("%s%s  ·  %s", if fillActive then "Fill Block · " else "", density or zoneType, demandText)
+	showCostBillboard(hoverX, hoverZ, forecast, true, summary)
+end
+
+-- Prefer the centerline so that a bend doesn't select its neighbour.
+local function railRemovalAt(x: number, z: number): (Model?, string?, number?, number?)
+	local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local rail = city and city:FindFirstChild("Rail")
+	if not rail then
+		return nil, nil, nil, nil
+	end
+	local nearest, kind, tx, tz
+	local best = math.huge
+	for _, child in rail:GetChildren() do
+		if not child:IsA("Model") then
+			continue
+		end
+		local ax, az, h = child.Name:match("^seg:(%-?%d+),(%-?%d+),(%d+)$")
+		local station = not ax
+		if station then
+			ax, az = child.Name:match("^stn:(%-?%d+),(%-?%d+)$")
+		end
+		local cx, cz = tonumber(ax), tonumber(az)
+		local heading = tonumber(h) or child:GetAttribute("RailHeading")
+		local shape = child:GetAttribute(if station then "RailStationKind" else "RailShape")
+		if not cx or not cz or typeof(heading) ~= "number" or typeof(shape) ~= "string" then
+			continue
+		end
+		local dist = math.abs(cx - x) + math.abs(cz - z)
+		if dist >= best or (not station and dist > 2) then
+			continue
+		end
+		local footprint = if station
+			then RailPlacementRules.stationFootprint(cx, cz, heading, shape)
+			else RailPlacementRules.segmentFootprint(cx, cz, heading, shape)
+		for _, cell in footprint do
+			if cell.x == x and cell.z == z then
+				nearest, kind, tx, tz, best = child, shape, cx, cz, dist
+				break
+			end
+		end
+	end
+	return nearest, kind, tx, tz
 end
 
 local function updateBulldozePreview()
 	clearPreview()
 	ensurePreviewFolder()
+	if not (dragging or touchDraft) or (dragStartX == hoverX and dragStartZ == hoverZ) then
+		local model, kind = railRemovalAt(hoverX, hoverZ)
+		if model and kind then
+			local highlight = Instance.new("Highlight")
+			highlight.Adornee = model
+			highlight.FillColor = Theme.Colors.danger
+			highlight.FillTransparency = 0.53
+			highlight.OutlineColor = Theme.Colors.previewInvalid
+			highlight.Parent = previewFolder
+			showCostBillboard(
+				hoverX,
+				hoverZ,
+				string.format("Remove %s · Refund $%d", kind, RailPlacementRules.demolishRefund(kind)),
+				true
+			)
+			return
+		end
+	end
+	if dragging or touchDraft then
+		local plan = BulldozeAreaRules.planArea(dragStartX, dragStartZ, hoverX, hoverZ)
+		local color = if plan.valid then Theme.Colors.previewInvalid else Theme.Colors.danger
+		for cx = plan.minX, plan.maxX do
+			for cz = plan.minZ, plan.maxZ do
+				if GridUtil.inBounds(cx, cz) then
+					makePreviewPart(cx, cz, color, 0.55)
+				end
+			end
+		end
+		showCostBillboard(
+			math.floor((plan.minX + plan.maxX) * 0.5),
+			math.floor((plan.minZ + plan.maxZ) * 0.5),
+			BulldozeAreaRules.formatSummary(plan),
+			plan.valid
+		)
+		return
+	end
 	makePreviewPart(hoverX, hoverZ, Theme.Colors.previewInvalid, 0.55)
+	showCostBillboard(hoverX, hoverZ, "Demolish · Click or drag area", true)
 end
 
 local function conduitKindFromTool(tool: Types.ToolId): Types.UtilityNetworkKind?
@@ -979,6 +1231,17 @@ local function buildRailGhost(
 		else
 			model = RailModelKit.buildSmallHalt(1, "Low")
 		end
+	elseif action == "SpawnTrainTrailer" then
+		local parts = string.split(kind, ":")
+		local style = parts[1]
+		local isTail = parts[2] == "Tail"
+		if style == "Freight" then
+			model = RailModelKit.buildContainerFlatcar(1, "Low", true)
+		elseif style == "Express" or style == "Subway" or style == "Commuter" then
+			model = RailModelKit.buildTrailerCar(1, "Low", style :: any, isTail, spawnModelId)
+		else
+			model = RailModelKit.buildTrailerCar(1, "Low", "Commuter", isTail, spawnModelId)
+		end
 	elseif action == "SpawnTrain" then
 		local style = string.split(kind, ":")[1]
 		if style == "Freight" then
@@ -1048,8 +1311,9 @@ local function acquireRailGhost(
 	local slope = rampSlope or 0
 	local elev = elevation or 0
 	local t = tier or "Medium"
+	local isTrailerGhost = (action == "SpawnTrainTrailer")
 	local tag = string.format("Ghost_%s_%s_%d_%d_%s", action, kind, elev, slope, t)
-	if action == "SpawnTrain" and spawnModelId then
+	if (action == "SpawnTrain" or isTrailerGhost) and spawnModelId then
 		tag ..= "_" .. spawnModelId
 	end
 	local pool = railGhostPool[tag]
@@ -1085,7 +1349,7 @@ local function pivotRailGhost(
 				* CFrame.Angles(0, -math.rad(heading), 0)
 				* CFrame.Angles(pitch, 0, 0)
 		)
-	elseif action == "SpawnTrain" then
+	elseif action == "SpawnTrain" or action == "SpawnTrainTrailer" then
 		local world = GridUtil.gridToWorld(ax, az, ay)
 		local offYAttr = model:GetAttribute("PrimaryOffsetY")
 		local offY = if typeof(offYAttr) == "number" then offYAttr else 0
@@ -1096,41 +1360,111 @@ local function pivotRailGhost(
 	end
 end
 
-local function findSpawnSnapTarget(
-	tx: number,
-	tz: number,
+local function makeGuidePart(
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	transparency: number,
+	shape: ("Cylinder" | "Wedge")?
+)
+	local p: BasePart
+	if shape == "Wedge" then
+		p = Instance.new("WedgePart")
+	else
+		local part = Instance.new("Part")
+		if shape == "Cylinder" then
+			part.Shape = Enum.PartType.Cylinder
+		end
+		p = part
+	end
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = color
+	p.Transparency = transparency
+	p.Size = size
+	p.CFrame = cf
+	p.Parent = previewFolder
+	table.insert(snapGuideParts, p)
+end
+
+local function renderSnapGuides(
 	existingSegments: { RailPlacementRules.SegmentRef },
-	existingStations: { RailPlacementRules.StationRef }
-): (boolean, number, number, number, number)
-	local exactSeg: RailPlacementRules.SegmentRef? = nil
-	for _, seg in existingSegments do
-		local d = math.abs(seg.x - tx) + math.abs(seg.z - tz)
-		local fx, fz = RailPlacementRules.headingVector(seg.heading)
-		local onCurve = (seg.shape == "CurveLeft" or seg.shape == "CurveRight")
-			and tx == seg.x + fx
-			and tz == seg.z + fz
-		if d == 0 or onCurve then
-			exactSeg = seg
-			break
+	existingStations: { RailPlacementRules.StationRef },
+	focusX: number,
+	focusZ: number,
+	snappedX: number?,
+	snappedZ: number?,
+	elev: number?
+)
+	clearSnapGuides()
+	ensurePreviewFolder()
+	local endpoints = RailPlacementRules.collectOpenEndpoints(existingSegments, existingStations)
+	local y = 0.25 + RailPlacementRules.elevationHeight(elev or 0) + 0.45
+	local shown = 0
+	for _, port in endpoints do
+		local dist = math.abs(port.x - focusX) + math.abs(port.z - focusZ)
+		if dist <= 24 then
+			shown += 1
+			if shown > 24 then
+				break
+			end
+			local isSnappedHere = (snappedX == port.x and snappedZ == port.z)
+			local col = if isSnappedHere then Theme.Colors.previewValid else Color3.fromRGB(56, 204, 245)
+			local world = GridUtil.gridToWorld(port.x, port.z, y)
+			local ringSize = if isSnappedHere then Vector3.new(0.26, 9.2, 9.2) else Vector3.new(0.20, 6.8, 6.8)
+			makeGuidePart(
+				"SnapBeacon",
+				ringSize,
+				CFrame.new(world) * CFrame.Angles(0, 0, math.rad(90)),
+				col,
+				if isSnappedHere then 0.22 else 0.48,
+				"Cylinder"
+			)
+			makeGuidePart(
+				"SnapArrow",
+				Vector3.new(2.4, 0.35, 3.2),
+				CFrame.new(world + Vector3.new(0, 0.28, 0)) * CFrame.Angles(0, -math.rad(port.heading), 0),
+				col,
+				if isSnappedHere then 0.15 else 0.35,
+				"Wedge"
+			)
 		end
 	end
-	if exactSeg then
-		return true, exactSeg.x, exactSeg.z, exactSeg.heading, exactSeg.elevation or 0
+end
+
+local function snapStraightEnd(
+	startX: number,
+	startZ: number,
+	endX: number,
+	endZ: number,
+	existingSegments: { RailPlacementRules.SegmentRef },
+	existingStations: { RailPlacementRules.StationRef }
+): (number, number)
+	if startX == endX and startZ == endZ then
+		return endX, endZ
 	end
-	for _, stn in existingStations do
-		local fp = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, stn.kind or "SmallHalt")
-		for _, c in fp do
-			if c.x == tx and c.z == tz then
-				return true, c.x, c.z, stn.heading, 0
+	local endpoints = RailPlacementRules.collectOpenEndpoints(existingSegments, existingStations)
+	local bestPort: RailPlacementRules.OpenEndpoint? = nil
+	local bestDist = math.huge
+	for _, port in endpoints do
+		local d = math.abs(port.x - endX) + math.abs(port.z - endZ)
+		if d <= 2 then
+			if d < bestDist or (d == bestDist and bestPort and port.isStationPort and not bestPort.isStationPort) then
+				bestDist = d
+				bestPort = port
 			end
 		end
 	end
-	for _, seg in existingSegments do
-		if math.abs(seg.x - tx) + math.abs(seg.z - tz) <= 1 then
-			return true, seg.x, seg.z, seg.heading, seg.elevation or 0
-		end
+	if bestPort then
+		return bestPort.x, bestPort.z
 	end
-	return false, tx, tz, railHeading, 0
+	return endX, endZ
 end
 
 local function emitRailPreviewState()
@@ -1151,6 +1485,7 @@ local function emitRailPreviewState()
 			isRamp = false,
 			valid = true,
 			touchDraft = false,
+			doubleTrack = doubleTrack,
 		})
 		return
 	end
@@ -1166,6 +1501,7 @@ local function emitRailPreviewState()
 		isRamp = lastRailIsRamp,
 		valid = lastRailValid,
 		touchDraft = touchDraft,
+		doubleTrack = doubleTrack,
 	})
 end
 
@@ -1320,75 +1656,214 @@ local function refreshPreview()
 			local existingSegments = clientCollectRailSegments()
 			local existingStations = clientCollectRailStations()
 			if railSpec.action == "SpawnTrain" then
-				local found, snapX, snapZ, snapHeading, snapElev =
-					findSpawnSnapTarget(hoverX, hoverZ, existingSegments, existingStations)
+				local parts = string.split(railSpec.kind, ":")
+				local style = parts[1] or "Commuter"
+				local carCount =
+					math.clamp(math.floor(tonumber(parts[2]) or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+				local found, snapX, snapZ, snapHeading, snapElev = RailPlacementRules.snapTrainSpawnTarget(
+					hoverX,
+					hoverZ,
+					existingSegments,
+					existingStations,
+					spawnTrainFlipped
+				)
 				lastEffectiveRailHeading = snapHeading
 				lastRailSnapped = found
 				lastRailIsCrossing = false
 				lastRailIsRamp = false
-				lastRailValid = found
-				local spawnTag = string.format("Ghost_SpawnTrain_%s_%d_0_Low", railSpec.kind, snapElev)
-				if spawnModelId then
-					spawnTag ..= "_" .. spawnModelId
-				end
-				local key = string.format("%s|%d,%d|%d|%s", spawnTag, snapX, snapZ, snapHeading, tostring(found))
-				if railGhostKey ~= key or #railGhostModels == 0 then
-					local reused = #railGhostModels == 1 and railGhostModels[1].Name == spawnTag
-					if reused then
-						local ghost = railGhostModels[1]
-						pivotRailGhost(ghost, "SpawnTrain", railSpec.kind, snapX, snapZ, snapHeading, snapElev, 0)
-						styleRailGhost(ghost, found)
-						railGhostKey = key
-					else
-						clearPreview()
-						ensurePreviewFolder()
-						railGhostKey = key
-						local ghost = acquireRailGhost("SpawnTrain", railSpec.kind, snapElev, 0, "Low")
-						pivotRailGhost(ghost, "SpawnTrain", railSpec.kind, snapX, snapZ, snapHeading, snapElev, 0)
-						styleRailGhost(ghost, found)
-						ghost.Parent = previewFolder
-						table.insert(railGhostModels, ghost)
+				lastSnappedRailX = snapX
+				lastSnappedRailZ = snapZ
+
+				local poly: RailGraphRules.Polyline? = nil
+				local polyFits = false
+				local carDists: { number }? = nil
+				if found then
+					local aug = RailGraphRules.augmentWithStations(existingSegments, existingStations)
+					local matchedSeg: RailGraphRules.SegmentRef? = nil
+					local bestD = math.huge
+					for _, seg in aug do
+						local d = math.abs(seg.x - snapX) + math.abs(seg.z - snapZ)
+						local fx, fz = RailPlacementRules.headingVector(seg.heading)
+						local onCurve = (seg.shape == "CurveLeft" or seg.shape == "CurveRight")
+							and snapX == seg.x + fx
+							and snapZ == seg.z + fz
+						if d == 0 or onCurve then
+							matchedSeg = seg
+							break
+						end
+						if d <= 1 and d < bestD then
+							bestD = d
+							matchedSeg = seg
+						end
+					end
+					if matchedSeg then
+						local chain = RailGraphRules.traceConnectedChain(matchedSeg, aug, existingStations)
+						local halfMap = (Config.MAP_CELLS * Config.GRID_SIZE) * 0.5
+						local rawPts = RailGraphRules.chainPoints(chain, Config.GRID_SIZE, -halfMap, -halfMap)
+						local builtPoly = RailGraphRules.buildPolyline(rawPts)
+						if builtPoly.length >= 1 then
+							local clickWorld = GridUtil.gridToWorld(snapX, snapZ, 0)
+							local rawDist = RailGraphRules.closestDistance(builtPoly, clickWorld.X, clickWorld.Z)
+							local sample = RailGraphRules.samplePolyline(builtPoly, rawDist)
+							local sFx, sFz = RailPlacementRules.headingVector(snapHeading)
+							if sample.tangent.x * sFx + sample.tangent.z * sFz < -0.25 then
+								local reversed = {}
+								for idx = #builtPoly.points, 1, -1 do
+									table.insert(reversed, builtPoly.points[idx])
+								end
+								builtPoly = RailGraphRules.buildPolyline(reversed)
+								rawDist = builtPoly.length - rawDist
+							end
+							poly = builtPoly
+							local minL, maxL, fits = RailSimulationRules.consistBounds(builtPoly.length, carCount)
+							polyFits = fits
+							if fits then
+								local leadD = math.clamp(rawDist, minL, maxL)
+								carDists = RailSimulationRules.consistCarDistances(leadD, builtPoly.length, carCount)
+							end
+						end
 					end
 				end
-				local parts = string.split(railSpec.kind, ":")
-				local style = parts[1] or "Commuter"
-				local carsLabel = parts[2] or "2"
+
+				local valid = found and polyFits
+				lastRailValid = valid
+				local key = string.format(
+					"spawntrain|%s|%d|%s|%d,%d|%d|%s|%s",
+					railSpec.kind,
+					carCount,
+					spawnModelId or "",
+					snapX,
+					snapZ,
+					snapHeading,
+					tostring(found),
+					tostring(valid)
+				)
+				if railGhostKey == key and #railGhostModels == carCount then
+					emitRailPreviewState()
+					return
+				end
+				clearPreview()
+				ensurePreviewFolder()
+				railGhostKey = key
+				for carIdx = 1, carCount do
+					local ghost: Model
+					if carIdx == 1 then
+						ghost = acquireRailGhost("SpawnTrain", railSpec.kind, snapElev, 0, "Low")
+					else
+						local trailerKind = if carIdx == carCount and carCount == 2
+							then (style .. ":Tail")
+							else (style .. ":Mid")
+						ghost = acquireRailGhost("SpawnTrainTrailer", trailerKind, snapElev, 0, "Low")
+					end
+					if poly and carDists and carDists[carIdx] then
+						local hwb = if carIdx == 1
+							then RailSimulationRules.LEAD_HALF_WHEELBASE
+							else RailSimulationRules.TRAILER_HALF_WHEELBASE
+						local pose = RailPose.carCFrame(poly, carDists[carIdx], hwb)
+						local offYAttr = ghost:GetAttribute("PrimaryOffsetY")
+						local offY = if typeof(offYAttr) == "number" then offYAttr else 0
+						ghost:PivotTo(pose * CFrame.new(0, offY, 0))
+						makeGuidePart(
+							"TrainAlignPad",
+							Vector3.new(6.8, 0.22, 24),
+							pose * CFrame.new(0, -4.8, 0),
+							if valid then Theme.Colors.previewValid else Theme.Colors.previewInvalid,
+							0.55
+						)
+					else
+						local _, _, ay =
+							RailPlacementRules.placementAnchor(snapX, snapZ, snapHeading, "Segment", snapElev)
+						local world = GridUtil.gridToWorld(snapX, snapZ, ay)
+						local offYAttr = ghost:GetAttribute("PrimaryOffsetY")
+						local offY = if typeof(offYAttr) == "number" then offYAttr else 0
+						local baseCf = CFrame.new(world + Vector3.new(0, 5.65 + offY, 0))
+							* CFrame.Angles(0, -math.rad(snapHeading), 0)
+						ghost:PivotTo(baseCf * CFrame.new(0, 0, (carIdx - 1) * RailSimulationRules.CAR_SPACING))
+					end
+					styleRailGhost(ghost, valid)
+					ghost.Parent = previewFolder
+					table.insert(railGhostModels, ghost)
+				end
+				renderSnapGuides(
+					existingSegments,
+					existingStations,
+					snapX,
+					snapZ,
+					if found then snapX else nil,
+					if found then snapZ else nil,
+					snapElev
+				)
 				local modelTitle = if style == "Freight"
 					then "Freight Loco"
 					elseif spawnModelId then RailModelRules.getTrainModel(spawnModelId).displayName
 					else style
-				local promptText = if found
-					then string.format("Spawn %s (%s cars) · Click to place", modelTitle, carsLabel)
-					else "Move over a rail track or station to spawn"
-				showCostBillboard(snapX, snapZ, promptText, found)
+				local promptText = if not found
+					then "Move near any rail track or station (within 3 cells)"
+					elseif not polyFits then string.format(
+						"Track too short for %d cars — extend track or pick fewer cars",
+						carCount
+					)
+					else string.format(
+						"Spawn %s (%d cars) · Click to place · R flip · [ ] switch",
+						modelTitle,
+						carCount
+					)
+				showCostBillboard(snapX, snapZ, promptText, valid)
 				emitRailPreviewState()
 				return
 			end
-			local effectiveHeading: number
-			local isSnapped = false
-			if manualRailRotate then
-				effectiveHeading = railHeading
-			else
-				effectiveHeading, isSnapped =
-					RailPlacementRules.snapHeading(hoverX, hoverZ, existingSegments, railHeading, existingStations)
-			end
+
+			local targetX, targetZ, effectiveHeading, isSnapped = RailPlacementRules.snapPlacementTarget(
+				railSpec.action,
+				railSpec.kind,
+				hoverX,
+				hoverZ,
+				existingSegments,
+				existingStations,
+				railHeading,
+				manualRailRotate
+			)
 			lastEffectiveRailHeading = effectiveHeading
 			lastRailSnapped = isSnapped
+			lastSnappedRailX = targetX
+			lastSnappedRailZ = targetZ
 			local elev = if railSpec.action == "Segment" then railElevation else 0
 			local elevName = if elev == 0 then "Ground" elseif elev == 1 then "Elevated 1" else "Elevated 2"
 
 			if currentTool == "RailStraight" and dragging then
-				local chain, chainHeading = RailPlacementRules.straightChain(
+				local endSnapX, endSnapZ =
+					snapStraightEnd(dragStartX, dragStartZ, hoverX, hoverZ, existingSegments, existingStations)
+				local maxPrimary = if doubleTrack
+					then math.floor(RailPlacementRules.MAX_CHAIN_SEGMENTS * 0.5)
+					else RailPlacementRules.MAX_CHAIN_SEGMENTS
+				local chain = RailPlacementRules.planTrackChain(
 					dragStartX,
 					dragStartZ,
-					hoverX,
-					hoverZ,
-					RailPlacementRules.MAX_DRAG_SEGMENTS,
-					effectiveHeading
+					endSnapX,
+					endSnapZ,
+					effectiveHeading,
+					maxPrimary
 				)
+				local chainHeading = if #chain > 0 then chain[1].heading else effectiveHeading
+				local missingTwin = false
+				if doubleTrack then
+					local twin = RailPlacementRules.parallelOffset(chain, 1)
+					missingTwin = #twin == 0
+					for _, tSeg in twin do
+						table.insert(chain, tSeg)
+					end
+				end
 				lastEffectiveRailHeading = chainHeading
-				local key =
-					string.format("chain|%d,%d|%d,%d|%d|%d", dragStartX, dragStartZ, hoverX, hoverZ, chainHeading, elev)
+				local key = string.format(
+					"chain|%d,%d|%d,%d|%d|%d|%s",
+					dragStartX,
+					dragStartZ,
+					endSnapX,
+					endSnapZ,
+					chainHeading,
+					elev,
+					tostring(doubleTrack)
+				)
 				if railGhostKey == key and #railGhostModels > 0 then
 					emitRailPreviewState()
 					return
@@ -1396,10 +1871,14 @@ local function refreshPreview()
 				clearPreview()
 				ensurePreviewFolder()
 				railGhostKey = key
-				local allValid = true
+				local allValid = not missingTwin
 				local anyCrossing = false
 				local anyStationConn = false
-				local firstReason: string? = nil
+				local firstReason: string? = if missingTwin
+					then "Double track needs longer legs or a shorter drag"
+					else nil
+				local placedPreviewCount = 0
+				local totalCost = 0
 				local ghostTier = if #chain > 48 then "Far" else "Low"
 				for _, seg in chain do
 					if
@@ -1412,42 +1891,43 @@ local function refreshPreview()
 					local hasRoadHere = clientHasRoadAt(seg.x, seg.z)
 					local parallel = hasRoadHere and clientRoadIsParallel(seg.x, seg.z, seg.heading)
 					local effShape, shapeOk, shapeErr =
-						RailPlacementRules.resolveShapeForRoad("Straight", hasRoadHere, parallel, elev)
+						RailPlacementRules.resolveShapeForRoad(seg.shape, hasRoadHere, parallel, elev)
 					if effShape == "LevelCrossing" then
 						anyCrossing = true
 					end
 					local segCells = RailPlacementRules.segmentFootprint(seg.x, seg.z, seg.heading, effShape)
 					local inMap = RailPlacementRules.inBounds(segCells, Config.MAP_CELLS)
-					local segValid = inMap and shapeOk
+					local existingHere = clientHasRailAt(seg.x, seg.z)
+					local segValid = inMap and shapeOk and not existingHere and not missingTwin
 					if not segValid then
 						allValid = false
 						if not firstReason then
-							firstReason = shapeErr or "Outside map bounds"
+							firstReason = shapeErr
+								or (if existingHere then "Space already occupied" else "Outside map bounds")
 						end
 					end
+					placedPreviewCount += 1
+					totalCost += RailPlacementRules.COSTS[effShape] or 0
 					local ghost = acquireRailGhost("Segment", effShape, elev, 0, ghostTier)
 					pivotRailGhost(ghost, "Segment", effShape, seg.x, seg.z, seg.heading, elev, 0)
 					styleRailGhost(ghost, segValid)
 					ghost.Parent = previewFolder
 					table.insert(railGhostModels, ghost)
 				end
+				renderSnapGuides(existingSegments, existingStations, endSnapX, endSnapZ, endSnapX, endSnapZ, elev)
 				lastRailIsCrossing = anyCrossing
 				lastRailIsRamp = false
 				lastRailValid = allValid
+				local costText = string.format("$%d", totalCost)
 				local text = if firstReason
 					then string.format("%s (%s) · %d · %s", railSpec.label, elevName, #chain, firstReason)
 					elseif anyStationConn then string.format(
-						"%s (%s) · Connects into station · Release to build",
-						railSpec.label,
-						elevName
+						"%d segments · %s · Connects into station",
+						placedPreviewCount,
+						costText
 					)
-					else string.format(
-						"%s (%s) · %d segments · Release to build",
-						railSpec.label,
-						elevName,
-						#chain
-					)
-				showCostBillboard(hoverX, hoverZ, text, allValid)
+					else string.format("%d segments · %s · Release to build", placedPreviewCount, costText)
+				showCostBillboard(endSnapX, endSnapZ, text, allValid)
 				emitRailPreviewState()
 				return
 			end
@@ -1456,14 +1936,14 @@ local function refreshPreview()
 			local roadOk = true
 			local roadErr: string? = nil
 			if railSpec.action == "Segment" then
-				local hasRoadHere = clientHasRoadAt(hoverX, hoverZ)
-				local parallel = hasRoadHere and clientRoadIsParallel(hoverX, hoverZ, effectiveHeading)
+				local hasRoadHere = clientHasRoadAt(targetX, targetZ)
+				local parallel = hasRoadHere and clientRoadIsParallel(targetX, targetZ, effectiveHeading)
 				effKind, roadOk, roadErr =
 					RailPlacementRules.resolveShapeForRoad(railSpec.kind, hasRoadHere, parallel, elev)
 			end
 			local cells = if railSpec.action == "Station"
-				then RailPlacementRules.stationFootprint(hoverX, hoverZ, effectiveHeading, effKind)
-				else RailPlacementRules.segmentFootprint(hoverX, hoverZ, effectiveHeading, effKind)
+				then RailPlacementRules.stationFootprint(targetX, targetZ, effectiveHeading, effKind)
+				else RailPlacementRules.segmentFootprint(targetX, targetZ, effectiveHeading, effKind)
 			local blocked = false
 			if railSpec.action == "Station" then
 				for _, c in cells do
@@ -1478,8 +1958,8 @@ local function refreshPreview()
 								seg.x == c.x
 								and seg.z == c.z
 								and RailPlacementRules.canStationAbsorbSegment(
-									hoverX,
-									hoverZ,
+									targetX,
+									targetZ,
 									effectiveHeading,
 									effKind,
 									seg
@@ -1501,8 +1981,8 @@ local function refreshPreview()
 					and effKind == "Straight"
 					and elev >= 1
 				then RailPlacementRules.rampSlopeForSegment({
-					x = hoverX,
-					z = hoverZ,
+					x = targetX,
+					z = targetZ,
 					heading = effectiveHeading,
 					shape = "Straight",
 					elevation = elev,
@@ -1513,16 +1993,18 @@ local function refreshPreview()
 			lastRailIsRamp = rampSlope ~= 0
 			lastRailValid = valid
 			local key = string.format(
-				"single|%s|%s|%d|%d,%d|%d|%d|%s|%s",
+				"single|%s|%s|%d|%d,%d|%d|%d|%s|%s|%s|%s",
 				currentTool,
 				effKind,
 				effectiveHeading,
-				hoverX,
-				hoverZ,
+				targetX,
+				targetZ,
 				elev,
 				rampSlope,
 				tostring(valid),
-				tostring(touchDraft)
+				tostring(touchDraft),
+				tostring(isSnapped),
+				tostring(doubleTrack)
 			)
 			if railGhostKey == key and #railGhostModels > 0 then
 				emitRailPreviewState()
@@ -1530,10 +2012,11 @@ local function refreshPreview()
 			end
 			ensurePreviewFolder()
 			local ghostTag = string.format("Ghost_%s_%s_%d_%d_Medium", railSpec.action, effKind, elev, rampSlope)
-			local reused = #railGhostModels == 1 and railGhostModels[1].Name == ghostTag
+			local showTwin = currentTool == "RailStraight" and doubleTrack
+			local reused = not showTwin and #railGhostModels == 1 and railGhostModels[1].Name == ghostTag
 			if reused then
 				local ghost = railGhostModels[1]
-				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading, elev, rampSlope)
+				pivotRailGhost(ghost, railSpec.action, effKind, targetX, targetZ, effectiveHeading, elev, rampSlope)
 				styleRailGhost(ghost, valid)
 				railGhostKey = key
 				if costLabel then
@@ -1545,11 +2028,32 @@ local function refreshPreview()
 				ensurePreviewFolder()
 				railGhostKey = key
 				local ghost = acquireRailGhost(railSpec.action, effKind, elev, rampSlope, "Medium")
-				pivotRailGhost(ghost, railSpec.action, effKind, hoverX, hoverZ, effectiveHeading, elev, rampSlope)
+				pivotRailGhost(ghost, railSpec.action, effKind, targetX, targetZ, effectiveHeading, elev, rampSlope)
 				styleRailGhost(ghost, valid)
 				ghost.Parent = previewFolder
 				table.insert(railGhostModels, ghost)
+				if showTwin then
+					local twin = RailPlacementRules.parallelOffset({
+						{ x = targetX, z = targetZ, heading = effectiveHeading, shape = effKind, elevation = elev },
+					}, 1)
+					for _, tSeg in twin do
+						local tGhost = acquireRailGhost("Segment", tSeg.shape, elev, 0, "Medium")
+						pivotRailGhost(tGhost, "Segment", tSeg.shape, tSeg.x, tSeg.z, tSeg.heading, elev, 0)
+						styleRailGhost(tGhost, valid and not clientHasRailAt(tSeg.x, tSeg.z))
+						tGhost.Parent = previewFolder
+						table.insert(railGhostModels, tGhost)
+					end
+				end
 			end
+			renderSnapGuides(
+				existingSegments,
+				existingStations,
+				targetX,
+				targetZ,
+				if isSnapped then targetX else nil,
+				if isSnapped then targetZ else nil,
+				elev
+			)
 			local labelText = if roadErr
 				then roadErr
 				elseif effKind == "LevelCrossing" then string.format(
@@ -1564,7 +2068,7 @@ local function refreshPreview()
 				)
 				elseif valid then string.format("%s · %d° · R / [ ] rotate", railSpec.label, effectiveHeading)
 				else "Outside map bounds"
-			showCostBillboard(hoverX, hoverZ, labelText, valid)
+			showCostBillboard(targetX, targetZ, labelText, valid)
 			emitRailPreviewState()
 			return
 		end
@@ -1708,6 +2212,69 @@ local function zoneTypeFromTool(tool: Types.ToolId): Types.ZoneType?
 	return nil
 end
 
+function PlacementController.setZoneDemand(demand: Types.DemandValues?)
+	if typeof(demand) ~= "table" then
+		return
+	end
+	local kind = zoneTypeFromTool(currentTool)
+	local previous = zoneDemand
+	zoneDemand = {
+		residential = demand.residential or 0,
+		commercial = demand.commercial or 0,
+		industrial = demand.industrial or 0,
+	}
+	if kind and costLabel and previous[string.lower(kind)] ~= zoneDemand[string.lower(kind)] then
+		refreshPreview()
+	end
+end
+
+function PlacementController.getRoadsideOnly(): boolean
+	return roadsideOnly
+end
+
+function PlacementController.setRoadsideOnly(value: boolean)
+	roadsideOnly = value
+	if zoneTypeFromTool(currentTool) and costLabel then
+		refreshPreview()
+	end
+end
+
+function PlacementController.getRoadSnap(): { grid: boolean, angle: number, guidelines: boolean }
+	return table.clone(roadSnap)
+end
+
+function PlacementController.setRoadSnap(grid: boolean, angle: number, guidelines: boolean)
+	roadSnap.grid, roadSnap.angle, roadSnap.guidelines = grid, angle, guidelines
+	roadPointerX, roadPointerZ = nil, nil
+	refreshPreview()
+end
+
+function PlacementController.getRoadGridMode(): boolean
+	return roadGridMode
+end
+
+function PlacementController.setRoadGridMode(enabled: boolean)
+	roadGridMode = enabled
+	if enabled then
+		multiSegmentMode = false
+		table.clear(roadWaypoints)
+	end
+	if currentTool == "Road" and costLabel then
+		refreshPreview()
+	end
+end
+
+function PlacementController.getZoneFillMode(): boolean
+	return zoneFillMode
+end
+
+function PlacementController.setZoneFillMode(enabled: boolean)
+	zoneFillMode = enabled
+	if zoneTypeFromTool(currentTool) and costLabel then
+		refreshPreview()
+	end
+end
+
 local function finishDrag()
 	if busy or not dragging then
 		dragging = false
@@ -1721,6 +2288,8 @@ local function finishDrag()
 	busy = true
 	local targetX, targetZ = hoverX, hoverZ
 	local submittedTool = currentTool
+	local startX, startZ = dragStartX, dragStartZ
+	local filterRoadside = roadsideOnly
 
 	task.spawn(function()
 		local okInvoke, result = pcall(function()
@@ -1731,7 +2300,15 @@ local function finishDrag()
 			local submittedRail = RAIL_TOOLS[submittedTool]
 			if submittedRail then
 				if submittedTool == "RailStraight" then
-					if dragStartX == targetX and dragStartZ == targetZ then
+					local endX, endZ = snapStraightEnd(
+						dragStartX,
+						dragStartZ,
+						targetX,
+						targetZ,
+						clientCollectRailSegments(),
+						clientCollectRailStations()
+					)
+					if dragStartX == endX and dragStartZ == endZ and not doubleTrack then
 						return remotes.PlaceRail:InvokeServer(
 							"Segment",
 							dragStartX,
@@ -1741,19 +2318,24 @@ local function finishDrag()
 							railElevation
 						)
 					end
+					local isCurved = (dragStartX ~= endX and dragStartZ ~= endZ)
+					local flags = (if isCurved then "C" else "") .. (if doubleTrack then "D" else "")
+					local payload = if flags ~= ""
+						then string.format("%d,%d,%s", endX, endZ, flags)
+						else string.format("%d,%d", endX, endZ)
 					return remotes.PlaceRail:InvokeServer(
 						"Chain",
 						dragStartX,
 						dragStartZ,
 						lastEffectiveRailHeading,
-						string.format("%d,%d", targetX, targetZ),
+						payload,
 						railElevation
 					)
 				end
 				return remotes.PlaceRail:InvokeServer(
 					submittedRail.action,
-					targetX,
-					targetZ,
+					if lastSnappedRailX ~= nil then lastSnappedRailX else targetX,
+					if lastSnappedRailZ ~= nil then lastSnappedRailZ else targetZ,
 					lastEffectiveRailHeading,
 					submittedRail.kind,
 					if submittedRail.action == "Segment" then railElevation else 0,
@@ -1763,7 +2345,22 @@ local function finishDrag()
 				)
 			end
 			if submittedTool == "Road" then
-				return remotes.PlaceRoad:InvokeServer(dragStartX, dragStartZ, targetX, targetZ, selectedRoadType, nil)
+				if roadGridMode then
+					local plan =
+						StreetGridRules.buildBlock(startX, startZ, targetX, targetZ, Config.MAX_ROAD_LENGTH_CELLS)
+					if not plan.valid then
+						return { ok = false, message = plan.reason or "Block too large" }
+					end
+					return remotes.PlaceRoad:InvokeServer(
+						startX,
+						startZ,
+						targetX,
+						targetZ,
+						selectedRoadType,
+						plan.waypoints
+					)
+				end
+				return remotes.PlaceRoad:InvokeServer(startX, startZ, targetX, targetZ, selectedRoadType, nil)
 			end
 			if submittedTool == "RoadUpgrade" and ReleaseConfig.ENABLE_STREETS_PILOT then
 				local target = selectUpgrade(targetX, targetZ)
@@ -1772,18 +2369,25 @@ local function finishDrag()
 				end
 				return remotes.UpgradeRoad:InvokeServer(targetX, targetZ, target)
 			end
-			local zt = zoneTypeFromTool(currentTool)
+			local zt = zoneTypeFromTool(submittedTool)
 			if zt then
-				local minX = math.min(dragStartX, hoverX)
-				local maxX = math.max(dragStartX, hoverX)
-				local minZ = math.min(dragStartZ, hoverZ)
-				local maxZ = math.max(dragStartZ, hoverZ)
+				local minX = math.min(startX, targetX)
+				local maxX = math.max(startX, targetX)
+				local minZ = math.min(startZ, targetZ)
+				local maxZ = math.max(startZ, targetZ)
+				if zoneFillMode and startX == targetX and startZ == targetZ then
+					local fill = computeZoneFillAt(targetX, targetZ)
+					if not fill.found then
+						return { ok = false, message = fill.reason or "Click inside a road-enclosed block" }
+					end
+					minX, minZ, maxX, maxZ = fill.minX, fill.minZ, fill.maxX, fill.maxZ
+				end
 				local density = if not ReleaseConfig.ENABLE_NEIGHBORHOOD_PILOT
 					then nil
 					elseif submittedTool == "ZoneApartments" then "Apartments"
 					elseif submittedTool == "ZoneResidential" then "Detached"
 					else nil
-				return remotes.PlaceZone:InvokeServer(minX, minZ, maxX, maxZ, zt, density)
+				return remotes.PlaceZone:InvokeServer(minX, minZ, maxX, maxZ, zt, density, filterRoadside)
 			end
 			local ck = conduitKindFromTool(currentTool)
 			if ck then
@@ -1805,6 +2409,20 @@ local function finishDrag()
 				end
 				return remotes.PaintDistrict:InvokeServer(cells, submittedTool == "DistrictErase")
 			end
+			if submittedTool == "Bulldozer" then
+				if startX == targetX and startZ == targetZ then
+					local _, _, rx, rz = railRemovalAt(targetX, targetZ)
+					if rx and rz then
+						return remotes.PlaceRail:InvokeServer("Demolish", rx, rz, 0, "")
+					end
+					return remotes.Bulldoze:InvokeServer(targetX, targetZ)
+				end
+				local plan = BulldozeAreaRules.planArea(startX, startZ, targetX, targetZ)
+				if not plan.valid then
+					return { ok = false, message = plan.reason or "Demolish area too large" }
+				end
+				return remotes.Bulldoze:InvokeServer(plan.minX, plan.minZ, plan.maxX, plan.maxZ)
+			end
 			return { ok = false, message = "No tool" }
 		end)
 
@@ -1821,8 +2439,28 @@ local function finishDrag()
 
 		local action = result :: Types.ActionResult
 		if action and action.ok then
-			Feedback.success()
-			showPlacementEffect(targetX, targetZ)
+			if submittedTool == "Bulldozer" then
+				Feedback.demolish()
+				showPlacementEffect(targetX, targetZ, Theme.Colors.danger)
+				local minX, maxX = math.min(startX, targetX), math.max(startX, targetX)
+				local minZ, maxZ = math.min(startZ, targetZ), math.max(startZ, targetZ)
+				if
+					selectedCell
+					and selectedCell.x >= minX
+					and selectedCell.x <= maxX
+					and selectedCell.z >= minZ
+					and selectedCell.z <= maxZ
+				then
+					clearSelectionHighlight()
+					selectedCell = nil
+					if onSelection then
+						onSelection({ kind = "empty", x = targetX, z = targetZ, message = "Cleared" })
+					end
+				end
+			else
+				Feedback.success()
+				showPlacementEffect(targetX, targetZ)
+			end
 		else
 			Feedback.fail()
 			highlightCell(
@@ -2064,6 +2702,29 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 		end
 
 		if railSpec then
+			if railSpec.action == "Segment" or railSpec.action == "Station" then
+				local snapX, snapZ, snapH, didSnap = RailPlacementRules.snapPlacementTarget(
+					railSpec.action,
+					railSpec.kind,
+					gx,
+					gz,
+					clientCollectRailSegments(),
+					clientCollectRailStations(),
+					railHeading,
+					manualRailRotate
+				)
+				if didSnap then
+					gx = snapX
+					gz = snapZ
+					hoverX = snapX
+					hoverZ = snapZ
+					dragStartX = snapX
+					dragStartZ = snapZ
+					lastEffectiveRailHeading = snapH
+					lastSnappedRailX = snapX
+					lastSnappedRailZ = snapZ
+				end
+			end
 			if currentTool == "RailStraight" then
 				refreshPreview()
 				return
@@ -2073,14 +2734,23 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			local submitX, submitZ = gx, gz
 			local submitHeading = lastEffectiveRailHeading
 			if railSpec.action == "SpawnTrain" then
-				local snappedOk, snapX, snapZ, snapHeading =
-					findSpawnSnapTarget(gx, gz, clientCollectRailSegments(), clientCollectRailStations())
+				local snappedOk, snapX, snapZ, snapHeading = RailPlacementRules.snapTrainSpawnTarget(
+					gx,
+					gz,
+					clientCollectRailSegments(),
+					clientCollectRailStations(),
+					spawnTrainFlipped
+				)
 				if snappedOk then
 					submitX = snapX
 					submitZ = snapZ
 					submitHeading = snapHeading
 				end
+			elseif lastSnappedRailX ~= nil and lastSnappedRailZ ~= nil then
+				submitX = lastSnappedRailX
+				submitZ = lastSnappedRailZ
 			end
+			local sendHit = railSpec.action == "SpawnTrain" and hit ~= nil and submitX == gx and submitZ == gz
 			task.spawn(function()
 				local ok, result = pcall(function()
 					return remotes.PlaceRail:InvokeServer(
@@ -2090,8 +2760,8 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 						submitHeading,
 						railSpec.kind,
 						if railSpec.action == "Segment" then railElevation else 0,
-						if railSpec.action == "SpawnTrain" and hit then hit.X else nil,
-						if railSpec.action == "SpawnTrain" and hit then hit.Z else nil,
+						if sendHit then hit.X else nil,
+						if sendHit then hit.Z else nil,
 						if railSpec.action == "SpawnTrain" then spawnModelId else nil
 					)
 				end)
@@ -2274,7 +2944,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			return
 		end
 
-		if currentTool == "Road" and Keybinds.held("waypoint") then
+		if currentTool == "Road" and not roadGridMode and Keybinds.held("waypoint") then
 			dragging = false
 			multiSegmentMode = true
 			table.insert(roadWaypoints, { x = gx, z = gz })
@@ -2365,35 +3035,6 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 				end
 			end)
 			return
-		end
-
-		if currentTool == "Bulldozer" then
-			dragging = false
-			busy = true
-			task.spawn(function()
-				local ok, result = pcall(function()
-					return remotes.Bulldoze:InvokeServer(gx, gz)
-				end)
-				busy = false
-				if ok and result then
-					if result.ok then
-						Feedback.demolish()
-						showPlacementEffect(gx, gz, Theme.Colors.danger)
-						if selectedCell and selectedCell.x == gx and selectedCell.z == gz then
-							clearSelectionHighlight()
-							selectedCell = nil
-							if onSelection then
-								onSelection({ kind = "empty", x = gx, z = gz, message = "Cleared" })
-							end
-						end
-					else
-						Feedback.fail()
-					end
-					if onNotify then
-						notifyPlacementResult(result, gx, gz)
-					end
-				end
-			end)
 		end
 
 		refreshPreview()
@@ -2512,10 +3153,15 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 				or input.KeyCode == Enum.KeyCode.R
 			)
 		then
-			manualRailRotate = true
-			local rotStep = if Keybinds.matches("rotateLeft", input.KeyCode) then 270 else 90
-			railHeading = (railHeading + rotStep) % 360
-			refreshPreview()
+			if currentTool == "RailSpawnTrain" then
+				spawnTrainFlipped = not spawnTrainFlipped
+				refreshPreview()
+			else
+				manualRailRotate = true
+				local rotStep = if Keybinds.matches("rotateLeft", input.KeyCode) then 270 else 90
+				railHeading = (railHeading + rotStep) % 360
+				refreshPreview()
+			end
 		elseif
 			RAIL_TOOLS[currentTool]
 			and RAIL_TOOLS[currentTool].action == "Segment"
@@ -2527,8 +3173,7 @@ function PlacementController.init(remoteMap: Remotes.RemoteMap)
 			)
 		then
 			local delta = if input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.PageUp then 1 else -1
-			railElevation = math.clamp(railElevation + delta, 0, 2)
-			refreshPreview()
+			PlacementController.stepRailElevation(delta)
 		elseif Keybinds.matches("rotateLeft", input.KeyCode) or Keybinds.matches("rotateRight", input.KeyCode) then
 			local order = RoadCatalog.ORDER
 			local idx = 1
@@ -2596,12 +3241,22 @@ function PlacementController.selectTrainSpawn(trainType: string, carCount: numbe
 end
 
 function PlacementController.setTool(tool: Types.ToolId)
+	local lock = PlacementController.lockReason(tool)
+	if lock then
+		if onNotify then
+			onNotify("Unlock " .. lock .. " in Development", "warning")
+		end
+		return
+	end
 	if touchDraft or touchDrag then
 		PlacementController.cancelTouchDraft()
 	end
 	currentTool = tool
 	roadPointerX, roadPointerZ = nil, nil
 	manualRailRotate = false
+	spawnTrainFlipped = false
+	lastSnappedRailX = nil
+	lastSnappedRailZ = nil
 	railElevation = 0
 	dragging = false
 	if tool ~= "Road" then
@@ -2721,6 +3376,11 @@ function PlacementController.rotateRail(deltaDeg: number)
 	if not RAIL_TOOLS[currentTool] then
 		return
 	end
+	if currentTool == "RailSpawnTrain" then
+		spawnTrainFlipped = not spawnTrainFlipped
+		refreshPreview()
+		return
+	end
 	manualRailRotate = true
 	railHeading = (lastEffectiveRailHeading + deltaDeg) % 360
 	refreshPreview()
@@ -2731,7 +3391,15 @@ function PlacementController.stepRailElevation(delta: number)
 	if not spec or spec.action ~= "Segment" then
 		return
 	end
-	railElevation = math.clamp(railElevation + delta, 0, 2)
+	local level = math.clamp(railElevation + delta, 0, 2)
+	local lock = PlacementController.lockReason(currentTool, level)
+	if lock then
+		if onNotify then
+			onNotify("Elevated track requires " .. lock, "warning")
+		end
+		return
+	end
+	railElevation = level
 	refreshPreview()
 end
 
@@ -2746,6 +3414,19 @@ function PlacementController.cancelRailTouch()
 	if RAIL_TOOLS[currentTool] then
 		PlacementController.cancelTouchDraft()
 		refreshPreview()
+	end
+end
+
+function PlacementController.isDoubleTrack(): boolean
+	return doubleTrack
+end
+
+function PlacementController.toggleDoubleTrack()
+	doubleTrack = not doubleTrack
+	if RAIL_TOOLS[currentTool] then
+		clearPreview()
+		refreshPreview()
+		emitRailPreviewState()
 	end
 end
 

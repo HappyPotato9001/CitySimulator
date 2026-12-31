@@ -106,6 +106,33 @@ for _, cat in categories do
 	else
 		check(cat .. " has 4 wheels", wheels == 4)
 	end
+	assert(m:FindFirstChild("WheelArch") ~= nil, cat .. " missing WheelArch fender trim")
+	local firstRim = m:FindFirstChild("WheelRim")
+	assert(
+		firstRim ~= nil and firstRim:FindFirstChild("RimSpokes") ~= nil,
+		cat .. " WheelRim missing RimSpokes SurfaceGui"
+	)
+	for _, c in m:GetChildren() do
+		if c.Name == "WheelRim" then
+			local spokeGuis = {}
+			for _, g in c:GetChildren() do
+				if g.Name == "RimSpokes" and g:IsA("SurfaceGui") then
+					table.insert(spokeGuis, g)
+				end
+			end
+			assert(#spokeGuis == 1, cat .. " WheelRim should have exactly 1 outward RimSpokes SurfaceGui")
+			local expectedFace = if c:GetAttribute("WheelSide") < 0
+				then roblox.Enum.NormalId.Left
+				else roblox.Enum.NormalId.Right
+			assert(spokeGuis[1].Face == expectedFace, cat .. " WheelRim RimSpokes must face outward")
+		end
+	end
+	if cat == "Car" or cat == "Compact" or cat == "Police" or cat == "Emergency" then
+		local ws = m:FindFirstChild("WindshieldSlope")
+		local rg = m:FindFirstChild("RearGlassSlope")
+		assert(ws ~= nil and ws:IsA("WedgePart"), cat .. " missing sloped WindshieldSlope WedgePart")
+		assert(rg ~= nil and rg:IsA("WedgePart"), cat .. " missing sloped RearGlassSlope WedgePart")
+	end
 end
 
 -- 3. Detailed FireTruck, Police, Ambulance, Bus, Truck visual parts + steering & flashing tests
@@ -233,6 +260,41 @@ do
 
 	local _, _, _, _, _, stalling = Kin.planeStep(15, 0.1, 0.2, 0, 0, 0, 0, 0, 0, 50, 2, 140, 35, 0.9, 0.7, 1.1, 0.2)
 	check("planeStep triggers stall warning below minTakeoffSpeed in flight", stalling)
+
+	local liftSpd, _, liftPitch, _, _, liftStall =
+		Kin.planeStep(22, 0.8, 0, 0, 0, 1, 0, 0, 0, 2, 2, 155, 24, 1.15, 0.9, 1.25, 0.2, 1)
+	check(
+		"planeStep rotates nose UP on Space climb near/above takeoff speed",
+		liftSpd >= 24 and liftPitch > 0 and not liftStall
+	)
+
+	local _, _, levelPitch = Kin.planeStep(80, 0.8, 0.3, 0, 0, 0, 0, 0, 0, 80, 2, 155, 24, 1.15, 0.9, 1.25, 0.2, 0)
+	check(
+		"planeStep gently self-levels pitch when airborne without pitch/climb input",
+		levelPitch < 0.3 and levelPitch > 0
+	)
+
+	local _, descVy = Kin.heliStep(0, 0, 0, 0, 0, 0, -1, 0, 98, 48, 2.1, 0.2)
+	check("heliStep descends crisply on negative ascend input", descVy < -20)
+end
+
+-- 4. layoutAnchored freezes wheel spin while waiting == true
+do
+	local car = roblox.Instance.new("Model")
+	car:SetAttribute("BodyStyle", "Sedan")
+	kit.assembleAnchored(car, "Car", roblox.Color3.fromRGB(60, 120, 200))
+	local cf = roblox.CFrame.new(0, 2, 0)
+	kit.layoutAnchored(car, cf, true, false, false, nil, 0, 0)
+	local wheel = car:FindFirstChild("Wheel")
+	assert(wheel ~= nil)
+	local rot1 = wheel.CFrame.Rotation
+	-- Compare against a second stopped frame (spin must stay frozen at 0 when waiting == true)
+	kit.layoutAnchored(car, cf, true, false, false, nil, 0, 0)
+	local rot2 = wheel.CFrame.Rotation
+	check(
+		"layoutAnchored freezes wheel spin at zero when waiting == true",
+		rot1 == rot2 and rot1 == roblox.CFrame.new()
+	)
 end
 
 print(string.format("VehicleUpgrades: %d checks passed", checks))

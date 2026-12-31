@@ -11,6 +11,9 @@ end)
 local okParkour, LobbyParkourRules = pcall(function()
 	return require(ReplicatedStorage.Shared.LobbyParkourRules)
 end)
+local okTrainLoop, LobbyTrainLoopRules = pcall(function()
+	return require(ReplicatedStorage.Shared.LobbyTrainLoopRules)
+end)
 
 local PublicLobbyService = {}
 
@@ -233,19 +236,70 @@ function PublicLobbyService.start()
 		end
 	end
 
-	-- Multi-course parkour + bounce pads
+	-- Multi-course parkour + bounce pads + speed boost strips
 	local parkourStart: { [number]: { courseId: string, t: number } } = {}
 	local parkourCheckpoint: { [number]: { [string]: boolean } } = {}
+	local parkourStageReached: { [number]: { [string]: number } } = {}
 	local parkourBest: { [number]: { [string]: number } } = {}
 	local parkourTouchCooldown: { [number]: number } = {}
-	local parkourRecords: { [string]: { time: number, holder: string } } = {}
+	local parkourRecords: { [string]: { time: number, holder: string, medal: string } } = {}
 	local bounceCooldown: { [number]: number } = {}
+	local speedCooldown: { [number]: number } = {}
+	local speedToken: { [number]: number } = {}
+
+	local function serverNow(): number
+		local okNow, t = pcall(function()
+			return (workspace :: any):GetServerTimeNow()
+		end)
+		if okNow and typeof(t) == "number" then
+			return t
+		end
+		return os.clock()
+	end
 
 	local function formatParkourTime(seconds: number): string
 		if okParkour and LobbyParkourRules and typeof(LobbyParkourRules.formatTime) == "function" then
 			return LobbyParkourRules.formatTime(seconds)
 		end
 		return string.format("%.2fs", math.max(0, seconds))
+	end
+
+	local function parkourMedalFor(courseId: string, seconds: number): string
+		if okParkour and LobbyParkourRules and typeof(LobbyParkourRules.medalForTime) == "function" then
+			return LobbyParkourRules.medalForTime(courseId, seconds)
+		end
+		return "None"
+	end
+
+	local podiumLeaderLine: TextLabel? = nil
+	do
+		local podium = plaza:FindFirstChild("ParkourPodium")
+		local board = if podium then podium:FindFirstChild("PodiumBoard") else nil
+		local display = if board then board:FindFirstChild("PodiumDisplay") else nil
+		local line = if display then display:FindFirstChild("LeaderLine") else nil
+		if line and line:IsA("TextLabel") then
+			podiumLeaderLine = line
+		end
+	end
+
+	local function refreshPodiumBoard()
+		if not podiumLeaderLine then
+			return
+		end
+		local lines = {}
+		for _, id in { "Skyline", "Harbor", "Sprint" } do
+			local rec = parkourRecords[id]
+			if rec then
+				local medalTag = if rec.medal ~= "" and rec.medal ~= "None" then (" [" .. rec.medal .. "]") else ""
+				table.insert(
+					lines,
+					string.format("%s: %s · %s%s", id, rec.holder, formatParkourTime(rec.time), medalTag)
+				)
+			else
+				table.insert(lines, string.format("%s: --", id))
+			end
+		end
+		podiumLeaderLine.Text = table.concat(lines, "\n")
 	end
 
 	local function hitPlayer(hit: Instance): Player?
@@ -298,7 +352,23 @@ function PublicLobbyService.start()
 		local finishTrophy = courseModel:FindFirstChild("FinishTrophy")
 		local retPrompt = if finishTrophy then finishTrophy:FindFirstChild("ReturnPlazaPrompt") else nil
 		local finishCrown = courseModel:FindFirstChild("FinishCrown")
+		local cpBeacon = courseModel:FindFirstChild("CheckpointBeacon")
+		local cpSparkles = if cpBeacon then cpBeacon:FindFirstChild("CheckpointSparkles") else nil
 		local finishSparkles = if finishCrown then finishCrown:FindFirstChild("FinishSparkles") else nil
+
+		local totalStages = if okParkour
+				and LobbyParkourRules
+				and typeof(LobbyParkourRules.courseStageCount) == "function"
+			then LobbyParkourRules.courseStageCount(courseId)
+			else 10
+		if totalStages <= 0 then
+			for _, desc in courseModel:GetChildren() do
+				local st = desc:GetAttribute("StageIndex")
+				if typeof(st) == "number" and st > totalStages then
+					totalStages = st
+				end
+			end
+		end
 
 		if startPad and startPad:IsA("BasePart") then
 			pcall(function()
@@ -314,13 +384,53 @@ function PublicLobbyService.start()
 						parkourCheckpoint[plr.UserId] = cps
 					end
 					cps[courseId] = false
+					local reached = parkourStageReached[plr.UserId]
+					if not reached then
+						reached = {}
+						parkourStageReached[plr.UserId] = reached
+					end
+					reached[courseId] = 0
 					plr:SetAttribute("CityLobbyParkourCourse", courseId)
 					plr:SetAttribute("CityLobbyParkourStage", "Running")
+					plr:SetAttribute("CityLobbyParkourStageNum", 0)
+					plr:SetAttribute("CityLobbyParkourTotal", totalStages)
+					plr:SetAttribute("CityLobbyParkourStartClock", serverNow())
+					plr:SetAttribute("CityLobbyParkourMedal", "")
 				end)
 			end)
 		end
 
+		for _, child in courseModel:GetChildren() do
+			if child:IsA("BasePart") and string.sub(child.Name, 1, 5) == "Step_" then
+				local stepIdx = tonumber(child:GetAttribute("StageIndex"))
+				if stepIdx and stepIdx > 0 then
+					pcall(function()
+						child.Touched:Connect(function(hit)
+							local plr = hitPlayer(hit)
+							if not plr then
+								return
+							end
+							local run = parkourStart[plr.UserId]
+							if not run or run.courseId ~= courseId then
+								return
+							end
+							local reached = parkourStageReached[plr.UserId]
+							if not reached then
+								reached = {}
+								parkourStageReached[plr.UserId] = reached
+							end
+							if stepIdx > (reached[courseId] or 0) then
+								reached[courseId] = stepIdx
+								plr:SetAttribute("CityLobbyParkourStageNum", stepIdx)
+							end
+						end)
+					end)
+				end
+			end
+		end
+
 		if checkpointPad and checkpointPad:IsA("BasePart") then
+			local cpIdx = tonumber(checkpointPad:GetAttribute("StageIndex")) or 5
 			pcall(function()
 				checkpointPad.Touched:Connect(function(hit)
 					local plr = hitPlayer(hit)
@@ -336,9 +446,23 @@ function PublicLobbyService.start()
 						cps = {}
 						parkourCheckpoint[plr.UserId] = cps
 					end
+					local reached = parkourStageReached[plr.UserId]
+					if not reached then
+						reached = {}
+						parkourStageReached[plr.UserId] = reached
+					end
+					if cpIdx > (reached[courseId] or 0) then
+						reached[courseId] = cpIdx
+						plr:SetAttribute("CityLobbyParkourStageNum", cpIdx)
+					end
 					if not cps[courseId] then
 						cps[courseId] = true
 						plr:SetAttribute("CityLobbyParkourStage", "Checkpoint")
+						if cpSparkles and cpSparkles:IsA("ParticleEmitter") then
+							pcall(function()
+								cpSparkles:Emit(16)
+							end)
+						end
 					end
 				end)
 			end)
@@ -358,6 +482,7 @@ function PublicLobbyService.start()
 					end
 					parkourStart[uid] = nil
 					local elapsed = math.max(0.1, os.clock() - run.t)
+					local medal = parkourMedalFor(courseId, elapsed)
 					local bestMap = parkourBest[uid]
 					if not bestMap then
 						bestMap = {}
@@ -370,20 +495,29 @@ function PublicLobbyService.start()
 					end
 					plr:SetAttribute("CityLobbyParkourCourse", courseId)
 					plr:SetAttribute("CityLobbyParkourStage", "Finished")
+					plr:SetAttribute("CityLobbyParkourStageNum", totalStages)
+					plr:SetAttribute("CityLobbyParkourTotal", totalStages)
+					plr:SetAttribute("CityLobbyParkourLastTime", elapsed)
+					plr:SetAttribute("CityLobbyParkourMedal", medal)
+					plr:SetAttribute("CityLobbyParkourStartClock", 0)
 					local rec = parkourRecords[courseId]
 					if not rec or elapsed < rec.time then
 						local holder = playerLabel(plr, uid)
-						parkourRecords[courseId] = { time = elapsed, holder = holder }
+						parkourRecords[courseId] = { time = elapsed, holder = holder, medal = medal }
 						lobby:SetAttribute("ParkourRecordTime", elapsed)
 						lobby:SetAttribute("ParkourRecordHolder", holder)
 						lobby:SetAttribute("ParkourRecordCourse", courseId)
+						lobby:SetAttribute("ParkourRecordMedal", medal)
 						if recordLine and recordLine:IsA("TextLabel") then
+							local medalSuffix = if medal ~= "None" then (" · " .. medal) else ""
 							recordLine.Text = string.format(
-								"Server Best: %s (%s)\nKeep jumping or return at summit!",
+								"Server Best: %s (%s%s)\nKeep jumping or return at summit!",
 								holder,
-								formatParkourTime(elapsed)
+								formatParkourTime(elapsed),
+								medalSuffix
 							)
 						end
+						refreshPodiumBoard()
 					end
 					if finishSparkles and finishSparkles:IsA("ParticleEmitter") then
 						pcall(function()
@@ -443,6 +577,49 @@ function PublicLobbyService.start()
 							if root and root:IsA("BasePart") then
 								local vel = root.AssemblyLinearVelocity
 								root.AssemblyLinearVelocity = Vector3.new(vel.X, math.max(vel.Y, boost), vel.Z)
+							end
+						end)
+					end)
+				end)
+			end
+		end
+	end
+
+	local speedFolder = plaza:FindFirstChild("LobbySpeedPads")
+	if speedFolder then
+		for _, pad in speedFolder:GetChildren() do
+			if pad:IsA("BasePart") and pad:GetAttribute("SpeedMult") ~= nil then
+				local mult = math.clamp(tonumber(pad:GetAttribute("SpeedMult")) or 1.45, 1.1, 2.2)
+				local dur = math.clamp(tonumber(pad:GetAttribute("SpeedDuration")) or 3.0, 0.5, 6.0)
+				pcall(function()
+					pad.Touched:Connect(function(hit)
+						local plr = hitPlayer(hit)
+						if not plr then
+							return
+						end
+						local uid = plr.UserId
+						local now = os.clock()
+						if now - (speedCooldown[uid] or -math.huge) < 1.2 then
+							return
+						end
+						speedCooldown[uid] = now
+						local baseSpeed = if okScale
+								and typeof(PlayerScaleRules) == "table"
+								and typeof(PlayerScaleRules.PLAYER_WALK_SPEED) == "number"
+							then PlayerScaleRules.PLAYER_WALK_SPEED
+							else 11.2
+						local nextToken = (speedToken[uid] or 0) + 1
+						speedToken[uid] = nextToken
+						pcall(function()
+							local char = plr.Character
+							local hum = char and char:FindFirstChildOfClass("Humanoid")
+							if hum then
+								hum.WalkSpeed = math.min(28, baseSpeed * mult)
+								task.delay(dur, function()
+									if speedToken[uid] == nextToken and hum.Parent then
+										hum.WalkSpeed = baseSpeed
+									end
+								end)
 							end
 						end)
 					end)
@@ -717,9 +894,157 @@ function PublicLobbyService.start()
 
 	local showcaseTrain = plaza:FindFirstChild("ShowcaseTrain")
 	local harborFerry = plaza:FindFirstChild("HarborFerry")
+
+	-- Collect dynamic (moving / blinking) parkour pads
+	type DynamicPadEntry = {
+		pad: BasePart,
+		trim: BasePart?,
+		baseColor: Color3,
+		trimColor: Color3,
+		bx: number,
+		by: number,
+		bz: number,
+		tx: number,
+		ty: number,
+		tz: number,
+		spec: any,
+	}
+	local dynamicPads: { DynamicPadEntry } = {}
+	for _, courseModel in plaza:GetChildren() do
+		if courseModel:IsA("Model") and courseModel:FindFirstChild("StartPad") then
+			for _, partInst in courseModel:GetChildren() do
+				if partInst:IsA("BasePart") then
+					local mAxis = partInst:GetAttribute("MotionAxis")
+					local bPeriod = partInst:GetAttribute("BlinkPeriod")
+					if typeof(mAxis) == "string" or typeof(bPeriod) == "number" then
+						local trimInst = courseModel:FindFirstChild(partInst.Name .. "_Trim")
+						local trimPart = if trimInst and trimInst:IsA("BasePart") then trimInst else nil
+						local bx = tonumber(partInst:GetAttribute("BaseX")) or partInst.Position.X
+						local by = tonumber(partInst:GetAttribute("BaseY")) or partInst.Position.Y
+						local bz = tonumber(partInst:GetAttribute("BaseZ")) or partInst.Position.Z
+						local tx = if trimPart
+							then tonumber(trimPart:GetAttribute("BaseX")) or trimPart.Position.X
+							else 0
+						local ty = if trimPart
+							then tonumber(trimPart:GetAttribute("BaseY")) or trimPart.Position.Y
+							else 0
+						local tz = if trimPart
+							then tonumber(trimPart:GetAttribute("BaseZ")) or trimPart.Position.Z
+							else 0
+						table.insert(dynamicPads, {
+							pad = partInst,
+							trim = trimPart,
+							baseColor = partInst.Color,
+							trimColor = if trimPart then trimPart.Color else partInst.Color,
+							bx = bx,
+							by = by,
+							bz = bz,
+							tx = tx,
+							ty = ty,
+							tz = tz,
+							spec = {
+								id = partInst.Name,
+								motion = if typeof(mAxis) == "string"
+									then {
+										axis = mAxis,
+										amp = tonumber(partInst:GetAttribute("MotionAmp")) or 1.5,
+										freq = tonumber(partInst:GetAttribute("MotionFreq")) or 1.4,
+										phase = tonumber(partInst:GetAttribute("MotionPhase")) or 0,
+									}
+									else nil,
+								blink = if typeof(bPeriod) == "number"
+									then {
+										period = bPeriod,
+										duty = tonumber(partInst:GetAttribute("BlinkDuty")) or 0.6,
+										phase = tonumber(partInst:GetAttribute("BlinkPhase")) or 0,
+									}
+									else nil,
+							},
+						})
+					end
+				end
+			end
+		end
+	end
+
+	-- Collect articulated ShowcaseTrain cars & rideable seats
+	local loopCars: { Model } = {}
+	local trainSeats: { Seat } = {}
+	local seatRider: { [Seat]: Player } = {}
+	if showcaseTrain and showcaseTrain:IsA("Model") then
+		for _, carName in { "Car_1", "Car_2", "Car_3" } do
+			local car = showcaseTrain:FindFirstChild(carName)
+			if car and car:IsA("Model") and car.PrimaryPart then
+				table.insert(loopCars, car)
+			end
+		end
+		for _, desc in showcaseTrain:GetDescendants() do
+			if desc:IsA("Seat") then
+				table.insert(trainSeats, desc)
+				pcall(function()
+					desc:GetPropertyChangedSignal("Occupant"):Connect(function()
+						local prev = seatRider[desc]
+						if desc.Occupant == nil and prev then
+							seatRider[desc] = nil
+							prev:SetAttribute("CityLobbyRidingTrain", nil)
+							pcall(function()
+								local char = prev.Character
+								local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+								if hrp and hrp:IsA("BasePart") then
+									hrp.AssemblyLinearVelocity = Vector3.zero
+								end
+								if char and char:IsA("Model") then
+									char:PivotTo(CFrame.new(10.5, 3.2, 18.5))
+								end
+							end)
+						end
+					end)
+				end)
+			end
+		end
+	end
+
+	local expressKiosk = plaza:FindFirstChild("LobbyExpressKiosk")
+	local exBoard = if expressKiosk then expressKiosk:FindFirstChild("KioskBoard") else nil
+	local boardTrainPrompt = if exBoard then exBoard:FindFirstChild("BoardLoopTrainPrompt") else nil
+	if boardTrainPrompt and boardTrainPrompt:IsA("ProximityPrompt") then
+		pcall(function()
+			boardTrainPrompt.Triggered:Connect(function(plr)
+				if plr:GetAttribute("CityLobbyRidingTrain") == true then
+					return
+				end
+				local char = plr.Character
+				local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+				if not char or not hum or hum.Health <= 0 or hum.SeatPart ~= nil then
+					return
+				end
+				local chosenSeat: Seat? = nil
+				for _, s in trainSeats do
+					if s.Occupant == nil then
+						chosenSeat = s
+						break
+					end
+				end
+				if not chosenSeat then
+					return
+				end
+				seatRider[chosenSeat] = plr
+				plr:SetAttribute("CityLobbyRidingTrain", true)
+				pcall(function()
+					char:PivotTo(chosenSeat.CFrame * CFrame.new(0, 1.8, 0))
+					chosenSeat:Sit(hum)
+				end)
+			end)
+		end)
+	end
+
+	local trainDist = if okTrainLoop and LobbyTrainLoopRules then LobbyTrainLoopRules.STATION_DISTANCE else 72
+	local trainSpeed = 16
+	local trainDwell = 0
+
 	pcall(function()
 		local animConn: RBXScriptConnection? = nil
-		animConn = RunService.Heartbeat:Connect(function()
+		animConn = RunService.Heartbeat:Connect(function(dt)
 			if not lobby.Parent then
 				if animConn then
 					animConn:Disconnect()
@@ -727,10 +1052,61 @@ function PublicLobbyService.start()
 				end
 				return
 			end
+			local safeDt = math.min(dt or 0.016, 0.1)
 			local t = os.clock()
-			if showcaseTrain and showcaseTrain:IsA("Model") and showcaseTrain.PrimaryPart then
+
+			if okParkour and LobbyParkourRules and #dynamicPads > 0 then
+				for _, entry in dynamicPads do
+					if entry.spec.motion and typeof(LobbyParkourRules.sampleMotionOffset) == "function" then
+						local dx, dy, dz = LobbyParkourRules.sampleMotionOffset(entry.spec, t)
+						entry.pad.CFrame = CFrame.new(entry.bx + dx, entry.by + dy, entry.bz + dz)
+						if entry.trim then
+							entry.trim.CFrame = CFrame.new(entry.tx + dx, entry.ty + dy, entry.tz + dz)
+						end
+					end
+					if entry.spec.blink and typeof(LobbyParkourRules.blinkState) == "function" then
+						local bState = LobbyParkourRules.blinkState(entry.spec, t)
+						if bState == "gone" then
+							entry.pad.Transparency = 0.86
+							entry.pad.CanCollide = false
+							entry.pad.CanTouch = false
+							if entry.trim then
+								entry.trim.Transparency = 0.86
+							end
+						elseif bState == "warning" then
+							entry.pad.Transparency = 0.25
+							entry.pad.Color = Color3.fromRGB(255, 138, 64)
+							entry.pad.CanCollide = true
+							entry.pad.CanTouch = true
+							if entry.trim then
+								entry.trim.Transparency = 0
+							end
+						else
+							entry.pad.Transparency = 0
+							entry.pad.Color = entry.baseColor
+							entry.pad.CanCollide = true
+							entry.pad.CanTouch = true
+							if entry.trim then
+								entry.trim.Transparency = 0
+								entry.trim.Color = entry.trimColor
+							end
+						end
+					end
+				end
+			end
+
+			if #loopCars > 0 and okTrainLoop and LobbyTrainLoopRules then
+				local nextDist, nextSpd, nextDwell =
+					LobbyTrainLoopRules.stepLoop(trainDist, trainSpeed, trainDwell, safeDt)
+				trainDist, trainSpeed, trainDwell = nextDist, nextSpd, nextDwell
+				local spacing = LobbyTrainLoopRules.CAR_SPACING
+				for idx, car in loopCars do
+					local pose = LobbyTrainLoopRules.samplePose(trainDist - (idx - 1) * spacing)
+					car:PivotTo(CFrame.new(pose.x, 15.95, pose.z) * CFrame.Angles(0, pose.yaw, 0))
+				end
+			elseif showcaseTrain and showcaseTrain:IsA("Model") and showcaseTrain.PrimaryPart then
 				local trainX = ((t * 28 + 110) % 220) - 110
-				showcaseTrain:PivotTo(CFrame.new(trainX, 16.4, -84))
+				showcaseTrain:PivotTo(CFrame.new(trainX, 15.95, -84))
 			end
 			if harborFerry and harborFerry:IsA("Model") and harborFerry.PrimaryPart then
 				local ferryX = 115 - ((t * 6) % 230)

@@ -58,7 +58,19 @@ assert(spring.id == "Spring" and spring.dayInSeason == 1 and not spring.snowPrec
 assert(summer.id == "Summer" and summer.tourismMult > 1.0 and not summer.snowPrecip)
 assert(autumn.id == "Autumn" and autumn.dayInSeason == 1 and not autumn.snowPrecip)
 assert(winter.id == "Winter" and winter.snowPrecip and winter.temperatureC < summer.temperatureC - 20)
+local mildWinter = CitySeasonRules.resolveSeason(46, 0.08, "Clear")
+assert(
+	mildWinter.id == "Winter" and mildWinter.temperatureC > 2 and not mildWinter.snowPrecip,
+	"Mild winter above 2C should not precipitate snow"
+)
 assert(wrapSpring.id == "Spring" and wrapSpring.dayInSeason == 1, "60-day year wraps back to Spring")
+assert(
+	CitySeasonRules.utilityDemandMultiplier("Winter") > 1
+		and CitySeasonRules.utilityDemandMultiplier("Summer") > 1
+		and CitySeasonRules.utilityDemandMultiplier("Spring") == 1
+		and CitySeasonRules.utilityDemandMultiplier("Autumn") == 1,
+	"Seasonal utilityDemandMultiplier elevates Winter/Summer and keeps Spring/Autumn at 1.0"
+)
 for _, seasonId in { "Spring", "Summer", "Autumn", "Winter" } do
 	for _, wx in { "Clear", "Cloudy", "Rain", "Storm", "Fog" } do
 		assert(CitySeasonRules.weatherWeightMultiplier(seasonId :: any, wx) > 0, "positive seasonal weather weight")
@@ -71,6 +83,14 @@ assert(CityDevelopmentRules.totalPointsForLevel(2) == 1)
 assert(CityDevelopmentRules.totalPointsForLevel(10) == 20)
 
 local unlocked: { [string]: boolean } = {}
+assert(CityDevelopmentRules.requiredNode("Track", 0) == nil)
+assert(CityDevelopmentRules.requiredNode("Track", 1).id == "transit_priority")
+assert(CityDevelopmentRules.requiredNode("Terminal").id == "transit_rail_logistics")
+assert(CityDevelopmentRules.requiredNode("Depot", 1).id == "transit_rail_logistics")
+assert(CityDevelopmentRules.requiredNode("Clinic") == nil)
+assert(CityDevelopmentRules.requiredNode("UniversityCampus") == CityDevelopmentRules.requiredNode("University"))
+assert(CityDevelopmentRules.requiredNode("LargePowerPlant").id == "util_smart_grid")
+assert(CityDevelopmentRules.requiredNode("Hospital").id == "svc_dispatch_net")
 local canTier2Early, errEarly = CityDevelopmentRules.canUnlock("transit_rail_logistics", 4, unlocked)
 assert(not canTier2Early and errEarly ~= nil, "tier-2 node requires tier-1 prerequisite")
 
@@ -185,9 +205,10 @@ local legacy = validator.createEmpty(12345, "Legacy City")
 local legacyOk = validator.validate(legacy)
 assert(legacyOk and legacyOk.schemaVersion == 4 and legacyOk.economyPolicy.cityPolicies == nil)
 
--- 6. Expanded tech tree (16 nodes / 4 tiers), 12 policies, and seasonal events
+-- 6. Expanded tech tree (16 nodes / 4 tiers), 13 policies, and seasonal events
 local SeasonalEventRules = require("../src/shared/SeasonalEventRules")
-assert(#CityDevelopmentRules.NODES == 16 and #CityDevelopmentRules.POLICIES == 12, "expanded catalog sizes")
+assert(#CityDevelopmentRules.NODES == 16 and #CityDevelopmentRules.POLICIES == 13, "expanded catalog sizes")
+assert(CityDevelopmentRules.getPolicy("heavy_traffic_ban").upkeepFlat == 20)
 local branchCosts: { [string]: number } = {}
 for _, node in CityDevelopmentRules.NODES do
 	branchCosts[node.branch] = (branchCosts[node.branch] or 0) + node.costPoints
@@ -287,6 +308,7 @@ assert(
 
 -- 7. DemandService Land Value & Public Transit RCI synergy
 local demandShared = {
+	CityDemandRules = require("../src/shared/CityDemandRules"),
 	Types = shared.Types,
 	Config = shared.Config,
 	EconomyConfig = luau.load(fs.readFile("src/shared/EconomyConfig.luau"), {
@@ -368,6 +390,14 @@ for _, f in synergyFactors.commercial do
 end
 assert(hasLv and hasTransit, "DemandService exposes positive Land value & Public transit breakdown factors")
 
+DemandService.init()
+local low = DemandService.compute(sampleAgg, 70, { residential = 0, commercial = 0, industrial = 0 })
+DemandService.init()
+local high = DemandService.compute(sampleAgg, 70, { residential = 20, commercial = 20, industrial = 20 })
+for zone, score in low do
+	assert(score > high[zone], "Taxes affect simulated growth for " .. zone)
+end
+
 -- 8. Expanded building variety (10 looks per zone)
 local configMod = shared.Config
 local buildingDefs = luau.load(fs.readFile("src/shared/BuildingDefs.luau"), {
@@ -406,6 +436,8 @@ local boostedHappy = HappinessService.compute(sampleAgg, { residential = 9, comm
 	educationLevel = 88,
 	weatherHappinessDelta = 5,
 	activeEvent = "Spring Blossom Festival",
+	cleanliness = 85,
+	crimeRisk = 40,
 })
 assert(boostedHappy > baseHappy, "strong education and festival event raise happiness")
 local sawEduReason, sawEventReason = false, false
@@ -417,13 +449,23 @@ for _, r in HappinessService.getReasons() do
 	end
 end
 assert(sawEduReason and sawEventReason, "HappinessService records education and active festival reasons")
-local sawEduFactor = false
+local sawEduFactor, sawCleanFactor, sawCrimeFactor, sawCombinedEnv = false, false, false, false
 for _, f in HappinessService.getFactors() do
 	if f.label == "Education" and f.delta > 0 then
 		sawEduFactor = true
+	elseif f.label == "Cleanliness" and f.delta > 0 then
+		sawCleanFactor = true
+	elseif f.label == "Crime" and f.delta < 0 then
+		sawCrimeFactor = true
+	elseif f.label == "Environment" then
+		sawCombinedEnv = true
 	end
 end
 assert(sawEduFactor, "HappinessService exposes positive Education breakdown factor")
+assert(
+	sawCleanFactor and sawCrimeFactor and not sawCombinedEnv,
+	"HappinessService separates Cleanliness and Crime breakdown factors"
+)
 
 print(
 	"CitySkylines2Mechanics: upgrades, 4 seasons, dev tree, policies, pulse, events, buildings, happiness, and save persistence passed"

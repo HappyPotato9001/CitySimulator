@@ -114,6 +114,15 @@ local function kindMark(kind: string?): string
 	return "i"
 end
 
+local function durationForKind(kind: string?): number
+	if kind == "error" then
+		return 5.0
+	elseif kind == "warning" then
+		return 4.0
+	end
+	return 3.2
+end
+
 function Notify.push(message: string, kind: string?)
 	if not host or message == "" then
 		return
@@ -202,6 +211,23 @@ function Notify.push(message: string, kind: string?)
 	label.Parent = toast
 	label.TextYAlignment = Enum.TextYAlignment.Center
 
+	-- Tap anywhere on a toast to dismiss it immediately
+	local dismissHit = Instance.new("TextButton")
+	dismissHit.Name = "DismissHit"
+	dismissHit.Size = UDim2.fromScale(1, 1)
+	dismissHit.BackgroundTransparency = 1
+	dismissHit.Text = ""
+	dismissHit.AutoButtonColor = false
+	dismissHit.ZIndex = 54
+	dismissHit.Parent = toast
+	pcall(function()
+		dismissHit.Activated:Connect(function()
+			if toast.Parent then
+				toast:Destroy()
+			end
+		end)
+	end)
+
 	toast.BackgroundTransparency = 1
 	stripe.BackgroundTransparency = 1
 	badge.BackgroundTransparency = 1
@@ -215,7 +241,7 @@ function Notify.push(message: string, kind: string?)
 		TweenService:Create(label, Theme.getTween("normal"), { TextTransparency = 0 }):Play()
 	end)
 
-	task.delay(3.2, function()
+	task.delay(durationForKind(kind), function()
 		if not toast.Parent then
 			return
 		end

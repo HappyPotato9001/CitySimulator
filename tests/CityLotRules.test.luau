@@ -40,4 +40,26 @@ assert(Rules.initialLevel("Apartments", true) == 2 and Rules.levelLimit("Apartme
 assert(Rules.initialLevel("Detached", true) == 1 and Rules.levelLimit("Detached", true) == 1)
 assert(Rules.initialLevel("Apartments", false) == 1 and Rules.levelLimit("Apartments", false) == nil)
 assert(Rules.initialLevel(nil, true) == 1 and Rules.levelLimit(nil, true) == nil)
-print("CityLotRules: scale and zone-area checks passed")
+
+local neighbors = {}
+local function activeZone(x, z)
+	return neighbors[x .. "," .. z]
+end
+neighbors["10,10"] = "Industrial"
+neighbors["12,11"] = "Commercial"
+assert(Rules.neighborhoodGrowth("Residential", 10, 10, activeZone) == 1, "ignore self and distant shops")
+neighbors["11,11"] = "Commercial"
+assert(Rules.neighborhoodGrowth("Residential", 10, 10, activeZone) == 1.25, "diagonal shops are two steps away")
+neighbors["11,10"] = "Commercial"
+assert(Rules.neighborhoodGrowth("Residential", 10, 10, activeZone) == 1.25, "shop bonuses do not stack")
+neighbors["10,9"] = "Industrial"
+local factor, reason = Rules.neighborhoodGrowth("Residential", 10, 10, activeZone)
+assert(factor == 0.75 and reason == "Industry next door", "adjacent industry overrides shop bonuses")
+assert(Rules.neighborhoodGrowth("Industrial", 10, 10, activeZone) == 1.25, "factories cluster")
+neighbors["10,9"] = nil
+neighbors["10,8"] = "Industrial"
+assert(Rules.neighborhoodGrowth("Residential", 10, 10, activeZone) == 1.25, "a one-cell buffer removes the penalty")
+assert(Rules.neighborhoodGrowth("Commercial", 10, 10, activeZone) == 1, "shops need nearby homes for growth bonus")
+neighbors["8,10"] = "Residential"
+assert(Rules.neighborhoodGrowth("Commercial", 10, 10, activeZone) == 1.25, "shops benefit from nearby homes")
+print("CityLotRules: scale, zone area and neighborhood growth checks passed")

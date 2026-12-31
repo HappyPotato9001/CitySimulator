@@ -98,6 +98,41 @@ local function addRel(
 	return p
 end
 
+local function addRelWedge(
+	model: Model,
+	name: string,
+	size: Vector3,
+	relOffset: Vector3,
+	color: Color3,
+	mat: Enum.Material,
+	opts: { transparency: number?, detailTier: boolean?, rotDeg: Vector3?, baseTransp: number? }?
+): WedgePart
+	local p = Instance.new("WedgePart")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = mat
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Transparency = if opts and opts.transparency then opts.transparency else 0
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = model
+	p:SetAttribute("RelOffset", relOffset)
+	if opts and opts.rotDeg then
+		p:SetAttribute("RelRotDeg", opts.rotDeg)
+	end
+	if opts and opts.detailTier then
+		p:SetAttribute("DetailTier", true)
+	end
+	if opts and opts.baseTransp then
+		p:SetAttribute("BaseTransparency", opts.baseTransp)
+	end
+	return p
+end
+
 local function addEmergencyBeacon(model: Model, name: string, size: Vector3, relOffset: Vector3, activeColor: Color3)
 	local p = addRel(model, name, size, relOffset, activeColor, Enum.Material.Neon, { transparency = 0.08 })
 	p:SetAttribute("EmergencyFlash", name)
@@ -465,6 +500,15 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 				Enum.Material.SmoothPlastic
 			)
 		end
+		addRelWedge(
+			model,
+			"CabBrow",
+			Vector3.new(size.X * 0.88, cabinH * 0.68, 0.55),
+			Vector3.new(0, size.Y * 0.48, -size.Z * 0.47),
+			Color3.fromRGB(58, 86, 114),
+			Enum.Material.Glass,
+			{ transparency = 0.46, baseTransp = 0.46, detailTier = true }
+		)
 	elseif category == "Van" then
 		local cab = part(
 			model,
@@ -474,6 +518,15 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 			Enum.Material.SmoothPlastic
 		)
 		cab:SetAttribute("CabOffsetZ", -0.34)
+		addRelWedge(
+			model,
+			"WindshieldSlope",
+			Vector3.new(size.X * 0.86, cabinH * 0.90, 0.85),
+			Vector3.new(0, size.Y * 0.48, size.Z * cabinZ - cabinLen * 0.5 - 0.38),
+			Color3.fromRGB(58, 86, 114),
+			Enum.Material.Glass,
+			{ transparency = 0.46, baseTransp = 0.46, detailTier = true }
+		)
 		for _, side in { -1, 1 } do
 			addRel(
 				model,
@@ -495,6 +548,15 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 			color:Lerp(Color3.new(1, 1, 1), 0.08),
 			Enum.Material.SmoothPlastic
 		)
+		addRel(
+			model,
+			"RoofSunroof",
+			Vector3.new(size.X * 0.54, 0.07, cabinLen * 0.38),
+			Vector3.new(0, size.Y * 0.48 + cabinH * 0.5 + 0.16, size.Z * cabinZ - 0.1),
+			Color3.fromRGB(28, 40, 54),
+			Enum.Material.Glass,
+			{ transparency = 0.24, baseTransp = 0.24, detailTier = true }
+		)
 		if category == "Compact" then
 			addRel(
 				model,
@@ -507,21 +569,89 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 			)
 		end
 	end
+	if category == "Car" or category == "Compact" or category == "Police" or category == "Emergency" then
+		addRelWedge(
+			model,
+			"WindshieldSlope",
+			Vector3.new(size.X * 0.85, cabinH * 0.92, 0.95),
+			Vector3.new(0, size.Y * 0.48, size.Z * cabinZ - cabinLen * 0.5 - 0.44),
+			Color3.fromRGB(54, 82, 110),
+			Enum.Material.Glass,
+			{ transparency = 0.46, baseTransp = 0.46, detailTier = true }
+		)
+		addRelWedge(
+			model,
+			"RearGlassSlope",
+			Vector3.new(size.X * 0.84, cabinH * 0.88, 1.05),
+			Vector3.new(0, size.Y * 0.48, size.Z * cabinZ + cabinLen * 0.5 + 0.48),
+			Color3.fromRGB(54, 82, 110),
+			Enum.Material.Glass,
+			{ transparency = 0.46, baseTransp = 0.46, rotDeg = Vector3.new(0, 180, 0), detailTier = true }
+		)
+		addRel(
+			model,
+			"RearDiffuser",
+			Vector3.new(size.X * 0.68, 0.20, 0.22),
+			Vector3.new(0, -size.Y * 0.40, size.Z * 0.50),
+			DARK_TRIM,
+			Enum.Material.SmoothPlastic,
+			{ detailTier = true }
+		)
+		addRel(
+			model,
+			"ExhaustTip",
+			Vector3.new(0.20, 0.20, 0.42),
+			Vector3.new(-size.X * 0.32, -size.Y * 0.42, size.Z * 0.49),
+			CHROME,
+			Enum.Material.Metal,
+			{ detailTier = true }
+		)
+	end
+	if category == "Truck" or category == "FireTruck" or category == "Ambulance" then
+		addRelWedge(
+			model,
+			"CabBrow",
+			Vector3.new(size.X * 0.86, cabinH * 0.72, 0.55),
+			Vector3.new(0, size.Y * 0.48, size.Z * cabinZ - cabinLen * 0.5 - 0.26),
+			Color3.fromRGB(54, 82, 110),
+			Enum.Material.Glass,
+			{ transparency = 0.46, baseTransp = 0.46, detailTier = true }
+		)
+	end
+	addRel(
+		model,
+		"RearPlate",
+		Vector3.new(0.76, 0.28, 0.06),
+		Vector3.new(0, -size.Y * 0.14, size.Z * 0.504),
+		PURE_WHITE,
+		Enum.Material.SmoothPlastic,
+		{ detailTier = true }
+	)
 
-	-- Wheels + matching alloy wheel rims (front axle tagged WheelFront for visual steering)
+	-- Wheels + matching spoked alloy wheel rims + wheel arch fenders
 	local wheelAlongList = if category == "Bus"
 			or category == "Truck"
 			or category == "FireTruck"
 		then { -0.33, 0.16, 0.35 }
 		else { -0.31, 0.31 }
+	local wheelDia = size.X * 0.27
 	for _, side in { -1, 1 } do
 		for idx, along in wheelAlongList do
+			addRel(
+				model,
+				"WheelArch",
+				Vector3.new(0.36, 0.18, wheelDia + 0.26),
+				Vector3.new(side * (size.X * 0.49), -size.Y * 0.24, along * size.Z),
+				DARK_TRIM,
+				Enum.Material.SmoothPlastic,
+				{ detailTier = true }
+			)
 			local wheel = part(
 				model,
 				"Wheel",
-				Vector3.new(0.36, size.X * 0.27, size.X * 0.27),
-				Color3.fromRGB(26, 26, 30),
-				Enum.Material.SmoothPlastic,
+				Vector3.new(0.36, wheelDia, wheelDia),
+				Color3.fromRGB(24, 26, 30),
+				Enum.Material.Slate,
 				{ shape = Enum.PartType.Cylinder }
 			)
 			wheel:SetAttribute("WheelSide", side)
@@ -538,6 +668,25 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 				Enum.Material.Metal,
 				{ shape = Enum.PartType.Cylinder }
 			)
+			-- Only create the outward-facing SurfaceGui; inward face is occluded inside the chassis.
+			local outwardFace = if side < 0 then Enum.NormalId.Left else Enum.NormalId.Right
+			local rg = Instance.new("SurfaceGui")
+			rg.Name = "RimSpokes"
+			rg.Face = outwardFace
+			rg.CanvasSize = Vector2.new(64, 64)
+			rg.Parent = rim
+			local sp1 = Instance.new("Frame")
+			sp1.Size = UDim2.fromScale(0.16, 0.78)
+			sp1.Position = UDim2.fromScale(0.42, 0.11)
+			sp1.BackgroundColor3 = DARK_TRIM
+			sp1.BorderSizePixel = 0
+			sp1.Parent = rg
+			local sp2 = Instance.new("Frame")
+			sp2.Size = UDim2.fromScale(0.78, 0.16)
+			sp2.Position = UDim2.fromScale(0.11, 0.42)
+			sp2.BackgroundColor3 = DARK_TRIM
+			sp2.BorderSizePixel = 0
+			sp2.Parent = rg
 			rim:SetAttribute("WheelSide", side)
 			rim:SetAttribute("WheelAlong", along)
 			if idx == 1 then
@@ -671,7 +820,7 @@ function VehicleVisualKit.layoutAnchored(
 	if not body then
 		return
 	end
-	local spin = if lowDetail then 0 else (os.clock() * 4) % (math.pi * 2)
+	local spin = if lowDetail or waiting == true then 0 else (os.clock() * 4) % (math.pi * 2)
 	local frontSteer = steerAngle or 0
 	local phaseTick = math.floor((flashPhase or os.clock()) * 5) % 2 == 0
 

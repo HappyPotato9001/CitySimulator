@@ -61,7 +61,13 @@ function Feedback.fail()
 	playSound(Sounds.alert, 0.16)
 end
 
+local lastClick = -math.huge
 function Feedback.select()
+	local now = os.clock()
+	if now - lastClick < 0.055 then
+		return
+	end
+	lastClick = now
 	playSound(Sounds.click, 0.12)
 end
 

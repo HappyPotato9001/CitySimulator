@@ -23,12 +23,21 @@ export type StationRef = {
 	kind: string?,
 }
 
+export type OpenEndpoint = {
+	x: number,
+	z: number,
+	heading: number,
+	isStationPort: boolean,
+}
+
 RailPlacementRules.SEGMENT_CORRIDOR_HALF_WIDTH = 1 -- 3 cells (12 studs) wide
+RailPlacementRules.DOUBLE_TRACK_SPACING_CELLS = RailPlacementRules.SEGMENT_CORRIDOR_HALF_WIDTH * 2 + 1
 RailPlacementRules.SMALL_HALT_WIDTH = 5 -- 20 studs
 RailPlacementRules.SMALL_HALT_LENGTH = 14 -- 56 studs
 RailPlacementRules.REFUND_RATE = 0.25
 RailPlacementRules.UNDO_SUPPORTED = false
 RailPlacementRules.MAX_DRAG_SEGMENTS = 256
+RailPlacementRules.MAX_CHAIN_SEGMENTS = 24
 RailPlacementRules.ELEVATION_MIN = 0
 RailPlacementRules.ELEVATION_MAX = 2
 RailPlacementRules.ELEVATION_STEP_STUDS = 12
@@ -122,7 +131,9 @@ function RailPlacementRules.isStationCenterlineCell(
 			RailPlacementRules.VALID_HEADINGS[stn.heading] and RailPlacementRules.headingsParallel(heading, stn.heading)
 		then
 			local fx, fz = RailPlacementRules.headingVector(stn.heading)
-			local maxFwd = RailPlacementRules.SMALL_HALT_LENGTH - 1
+			local maxFwd = if stn.kind == "Terminal"
+				then RailPlacementRules.SMALL_HALT_LENGTH - 3
+				else RailPlacementRules.SMALL_HALT_LENGTH - 1
 			for fwd = 0, maxFwd do
 				if stn.anchorX + fx * fwd == x and stn.anchorZ + fz * fwd == z then
 					return stn
@@ -306,10 +317,14 @@ function RailPlacementRules.snapHeading(
 	z: number,
 	existing: { SegmentRef },
 	fallbackHeading: number,
-	stations: { StationRef }?
+	stations: { StationRef }?,
+	elevation: number?
 ): (number, boolean)
 	-- 1. Forward exit of an existing segment
 	for _, seg in existing do
+		if elevation ~= nil and not RailPlacementRules.isSlopeValid(elevation, seg.elevation) then
+			continue
+		end
 		local nx, nz, nh = RailPlacementRules.nextCell(seg.x, seg.z, seg.heading, seg.shape)
 		if nx == x and nz == z and RailPlacementRules.VALID_HEADINGS[nh] then
 			return nh, true
@@ -317,13 +332,16 @@ function RailPlacementRules.snapHeading(
 	end
 	-- 2. Rear entry approach of an existing segment
 	for _, seg in existing do
+		if elevation ~= nil and not RailPlacementRules.isSlopeValid(elevation, seg.elevation) then
+			continue
+		end
 		local fx, fz = RailPlacementRules.headingVector(seg.heading)
 		if seg.x - fx == x and seg.z - fz == z and RailPlacementRules.VALID_HEADINGS[seg.heading] then
 			return seg.heading, true
 		end
 	end
-	-- 3. Station entry/exit approaches & aligned station centerline cells
-	if stations then
+	-- 3. Station entry/exit approaches & aligned station centerline cells (stations sit at elevation 0)
+	if stations and (elevation == nil or RailPlacementRules.isSlopeValid(elevation, 0)) then
 		for _, stn in stations do
 			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
 				local fx, fz = RailPlacementRules.headingVector(stn.heading)
@@ -403,7 +421,8 @@ function RailPlacementRules.resolveShapeForRoad(
 	shape: string,
 	hasRoad: boolean,
 	roadIsParallel: boolean?,
-	elevation: number?
+	elevation: number?,
+	roadIsIntersection: boolean?
 ): (string, boolean, string?)
 	if not hasRoad then
 		return shape, true, nil
@@ -413,6 +432,9 @@ function RailPlacementRules.resolveShapeForRoad(
 	end
 	if shape ~= "Straight" then
 		return shape, false, "Curves cannot cross roads"
+	end
+	if roadIsIntersection == true then
+		return shape, false, "Cannot place level crossing on a road intersection"
 	end
 	if roadIsParallel == true then
 		return "Straight", false, "Track cannot run parallel along a road"
@@ -441,6 +463,374 @@ function RailPlacementRules.stationPivotOffset(kind: string?): (number, number, 
 		return 0, 4, -22
 	end
 	return 0, 0.15, 0
+end
+
+function RailPlacementRules.collectOpenEndpoints(existing: { SegmentRef }, stations: { StationRef }?): { OpenEndpoint }
+	local occupied: { [string]: boolean } = {}
+	for _, seg in existing do
+		occupied[seg.x .. "," .. seg.z] = true
+		if seg.shape == "CurveLeft" or seg.shape == "CurveRight" then
+			local fx, fz = RailPlacementRules.headingVector(seg.heading)
+			occupied[(seg.x + fx) .. "," .. (seg.z + fz)] = true
+		end
+	end
+	if stations then
+		for _, stn in stations do
+			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
+				local fx, fz = RailPlacementRules.headingVector(stn.heading)
+				for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do
+					occupied[(stn.anchorX + fx * fwd) .. "," .. (stn.anchorZ + fz * fwd)] = true
+				end
+			end
+		end
+	end
+
+	local endpoints: { OpenEndpoint } = {}
+	local seen: { [string]: boolean } = {}
+	local function pushPort(px: number, pz: number, heading: number, isStationPort: boolean)
+		if not RailPlacementRules.VALID_HEADINGS[heading] then
+			return
+		end
+		if occupied[px .. "," .. pz] then
+			return
+		end
+		local key = string.format("%d,%d,%d", px, pz, heading)
+		if seen[key] then
+			return
+		end
+		seen[key] = true
+		table.insert(endpoints, {
+			x = px,
+			z = pz,
+			heading = heading,
+			isStationPort = isStationPort,
+		})
+	end
+
+	if stations then
+		for _, stn in stations do
+			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
+				local fx, fz = RailPlacementRules.headingVector(stn.heading)
+				pushPort(stn.anchorX - fx, stn.anchorZ - fz, stn.heading, true)
+				if stn.kind ~= "Terminal" then
+					pushPort(
+						stn.anchorX + fx * RailPlacementRules.SMALL_HALT_LENGTH,
+						stn.anchorZ + fz * RailPlacementRules.SMALL_HALT_LENGTH,
+						stn.heading,
+						true
+					)
+				end
+			end
+		end
+	end
+
+	for _, seg in existing do
+		if RailPlacementRules.VALID_HEADINGS[seg.heading] then
+			local nx, nz, nh = RailPlacementRules.nextCell(seg.x, seg.z, seg.heading, seg.shape)
+			pushPort(nx, nz, nh, false)
+			local fx, fz = RailPlacementRules.headingVector(seg.heading)
+			pushPort(seg.x - fx, seg.z - fz, seg.heading, false)
+		end
+	end
+
+	return endpoints
+end
+
+function RailPlacementRules.snapTrainSpawnTarget(
+	tx: number,
+	tz: number,
+	existing: { SegmentRef },
+	stations: { StationRef }?,
+	flipHeading: boolean?
+): (boolean, number, number, number, number, boolean)
+	local function applyFlip(h: number): number
+		return if flipHeading then (h + 180) % 360 else h
+	end
+
+	if stations then
+		for _, stn in stations do
+			if RailPlacementRules.VALID_HEADINGS[stn.heading] then
+				local kind = stn.kind or "SmallHalt"
+				local inFootprint = false
+				local fp = RailPlacementRules.stationFootprint(stn.anchorX, stn.anchorZ, stn.heading, kind)
+				for _, c in fp do
+					if c.x == tx and c.z == tz then
+						inFootprint = true
+						break
+					end
+				end
+				local fx, fz = RailPlacementRules.headingVector(stn.heading)
+				local nearCenter = false
+				if not inFootprint then
+					for fwd = 0, RailPlacementRules.SMALL_HALT_LENGTH - 1 do
+						local cx = stn.anchorX + fx * fwd
+						local cz = stn.anchorZ + fz * fwd
+						if math.abs(cx - tx) + math.abs(cz - tz) <= 2 then
+							nearCenter = true
+							break
+						end
+					end
+				end
+				if inFootprint or nearCenter then
+					local proj = (tx - stn.anchorX) * fx + (tz - stn.anchorZ) * fz
+					local maxFwd = if kind == "Terminal" then 9 else 11
+					local clampedFwd = math.clamp(math.round(proj), 1, maxFwd)
+					return true,
+						stn.anchorX + fx * clampedFwd,
+						stn.anchorZ + fz * clampedFwd,
+						applyFlip(stn.heading),
+						0,
+						true
+				end
+			end
+		end
+	end
+
+	local bestExact: SegmentRef? = nil
+	local bestNear: SegmentRef? = nil
+	local bestNearDist = math.huge
+	for _, seg in existing do
+		local d = math.abs(seg.x - tx) + math.abs(seg.z - tz)
+		local fx, fz = RailPlacementRules.headingVector(seg.heading)
+		local onCurve = (seg.shape == "CurveLeft" or seg.shape == "CurveRight")
+			and tx == seg.x + fx
+			and tz == seg.z + fz
+		if d == 0 or onCurve then
+			bestExact = seg
+			break
+		end
+		if d <= 3 and d < bestNearDist then
+			bestNearDist = d
+			bestNear = seg
+		end
+	end
+	local chosen = bestExact or bestNear
+	if chosen then
+		return true, chosen.x, chosen.z, applyFlip(chosen.heading), chosen.elevation or 0, false
+	end
+	return false, tx, tz, 0, 0, false
+end
+
+function RailPlacementRules.snapPlacementTarget(
+	action: string,
+	_kind: string,
+	tx: number,
+	tz: number,
+	existing: { SegmentRef },
+	stations: { StationRef }?,
+	fallbackHeading: number,
+	manualRotate: boolean?
+): (number, number, number, boolean)
+	if action == "Station" then
+		local endpoints = RailPlacementRules.collectOpenEndpoints(existing, stations)
+		local bestTrackPort: OpenEndpoint? = nil
+		local bestTrackDist = math.huge
+		local bestAnyPort: OpenEndpoint? = nil
+		local bestAnyDist = math.huge
+		for _, port in endpoints do
+			local d = math.abs(port.x - tx) + math.abs(port.z - tz)
+			if d <= 2 then
+				if not port.isStationPort and d < bestTrackDist then
+					bestTrackDist = d
+					bestTrackPort = port
+				end
+				if d < bestAnyDist then
+					bestAnyDist = d
+					bestAnyPort = port
+				end
+			end
+		end
+		local chosenPort = bestTrackPort or bestAnyPort
+		if chosenPort then
+			local resolvedH = if manualRotate then fallbackHeading else chosenPort.heading
+			return chosenPort.x, chosenPort.z, resolvedH, true
+		end
+
+		local bestSeg: SegmentRef? = nil
+		local bestSegDist = math.huge
+		for _, seg in existing do
+			if
+				(seg.elevation or 0) == 0
+				and seg.shape == "Straight"
+				and RailPlacementRules.VALID_HEADINGS[seg.heading]
+			then
+				local d = math.abs(seg.x - tx) + math.abs(seg.z - tz)
+				if d <= 2 and d < bestSegDist then
+					bestSegDist = d
+					bestSeg = seg
+				end
+			end
+		end
+		if bestSeg then
+			local opposite = (bestSeg.heading + 180) % 360
+			local resolvedH = if manualRotate and fallbackHeading == opposite then opposite else bestSeg.heading
+			local fx, fz = RailPlacementRules.headingVector(resolvedH)
+			return bestSeg.x - fx * 6, bestSeg.z - fz * 6, resolvedH, true
+		end
+		return tx, tz, fallbackHeading, false
+	elseif action == "Segment" then
+		local snappedH, isExact = RailPlacementRules.snapHeading(tx, tz, existing, fallbackHeading, stations)
+		if isExact then
+			return tx, tz, if manualRotate then fallbackHeading else snappedH, true
+		end
+		local endpoints = RailPlacementRules.collectOpenEndpoints(existing, stations)
+		local bestPort: OpenEndpoint? = nil
+		local bestDist = math.huge
+		for _, port in endpoints do
+			local d = math.abs(port.x - tx) + math.abs(port.z - tz)
+			if d <= 2 then
+				if
+					d < bestDist or (d == bestDist and bestPort and port.isStationPort and not bestPort.isStationPort)
+				then
+					bestDist = d
+					bestPort = port
+				end
+			end
+		end
+		if bestPort then
+			return bestPort.x, bestPort.z, if manualRotate then fallbackHeading else bestPort.heading, true
+		end
+	end
+	return tx, tz, fallbackHeading, false
+end
+
+--[[ Plans a connected straight or L-bend chain capped at MAX_CHAIN_SEGMENTS (24). ]]
+function RailPlacementRules.planTrackChain(
+	startX: number,
+	startZ: number,
+	endX: number,
+	endZ: number,
+	startHeading: number,
+	maxLen: number?
+): { SegmentRef }
+	local cap = math.clamp(
+		math.floor(maxLen or RailPlacementRules.MAX_CHAIN_SEGMENTS),
+		1,
+		RailPlacementRules.MAX_CHAIN_SEGMENTS
+	)
+	local dx = endX - startX
+	local dz = endZ - startZ
+	if dx == 0 or dz == 0 then
+		local straight = RailPlacementRules.straightChain(startX, startZ, endX, endZ, cap, startHeading)
+		return straight
+	end
+
+	local h1: number
+	if RailPlacementRules.VALID_HEADINGS[startHeading] then
+		local fx0, fz0 = RailPlacementRules.headingVector(startHeading)
+		if dx * fx0 + dz * fz0 > 0 then
+			h1 = startHeading
+		else
+			h1 = if math.abs(dx) >= math.abs(dz) then (if dx > 0 then 90 else 270) else (if dz > 0 then 180 else 0)
+		end
+	else
+		h1 = if math.abs(dx) >= math.abs(dz) then (if dx > 0 then 90 else 270) else (if dz > 0 then 180 else 0)
+	end
+
+	local fx, fz = RailPlacementRules.headingVector(h1)
+	local rx, rz = RailPlacementRules.rightVector(h1)
+	local fwdDist = dx * fx + dz * fz
+	local latDist = dx * rx + dz * rz
+	if fwdDist <= 0 or latDist == 0 then
+		local fallback = RailPlacementRules.straightChain(startX, startZ, endX, endZ, cap, h1)
+		return fallback
+	end
+
+	local out: { SegmentRef } = {}
+	for k = 0, fwdDist - 2 do
+		if #out >= cap then
+			return out
+		end
+		table.insert(out, {
+			x = startX + fx * k,
+			z = startZ + fz * k,
+			heading = h1,
+			shape = "Straight",
+		})
+	end
+
+	if #out >= cap then
+		return out
+	end
+	local curveShape = if latDist > 0 then "CurveRight" else "CurveLeft"
+	local curveX = startX + fx * (fwdDist - 1)
+	local curveZ = startZ + fz * (fwdDist - 1)
+	table.insert(out, {
+		x = curveX,
+		z = curveZ,
+		heading = h1,
+		shape = curveShape,
+	})
+
+	local nx, nz, nh = RailPlacementRules.nextCell(curveX, curveZ, h1, curveShape)
+	local nfx, nfz = RailPlacementRules.headingVector(nh)
+	for step = 0, math.abs(latDist) - 1 do
+		if #out >= cap then
+			break
+		end
+		table.insert(out, {
+			x = nx + nfx * step,
+			z = nz + nfz * step,
+			heading = nh,
+			shape = "Straight",
+		})
+	end
+	return out
+end
+
+--[[ Offsets a segment chain laterally by 3 cells per corridor width for twin tracks. ]]
+function RailPlacementRules.parallelOffset(segments: { SegmentRef }, side: number): { SegmentRef }
+	local sign = if side < 0 then -1 else 1
+	local width = RailPlacementRules.DOUBLE_TRACK_SPACING_CELLS
+	local first, last = segments[1], segments[#segments]
+	if not first or not last then
+		return {}
+	end
+	local function offset(seg: SegmentRef, direction: number): (number, number)
+		local rx, rz = RailPlacementRules.rightVector(seg.heading)
+		return seg.x + rx * width * direction, seg.z + rz * width * direction
+	end
+	-- A planned L has one curve. Intersect the two offset tangents by
+	-- replanning between their endpoints. Both legs grow or shrink by width.
+	for i, seg in segments do
+		if seg.shape ~= "CurveLeft" and seg.shape ~= "CurveRight" then
+			continue
+		end
+		local bend = if seg.shape == "CurveRight" then 1 else -1
+		for _, direction in { sign, -sign } do
+			local delta = -direction * bend * width
+			local count = #segments + 2 * delta
+			if
+				i + delta < 1
+				or #segments - i + delta < 1
+				or count + #segments > RailPlacementRules.MAX_CHAIN_SEGMENTS
+			then
+				continue
+			end
+			local sx, sz = offset(first, direction)
+			local ex, ez = offset(last, direction)
+			local twin = RailPlacementRules.planTrackChain(sx, sz, ex, ez, first.heading)
+			if #twin == count and twin[i + delta].shape == seg.shape then
+				for _, piece in twin do
+					piece.elevation = first.elevation
+				end
+				return twin
+			end
+		end
+		return {} -- Never commit a disconnected or truncated companion track.
+	end
+	local shifted: { SegmentRef } = {}
+	for _, seg in segments do
+		local x, z = offset(seg, sign)
+		table.insert(shifted, {
+			x = x,
+			z = z,
+			heading = seg.heading,
+			shape = seg.shape,
+			elevation = seg.elevation,
+		})
+	end
+	return shifted
 end
 
 return RailPlacementRules

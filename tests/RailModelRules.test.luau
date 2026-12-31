@@ -91,7 +91,15 @@ local roblox = require("@lune/roblox")
 local shared = {
 	PlayerScaleRules = require("../src/shared/PlayerScaleRules"),
 	Config = {},
-	EconomyConfig = {},
+	EconomyConfig = {
+		RESOURCES = {
+			Raw = { color = roblox.Color3.fromRGB(168, 128, 72) },
+			Materials = { color = roblox.Color3.fromRGB(92, 134, 178) },
+			Goods = { color = roblox.Color3.fromRGB(72, 152, 98) },
+			Food = { color = roblox.Color3.fromRGB(204, 146, 56) },
+			Consumer = { color = roblox.Color3.fromRGB(186, 86, 98) },
+		},
+	},
 	RailModelRules = Rules,
 }
 local env = {
@@ -192,6 +200,89 @@ for _, design in Rules.TRAIN_MODELS do
 			)
 			if entry[3] == "trailer" and tier ~= "Far" then
 				assert(seats == 4)
+				local seatStyle = Rules.seatStyleForModel(design, nil)
+				assert(entry[1]:GetAttribute("SeatStyle") == seatStyle, design.id .. " SeatStyle attribute mismatch")
+				for _, child in entry[1]:GetDescendants() do
+					if child:IsA("Seat") then
+						if seatStyle == "ShinkansenRecliner" or seatStyle == "TransverseExpress" then
+							local _, yaw, _ = child.CFrame:ToOrientation()
+							assert(math.abs(yaw) < 1e-4, design.id .. " transverse seat should face forward")
+						elseif seatStyle == "LongitudinalBench" then
+							local _, yaw, _ = child.CFrame:ToOrientation()
+							assert(
+								math.abs(math.abs(yaw) - math.rad(90)) < 1e-3,
+								design.id .. " bench seat should face aisle"
+							)
+						end
+					end
+				end
+				if tier == "Medium" or tier == "High" then
+					local floorPart: any = entry[1]:FindFirstChild("Floor")
+					local roofCap: any = entry[1]:FindFirstChild("RoofCap")
+					assert(floorPart ~= nil and roofCap ~= nil, design.id .. " trailer missing Floor or RoofCap")
+					assert(
+						floorPart:FindFirstChild("CabinLight") == nil,
+						design.id .. " CabinLight must not be mounted on Floor"
+					)
+					local cabinLight: any = roofCap:FindFirstChild("CabinLight")
+					assert(
+						cabinLight ~= nil and cabinLight:IsA("PointLight") and cabinLight.Brightness <= 0.4,
+						design.id .. " CabinLight must be mounted on RoofCap with softened brightness"
+					)
+					local ceilGui: any = roofCap:FindFirstChild("InteriorCeiling")
+					assert(
+						ceilGui ~= nil and ceilGui:IsA("SurfaceGui") and ceilGui.LightInfluence == 1,
+						design.id .. " InteriorCeiling must use LightInfluence == 1"
+					)
+				end
+			end
+			if tier ~= "Far" then
+				local bogiePart: any = entry[1]:FindFirstChild("Bogie")
+				assert(bogiePart ~= nil, design.id .. " " .. tier .. " missing Bogie")
+				local wheelCount = 0
+				for _, child in entry[1]:GetDescendants() do
+					if child:IsA("BasePart") and child.Name == "Wheelset" then
+						wheelCount += 1
+						assert(
+							child:IsA("Part") and child.Shape == roblox.Enum.PartType.Cylinder,
+							design.id .. " Wheelset must be a Cylinder"
+						)
+						assert(
+							child.Size.X > bogiePart.Size.X,
+							design.id .. " Wheelset must extend wider than Bogie bolster"
+						)
+						local by = child:GetAttribute("BaseY")
+						assert(
+							type(by) == "number" and math.abs((by - child.Size.Y * 0.5) - -5.05) < 1e-3,
+							design.id .. " Wheelset bottom must sit flush at -5.05"
+						)
+						if entry[3] == "trailer" then
+							local floorPart: any = entry[1]:FindFirstChild("Floor")
+							assert(floorPart ~= nil, design.id .. " trailer missing Floor")
+							local floorTop = floorPart.CFrame.Position.Y + floorPart.Size.Y * 0.5
+							local wheelTop = by + child.Size.Y * 0.5
+							assert(floorTop > wheelTop, design.id .. " Floor top must sit strictly above Wheelset top")
+						end
+						local faces = 0
+						for _, sg in child:GetChildren() do
+							if sg:IsA("SurfaceGui") and sg.Name == "WheelFace" then
+								faces += 1
+							end
+						end
+						assert(faces == 2, design.id .. " Wheelset must have 2 WheelFace decals")
+					end
+				end
+				assert(
+					wheelCount >= 4,
+					string.format("%s %s %s expected >= 4 Wheelsets, got %d", design.id, tier, entry[3], wheelCount)
+				)
+			end
+			if
+				(design.id == "N700S_Supreme" or design.id == "E5_Hayabusa")
+				and entry[3] == "powerCar"
+				and tier ~= "Far"
+			then
+				assert(entry[1]:FindFirstChild("NoseTip") ~= nil, design.id .. " bullet NoseTip missing")
 			end
 			if design.id == "N700S_Supreme" and entry[3] == "powerCar" and tier == "High" then
 				local shell = entry[1]:FindFirstChild("Shell")
@@ -220,6 +311,58 @@ for _, design in Rules.TRAIN_MODELS do
 				end
 				assert(sideCount == 2, "N700S Shell expected 2 BodyMarkings sides")
 			end
+			if tier ~= "Far" then
+				local doorwayPairs: { [string]: { { leafSign: number, slideDelta: number } } } = {}
+				for _, part in entry[1]:GetDescendants() do
+					if part:IsA("BasePart") and string.sub(part.Name, 1, 4) == "Door" then
+						local dSide = part:GetAttribute("DoorSide")
+						local centerZ = part:GetAttribute("DoorCenterZ")
+						local leafSign = part:GetAttribute("DoorLeafSign")
+						local slideDelta = part:GetAttribute("SlideDelta")
+						if type(dSide) == "number" and type(centerZ) == "number" then
+							assert(
+								type(leafSign) == "number" and type(slideDelta) == "number",
+								design.id .. " door leaf missing DoorLeafSign/SlideDelta"
+							)
+							local dKey = string.format("%d:%.2f", dSide, centerZ)
+							doorwayPairs[dKey] = doorwayPairs[dKey] or {}
+							table.insert(doorwayPairs[dKey], {
+								leafSign = leafSign,
+								slideDelta = slideDelta,
+							})
+						end
+					end
+				end
+				local expectedDoorways = if entry[3] == "powerCar" and design.category ~= "Commuter" then 2 else 4
+				local pairCount = 0
+				for dKey, leaves in doorwayPairs do
+					pairCount += 1
+					assert(
+						#leaves == 2,
+						string.format("%s %s doorway %s expected 2 leaves, got %d", design.id, entry[3], dKey, #leaves)
+					)
+					assert(
+						leaves[1].leafSign + leaves[2].leafSign == 0,
+						design.id .. " bi-parting leaves must have opposite DoorLeafSign"
+					)
+					assert(
+						leaves[1].slideDelta * leaves[2].slideDelta < 0
+							and math.abs(leaves[1].slideDelta + leaves[2].slideDelta) < 1e-4,
+						design.id .. " bi-parting leaves must slide symmetrically toward both sides"
+					)
+				end
+				assert(
+					pairCount == expectedDoorways,
+					string.format(
+						"%s %s %s expected %d doorways, got %d",
+						design.id,
+						tier,
+						entry[3],
+						expectedDoorways,
+						pairCount
+					)
+				)
+			end
 			entry[1]:Destroy()
 		end
 		check(
@@ -236,5 +379,183 @@ check(
 	categoryMinMax.Commuter.max < categoryMinMax.LimitedExpress.min
 		and categoryMinMax.LimitedExpress.max < categoryMinMax.Shinkansen.min
 )
+
+-- Verify freight locomotives and flatcars also expose 4 wheelsets on Low/Medium/High
+for _, tier in { "Low", "Medium", "High" } do
+	local loco, locoCount = kit.buildFreightLocomotive(1, tier)
+	local flat, flatCount = kit.buildContainerFlatcar(1, tier)
+	for _, item in { { loco, locoCount, "freightLoco" }, { flat, flatCount, "flatcar" } } do
+		local bogiePart: any = item[1]:FindFirstChild("Bogie")
+		assert(bogiePart ~= nil, item[3] .. " " .. tier .. " missing Bogie")
+		local wheels = 0
+		for _, child in item[1]:GetDescendants() do
+			if child:IsA("BasePart") and child.Name == "Wheelset" then
+				wheels += 1
+				assert(child.Size.X > bogiePart.Size.X, item[3] .. " Wheelset wider than Bogie")
+			end
+		end
+		check(
+			item[3] .. " " .. tier .. " exposes 4 wheelsets within ceiling",
+			wheels >= 4 and item[2] <= Rules.CEILINGS[item[3]][tier]
+		)
+		item[1]:Destroy()
+	end
+end
+
+-- Verify fleet selection categories, resolution, and wraparound cycling
+local expectedCategories = { "All", "Commuter", "Express", "Bullet", "Metro", "Freight" }
+check("fleet categories count is 6", #Rules.FLEET_CATEGORIES == #expectedCategories)
+for i, expected in expectedCategories do
+	check("fleet category order " .. expected, Rules.FLEET_CATEGORIES[i].id == expected)
+end
+
+local allFleet = Rules.getFleetChoices("All")
+local nilFleet = Rules.getFleetChoices(nil)
+check(
+	"fleet choices include all 12 models plus Subway and Freight",
+	#allFleet == #Rules.TRAIN_MODELS + 2 and #nilFleet == #allFleet
+)
+
+local seenFleetIds: { [string]: boolean } = {}
+local partitionCount = 0
+for _, choice in allFleet do
+	check(
+		"fleet choice " .. choice.id .. " has unique id and names",
+		not seenFleetIds[choice.id] and #choice.shortName > 0 and #choice.displayName > 0
+	)
+	seenFleetIds[choice.id] = true
+end
+for _, cat in { "Commuter", "Express", "Bullet", "Metro", "Freight" } do
+	local sub = Rules.getFleetChoices(cat :: any)
+	check("fleet category " .. cat .. " non-empty", #sub >= 1)
+	for _, entry in sub do
+		check("fleet category filter matches " .. entry.id, entry.category == cat)
+		partitionCount += 1
+	end
+end
+check("fleet category filters partition all 14 choices", partitionCount == #allFleet)
+
+local hayabusa = Rules.getFleetChoice("E5_Hayabusa", "Express")
+local metro = Rules.getFleetChoice(nil, "Subway")
+local freight = Rules.getFleetChoice(nil, "Freight")
+local fallback = Rules.getFleetChoice("nonexistent_id", "unknown")
+check(
+	"fleet choice resolution handles catalog, Subway, Freight, and fallback",
+	hayabusa.id == "E5_Hayabusa"
+		and hayabusa.category == "Bullet"
+		and metro.id == "Subway"
+		and metro.category == "Metro"
+		and freight.id == "Freight"
+		and freight.category == "Freight"
+		and fallback.id == "E235_Yamanote"
+)
+
+local curChoice = Rules.getFleetChoice("E235_Yamanote", "Commuter")
+local prevFromFirst = Rules.cycleFleetChoice(curChoice.modelId, curChoice.trainType, -1)
+check("cycling backward from first wraps to Freight", prevFromFirst.id == "Freight")
+local forwardIds: { [string]: boolean } = {}
+local cursor = curChoice
+for _ = 1, #allFleet do
+	cursor = Rules.cycleFleetChoice(cursor.modelId, cursor.trainType, 1)
+	forwardIds[cursor.id] = true
+end
+local countUnique = 0
+for _ in forwardIds do
+	countUnique += 1
+end
+check(
+	"forward cycle visits all 14 choices and returns to start",
+	countUnique == #allFleet and cursor.id == curChoice.id
+)
+
+-- Realism checks: TailLamp SpotLight starts disabled, SurfaceGui MaxDistance budgets, BogieDetail tier gating, style-aware window corners
+do
+	local yamPower = kit.buildPowerCar(1, "High", "Commuter", "E235_Yamanote")
+	local expTrailer = kit.buildTrailerCar(1, "High", "Express", true, "N700S_Supreme")
+	local comTrailer = kit.buildTrailerCar(1, "High", "Commuter", true, "E235_Yamanote")
+	local frontEnabled, tailDisabled = 0, 0
+	for _, desc in yamPower:GetDescendants() do
+		if desc:IsA("BasePart") and desc.Name == "Headlamp" then
+			local beam = desc:FindFirstChild("HeadlightBeam")
+			if beam and beam:IsA("SpotLight") and beam.Enabled and desc:GetAttribute("EndSign") == -1 then
+				frontEnabled += 1
+			end
+		end
+	end
+	for _, desc in comTrailer:GetDescendants() do
+		if desc:IsA("BasePart") and desc.Name == "TailLamp" then
+			local beam = desc:FindFirstChild("HeadlightBeam")
+			if beam and beam:IsA("SpotLight") and not beam.Enabled and desc:GetAttribute("EndSign") == 1 then
+				tailDisabled += 1
+			end
+		end
+	end
+	check(
+		"powerCar enables front Headlamp SpotLights and rear cab trailer starts TailLamp SpotLights disabled",
+		frontEnabled >= 2 and tailDisabled >= 2
+	)
+
+	local lowPower = kit.buildPowerCar(1, "Low", "Commuter", "E235_Yamanote")
+	local lowBogieDetails, lowWheelMaxOk = 0, true
+	for _, desc in lowPower:GetDescendants() do
+		if desc:IsA("SurfaceGui") and desc.Name == "BogieDetail" then
+			lowBogieDetails += 1
+		elseif desc:IsA("SurfaceGui") and desc.Name == "WheelFace" and desc.MaxDistance ~= 110 then
+			lowWheelMaxOk = false
+		end
+	end
+	local highBogieDetails, highBogieMaxOk = 0, true
+	for _, desc in yamPower:GetDescendants() do
+		if desc:IsA("SurfaceGui") and desc.Name == "BogieDetail" then
+			highBogieDetails += 1
+			if desc.MaxDistance ~= 110 then
+				highBogieMaxOk = false
+			end
+		end
+	end
+	check(
+		"BogieDetail is omitted at Low tier and capped at MaxDistance 110 on Medium/High alongside WheelFace",
+		lowBogieDetails == 0 and lowWheelMaxOk and highBogieDetails >= 4 and highBogieMaxOk
+	)
+
+	local halt = kit.buildSmallHalt(1, "Medium")
+	local stopSignMaxOk = false
+	for _, desc in halt:GetDescendants() do
+		if desc:IsA("BasePart") and desc.Name == "StopMarkerSign" then
+			local sg = desc:FindFirstChildOfClass("SurfaceGui")
+			if sg and sg.MaxDistance == 120 then
+				stopSignMaxOk = true
+			end
+		end
+	end
+	check("StopMarkerSign SurfaceGui caps MaxDistance at 120", stopSignMaxOk)
+
+	local function firstWindowCornerScale(model: any): number?
+		for _, desc in model:GetDescendants() do
+			if desc:IsA("SurfaceGui") and desc.Name == "WindowMullions" then
+				for _, child in desc:GetDescendants() do
+					if child:IsA("UICorner") then
+						return child.CornerRadius.Scale
+					end
+				end
+			end
+		end
+		return nil
+	end
+	local expCorner = firstWindowCornerScale(expTrailer)
+	local comCorner = firstWindowCornerScale(comTrailer)
+	check(
+		"paintWindowRow applies rounder corners to Express (0.28) than Commuter (0.10)",
+		expCorner ~= nil
+			and comCorner ~= nil
+			and math.abs(expCorner - 0.28) < 1e-4
+			and math.abs(comCorner - 0.10) < 1e-4
+	)
+	yamPower:Destroy()
+	lowPower:Destroy()
+	halt:Destroy()
+	expTrailer:Destroy()
+	comTrailer:Destroy()
+end
 
 print(string.format("RailModelRules: %d checks passed", checks))

@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Pure save validation and lazy-schema gating for optional rail data (schema v6).
+	Pure validation for optional rail data and line requests.
 	No Roblox APIs so Lune can test it directly.
 	Active trains, speeds, drivers, and passengers are transient and never saved.
 ]]
@@ -20,6 +20,7 @@ export type RailStationSave = {
 	anchorZ: number,
 	heading: number,
 	kind: string,
+	name: string?,
 }
 
 export type RailLineSave = {
@@ -28,6 +29,10 @@ export type RailLineSave = {
 	trainCount: number,
 	dwellSeconds: number,
 	headwaySeconds: number,
+	trainModelId: string?,
+	carCount: number?,
+	ticketPrice: number?,
+	servicePattern: ("LOCAL" | "EXPRESS")?,
 }
 
 export type RailSaveData = {
@@ -65,6 +70,43 @@ local function inCellBounds(value: any, mapCells: number): boolean
 	return isFiniteInt(value) and value >= 0 and value < mapCells
 end
 
+function RailSaveRules.validLineOptions(trainCount: any, cars: any, fare: any, pattern: any): boolean
+	return isFiniteInt(trainCount)
+		and trainCount >= 1
+		and trainCount <= 3
+		and (cars == nil or (isFiniteInt(cars) and cars >= 2 and cars <= 4))
+		and (fare == nil or (isFiniteInt(fare) and fare >= 0 and fare <= 20))
+		and (pattern == nil or pattern == "LOCAL" or pattern == "EXPRESS")
+end
+
+-- Both line commands use the same compact ordered list. Reject the entire
+-- request on duplicate, invalid, or excess stops instead of silently pruning.
+function RailSaveRules.decodeLineStops(encoded: any, mapCells: number): ({ { x: number, z: number } }?, string?)
+	if typeof(encoded) ~= "string" or #encoded > 256 then
+		return nil, "Invalid station list"
+	end
+	local entries = string.split(encoded, ";")
+	if #entries < 2 or #entries > 16 then
+		return nil, "Select 2 to 16 stations"
+	end
+	local seen: { [string]: boolean } = {}
+	local stops: { { x: number, z: number } } = {}
+	for _, pair in entries do
+		local sx, sz = string.match(pair, "^(%d+),(%d+)$")
+		local x, z = tonumber(sx), tonumber(sz)
+		if not x or not z or not inCellBounds(x, mapCells) or not inCellBounds(z, mapCells) then
+			return nil, "Invalid station stop coordinates"
+		end
+		local key = string.format("%d,%d", x, z)
+		if seen[key] then
+			return nil, "Select each station only once"
+		end
+		seen[key] = true
+		table.insert(stops, { x = x, z = z })
+	end
+	return stops, nil
+end
+
 function RailSaveRules.hasRailData(rail: any): boolean
 	if typeof(rail) ~= "table" then
 		return rail ~= nil
@@ -96,7 +138,8 @@ function RailSaveRules.validate(
 	mapCells: number,
 	maxSegments: number,
 	maxStations: number,
-	maxLines: number
+	maxLines: number,
+	isValidModelId: ((string) -> boolean)?
 ): (RailSaveData?, string?)
 	if rail == nil then
 		return nil, nil
@@ -182,11 +225,19 @@ function RailSaveRules.validate(
 			return nil, "Duplicate rail station anchor"
 		end
 		stationAnchors[anchorKey] = true
+		local stationName: string? = nil
+		if typeof(st.name) == "string" then
+			local trimmed = string.match(st.name, "^%s*(.-)%s*$") or ""
+			if #trimmed >= 1 and #trimmed <= 32 then
+				stationName = trimmed
+			end
+		end
 		table.insert(stations, {
 			anchorX = st.anchorX,
 			anchorZ = st.anchorZ,
 			heading = st.heading,
 			kind = st.kind,
+			name = stationName,
 		})
 	end
 
@@ -196,7 +247,13 @@ function RailSaveRules.validate(
 		if typeof(line) ~= "table" then
 			return nil, "Rail line must be a table"
 		end
-		if typeof(line.id) ~= "string" or #line.id < 1 or #line.id > 40 or seenLines[line.id] then
+		if
+			typeof(line.id) ~= "string"
+			or #line.id < 1
+			or #line.id > 40
+			or string.match(line.id, "%S") == nil
+			or seenLines[line.id]
+		then
 			return nil, "Rail line id is missing, too long, or duplicate"
 		end
 		seenLines[line.id] = true
@@ -204,9 +261,7 @@ function RailSaveRules.validate(
 			return nil, "Rail line must have 2 to 16 stops"
 		end
 		if
-			not isFiniteInt(line.trainCount)
-			or line.trainCount < 1
-			or line.trainCount > 2
+			not RailSaveRules.validLineOptions(line.trainCount, line.carCount, line.ticketPrice, line.servicePattern)
 			or not isFiniteInt(line.dwellSeconds)
 			or line.dwellSeconds < 3
 			or line.dwellSeconds > 30
@@ -214,7 +269,16 @@ function RailSaveRules.validate(
 			or line.headwaySeconds < 30
 			or line.headwaySeconds > 600
 		then
-			return nil, "Rail line has invalid trainCount, dwellSeconds, or headwaySeconds"
+			return nil, "Rail line has invalid fleet, fare, service pattern or timetable"
+		end
+		if
+			line.trainModelId ~= nil
+			and (typeof(line.trainModelId) ~= "string" or #line.trainModelId < 1 or #line.trainModelId > 40)
+		then
+			return nil, "Rail line has invalid trainModelId"
+		end
+		if line.trainModelId ~= nil and isValidModelId ~= nil and not isValidModelId(line.trainModelId) then
+			return nil, "Rail line references unknown trainModelId"
 		end
 		local stops: { { x: number, z: number } } = {}
 		local seenStops: { [string]: boolean } = {}
@@ -238,6 +302,10 @@ function RailSaveRules.validate(
 			trainCount = line.trainCount,
 			dwellSeconds = line.dwellSeconds,
 			headwaySeconds = line.headwaySeconds,
+			trainModelId = line.trainModelId,
+			carCount = line.carCount,
+			ticketPrice = line.ticketPrice,
+			servicePattern = line.servicePattern,
 		})
 	end
 

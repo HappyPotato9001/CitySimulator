@@ -144,7 +144,8 @@ function ZoningService.placeZones(
 	maxX: number,
 	maxZ: number,
 	zoneType: string,
-	density: Types.ResidentialDensity?
+	density: Types.ResidentialDensity?,
+	roadsideOnly: boolean?
 ): Types.ActionResult
 	minX = math.floor(minX)
 	minZ = math.floor(minZ)
@@ -205,16 +206,31 @@ function ZoningService.placeZones(
 		end
 	end
 
-	-- Filter: only cells that are empty or rezoneable (no road/building).
+	-- Resolve frontage against the current road network before charging or changing any lots.
 	local placeable = {}
+	local skipped = 0
+	local firstSkipped: Types.GridCoord? = nil
 	for _, cell in newCells do
 		if GridService.hasRoad(cell.x, cell.z) or GridService.hasBuilding(cell.x, cell.z) then
+			continue
+		end
+		if roadsideOnly and not GridService.hasRoadAccess(cell.x, cell.z) then
+			skipped += 1
+			firstSkipped = firstSkipped or cell
 			continue
 		end
 		table.insert(placeable, cell)
 	end
 
 	if #placeable == 0 then
+		if firstSkipped then
+			return {
+				ok = false,
+				message = string.format("%d skipped. Zone beside a road or turn off Roadside only.", skipped),
+				blockedX = firstSkipped.x,
+				blockedZ = firstSkipped.z,
+			}
+		end
 		if blocked then
 			return {
 				ok = false,
@@ -269,10 +285,10 @@ function ZoningService.placeZones(
 		GridService.setZone(cell.x, cell.z, zt)
 		zoneParts[key] = createZonePart(cell.x, cell.z, zt, density)
 		placed += 1
-		if not GridService.hasRoadAccess(cell.x, cell.z) then
+		if not roadsideOnly and not GridService.hasRoadAccess(cell.x, cell.z) then
 			requiresRoad += 1
 		end
-		table.insert(placedCells, { x = cell.x, z = cell.z })
+		table.insert(placedCells, { x = cell.x, z = cell.z, previous = existing })
 	end
 
 	-- Mark lots without road access so BuildingService / indicators can react.
@@ -286,11 +302,15 @@ function ZoningService.placeZones(
 		ConstructionHistoryService.recordZonePlace(placedCells, zt, cost, density)
 	end
 
+	local message = string.format("Zoned %d %s lots", placed, string.lower(zt))
+	if skipped > 0 then
+		message ..= string.format(". %d skipped without road frontage.", skipped)
+	elseif requiresRoad > 0 then
+		message ..= string.format(". %d need a road.", requiresRoad)
+	end
 	return {
 		ok = true,
-		message = if requiresRoad > 0
-			then string.format("Zoned %d %s lots. %d need a road.", placed, string.lower(zt), requiresRoad)
-			else string.format("Zoned %d %s lots", placed, string.lower(zt)),
+		message = message,
 		cost = cost,
 		money = EconomyService.getMoney(),
 		cellsPlaced = placed,

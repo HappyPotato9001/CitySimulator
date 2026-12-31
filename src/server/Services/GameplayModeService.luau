@@ -135,7 +135,10 @@ function GameplayModeService.setMode(player: Player, mode: string): Types.Action
 	local spawnCf: CFrame? = nil
 
 	if mode == "Citizen" or mode == "Drive" or mode == "Fly" then
-		spawnCf = if mode == "Citizen" then pickCitizenSpawn() else pickVehicleSpawn(mode)
+		local shouldTeleport = mode == "Drive" or mode == "Fly" or (mode == "Citizen" and prev == "Manager")
+		spawnCf = if shouldTeleport
+			then (if mode == "Citizen" then pickCitizenSpawn() else pickVehicleSpawn(mode))
+			else nil
 		local character = player.Character
 		if not character then
 			player:LoadCharacter()
@@ -151,8 +154,10 @@ function GameplayModeService.setMode(player: Player, mode: string): Types.Action
 		local hrp = character:WaitForChild("HumanoidRootPart", 5)
 		if hrp and hrp:IsA("BasePart") then
 			hrp.Anchored = false
-			hrp.CFrame = spawnCf
-			hrp.AssemblyLinearVelocity = Vector3.zero
+			if spawnCf then
+				hrp.CFrame = spawnCf
+				hrp.AssemblyLinearVelocity = Vector3.zero
+			end
 		end
 		applyCharacterScale(character, false)
 	end

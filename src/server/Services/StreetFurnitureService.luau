@@ -124,6 +124,7 @@ function StreetFurnitureService.rebuild()
 	pointLights = {}
 
 	local cells = RoadService.getAllRoadCells()
+	local roadGraph = if RoadService.getGraph then RoadService.getGraph() else nil
 	local lights, trees, benches, hydrants = 0, 0, 0, 0
 	local quality = currentQuality
 	local maxLights = if quality <= 1 then 40 elseif quality >= 3 then 160 else VisualConfig.MAX_STREET_LIGHTS
@@ -133,6 +134,22 @@ function StreetFurnitureService.rebuild()
 
 	for _, cell in cells do
 		local x, z = cell.x, cell.z
+		if roadGraph then
+			local edges = roadGraph[GridUtil.cellKey(x, z)]
+			if edges then
+				local degree = 0
+				for _ in edges do
+					degree += 1
+					if degree >= 3 then
+						break
+					end
+				end
+				if degree >= 3 then
+					-- Keep crosswalks and sightlines clear at 3-way and 4-way intersections
+					continue
+				end
+			end
+		end
 		local rType = RoadService.getRoadType(x, z)
 		local def = RoadCatalog.get(rType)
 		local walk = RoadService.getPedestrianSurface(x, z)

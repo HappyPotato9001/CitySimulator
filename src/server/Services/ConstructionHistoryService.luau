@@ -127,22 +127,41 @@ function ConstructionHistoryService.redo(_player: Player): Types.ActionResult
 end
 
 --- Helper: record road placement (cells newly added).
-function ConstructionHistoryService.recordRoadPlace(cells: { { x: number, z: number } }, roadType: string, cost: number)
+type StrokeCell = { x: number, z: number, dx: number?, dz: number?, previous: Types.ZoneCellData? }
+
+local function sameZone(cell: StrokeCell, current: Types.ZoneCellData?): boolean
+	local old = cell.previous
+	return (not old and not current)
+		or (
+			old ~= nil
+			and current ~= nil
+			and not current.buildingId
+			and old.zoneType == current.zoneType
+			and old.density == current.density
+		)
+end
+
+function ConstructionHistoryService.recordRoadPlace(cells: { StrokeCell }, roadType: string, cost: number)
 	if #cells == 0 then
 		return
 	end
 	local RoadService = require(script.Parent.RoadService)
-	local copied = {}
-	for _, c in cells do
-		table.insert(copied, { x = c.x, z = c.z })
-	end
+	local ZoningService = require(script.Parent.ZoningService)
+	local GridService = require(script.Parent.GridService)
+	local copied = table.clone(cells)
 	ConstructionHistoryService.push({
 		label = string.format("Road ×%d", #copied),
 		costDelta = -cost,
 		undo = function()
 			for _, c in copied do
-				if RoadService.hasRoad(c.x, c.z) then
-					RoadService.removeRoad(c.x, c.z, false) -- no refund; we refund below
+				if not RoadService.hasRoad(c.x, c.z) or RoadService.getRoadType(c.x, c.z) ~= roadType then
+					return false
+				end
+			end
+			for _, c in copied do
+				RoadService.removeRoad(c.x, c.z, false)
+				if c.previous then
+					ZoningService.restoreZoneCell(c.x, c.z, c.previous.zoneType, c.previous.density)
 				end
 			end
 			if cost > 0 then
@@ -154,6 +173,11 @@ function ConstructionHistoryService.recordRoadPlace(cells: { { x: number, z: num
 			if cost > 0 and not EconomyService.canAfford(cost) then
 				return false
 			end
+			for _, c in copied do
+				if not GridService.canPlaceRoad(c.x, c.z) or not sameZone(c, ZoningService.getZone(c.x, c.z)) then
+					return false
+				end
+			end
 			if cost > 0 and not EconomyService.trySpend(cost, "redo_road") then
 				return false
 			end
@@ -164,19 +188,18 @@ function ConstructionHistoryService.recordRoadPlace(cells: { { x: number, z: num
 				elev = 1
 			end
 			for _, c in copied do
-				if not RoadService.hasRoad(c.x, c.z) then
-					RoadService.restoreRoadCell(c.x, c.z, roadType, elev)
-				end
+				RoadService.restoreRoadCell(c.x, c.z, roadType, elev, c.dx, c.dz)
 			end
-			local RoadNetworkService = require(script.Parent.RoadNetworkService)
-			RoadNetworkService.notifyGraphChanged()
+			require(script.Parent.BuildingService).refreshNearbyStatuses(copied)
+			require(script.Parent.TransitService).onRoadChanged()
+			require(script.Parent.RoadNetworkService).notifyGraphChanged()
 			return true
 		end,
 	})
 end
 
 function ConstructionHistoryService.recordZonePlace(
-	cells: { { x: number, z: number } },
+	cells: { StrokeCell },
 	zoneType: string,
 	cost: number,
 	density: Types.ResidentialDensity?
@@ -185,16 +208,23 @@ function ConstructionHistoryService.recordZonePlace(
 		return
 	end
 	local ZoningService = require(script.Parent.ZoningService)
-	local copied = {}
-	for _, c in cells do
-		table.insert(copied, { x = c.x, z = c.z })
-	end
+	local GridService = require(script.Parent.GridService)
+	local copied = table.clone(cells)
 	ConstructionHistoryService.push({
 		label = string.format("Zone %s ×%d", zoneType, #copied),
 		costDelta = -cost,
 		undo = function()
 			for _, c in copied do
+				local zone = ZoningService.getZone(c.x, c.z)
+				if not zone or zone.zoneType ~= zoneType or zone.density ~= density or zone.buildingId then
+					return false
+				end
+			end
+			for _, c in copied do
 				ZoningService.removeZone(c.x, c.z, false)
+				if c.previous then
+					ZoningService.restoreZoneCell(c.x, c.z, c.previous.zoneType, c.previous.density)
+				end
 			end
 			if cost > 0 then
 				EconomyService.addMoney(cost, "undo_zone")
@@ -204,6 +234,11 @@ function ConstructionHistoryService.recordZonePlace(
 		redo = function()
 			if cost > 0 and not EconomyService.canAfford(cost) then
 				return false
+			end
+			for _, c in copied do
+				if not GridService.canPlaceZone(c.x, c.z) or not sameZone(c, ZoningService.getZone(c.x, c.z)) then
+					return false
+				end
 			end
 			if cost > 0 and not EconomyService.trySpend(cost, "redo_zone") then
 				return false
@@ -257,6 +292,51 @@ function ConstructionHistoryService.recordTerrainEdit(
 			end
 			applyList(nxt)
 			return true
+		end,
+	})
+end
+
+function ConstructionHistoryService.recordRailChain(
+	placedSegs: {
+		{
+			x: number,
+			z: number,
+			heading: number,
+			shape: string,
+			elevation: number?,
+		}
+	},
+	cost: number
+)
+	if #placedSegs == 0 then
+		return
+	end
+	local copied = {}
+	for _, s in placedSegs do
+		table.insert(copied, {
+			x = s.x,
+			z = s.z,
+			heading = s.heading,
+			shape = s.shape,
+			elevation = s.elevation,
+		})
+	end
+	ConstructionHistoryService.push({
+		label = string.format("Rail ×%d", #copied),
+		costDelta = -cost,
+		undo = function()
+			local RailService = require(script.Parent.RailService)
+			if not RailService.removeSegmentsNoRefund(copied) then
+				return false
+			end
+			if cost > 0 then
+				EconomyService.addMoney(cost, "undo_rail_chain")
+			end
+			return true
+		end,
+		redo = function()
+			local RailService = require(script.Parent.RailService)
+			return RailService.restoreSegmentsExact(copied, cost)
 		end,
 	})
 end

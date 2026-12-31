@@ -877,7 +877,7 @@ function RoadService.getOutboundNeighbors(key: Types.CellKey): { Types.CellKey }
 	return result
 end
 
-function RoadService.areConnected(ax: number, az: number, bx: number, bz: number): boolean
+function RoadService.areConnected(ax: number, az: number, bx: number, bz: number, directedOnly: boolean?): boolean
 	local startKey = GridUtil.cellKey(ax, az)
 	local goalKey = GridUtil.cellKey(bx, bz)
 	if not graph[startKey] or not graph[goalKey] then
@@ -902,13 +902,15 @@ function RoadService.areConnected(ax: number, az: number, bx: number, bz: number
 				table.insert(queue, nk)
 			end
 		end
-		-- Also undirected fallback for connectivity checks (utilities)
-		local undirected = graph[current]
-		if undirected then
-			for nk in undirected do
-				if not visited[nk] then
-					visited[nk] = true
-					table.insert(queue, nk)
+		if directedOnly ~= true then
+			-- Also undirected fallback for connectivity checks (utilities)
+			local undirected = graph[current]
+			if undirected then
+				for nk in undirected do
+					if not visited[nk] then
+						visited[nk] = true
+						table.insert(queue, nk)
+					end
 				end
 			end
 		end
@@ -972,7 +974,7 @@ local function cellsFromWaypoints(waypoints: { { x: number, z: number } }): { Ty
 	for i = 1, #waypoints - 1 do
 		local a = waypoints[i]
 		local b = waypoints[i + 1]
-		local path = GridUtil.straightPath(a.x, a.z, b.x, b.z)
+		local path = require(ReplicatedStorage.Shared.StreetPlanningRules).path(a.x, a.z, b.x, b.z)
 		for _, cell in path do
 			local key = GridUtil.cellKey(cell.x, cell.z)
 			if not seen[key] then
@@ -993,36 +995,39 @@ function RoadService.placeRoad(
 	roadType: string?,
 	waypoints: { { x: number, z: number } }?
 ): Types.ActionResult
-	startX = math.floor(startX)
-	startZ = math.floor(startZ)
-	endX = math.floor(endX)
-	endZ = math.floor(endZ)
+	local function validCell(x: number, z: number): boolean
+		return x % 1 == 0 and z % 1 == 0 and GridUtil.inBounds(x, z)
+	end
+	if
+		not validCell(startX, startZ)
+		or not validCell(endX, endZ)
+		or (roadType ~= nil and not RoadCatalog.TYPES[roadType])
+	then
+		return { ok = false, message = "Invalid road endpoints or type" }
+	end
 
 	local path: { Types.GridCoord }
-	if typeof(waypoints) == "table" and #waypoints >= 2 then
-		if #waypoints > 32 then
+	if waypoints then
+		if #waypoints < 1 or #waypoints > 32 then
 			return { ok = false, message = "Too many road waypoints" }
 		end
 		local pts = {}
-		for _, w in waypoints do
-			if typeof(w) ~= "table" or typeof(w.x) ~= "number" or typeof(w.z) ~= "number" then
+		for index, w in waypoints do
+			if index ~= #pts + 1 or typeof(w) ~= "table" or typeof(w.x) ~= "number" or typeof(w.z) ~= "number" then
 				return { ok = false, message = "Invalid road waypoint" }
 			end
-			local wx, wz = math.floor(w.x), math.floor(w.z)
-			if not GridUtil.inBounds(wx, wz) then
+			local wx, wz = w.x, w.z
+			if not validCell(wx, wz) then
 				return { ok = false, message = "Road waypoint out of bounds" }
 			end
 			table.insert(pts, { x = wx, z = wz })
 		end
-		if #pts < 2 then
-			return { ok = false, message = "Need at least 2 waypoints" }
-		end
-		path = cellsFromWaypoints(pts)
+		path = if #pts == 1 then pts else cellsFromWaypoints(pts)
 	else
 		if not GridUtil.inBounds(startX, startZ) or not GridUtil.inBounds(endX, endZ) then
 			return { ok = false, message = "Road path out of bounds" }
 		end
-		path = GridUtil.straightPath(startX, startZ, endX, endZ)
+		path = require(ReplicatedStorage.Shared.StreetPlanningRules).path(startX, startZ, endX, endZ)
 	end
 
 	if #path > Config.MAX_ROAD_LENGTH_CELLS then
@@ -1038,28 +1043,26 @@ function RoadService.placeRoad(
 	local rType = if roadType and RoadCatalog.TYPES[roadType] then roadType else activeRoadType
 	local def = RoadCatalog.get(rType)
 
-	-- One-way direction from first→last of overall stroke
-	local owDx, owDz = 0, 0
-	if def.oneWay and #path >= 2 then
-		local a, b = path[1], path[#path]
-		local dx, dz = b.x - a.x, b.z - a.z
-		if math.abs(dx) >= math.abs(dz) then
-			owDx = if dx >= 0 then 1 else -1
-			owDz = 0
-		else
-			owDx = 0
-			owDz = if dz >= 0 then 1 else -1
-		end
-	end
-
+	-- Carry local edge direction through corners, including history replay.
 	local newCells = {}
-	for _, cell in path do
+	for i, cell in path do
 		if not GridUtil.inBounds(cell.x, cell.z) then
 			return { ok = false, message = "Path out of bounds" }
 		end
 		local can, reason = GridService.canPlaceRoad(cell.x, cell.z)
 		if can then
-			table.insert(newCells, cell)
+			local nextCell = path[i + 1]
+			if
+				not nextCell
+				and waypoints
+				and #waypoints > 2
+				and waypoints[1].x == waypoints[#waypoints].x
+				and waypoints[1].z == waypoints[#waypoints].z
+			then
+				nextCell = path[1]
+			end
+			local a, b = if nextCell then cell else path[i - 1] or cell, nextCell or cell
+			table.insert(newCells, { x = cell.x, z = cell.z, dx = b.x - a.x, dz = b.z - a.z })
 		elseif not GridService.hasRoad(cell.x, cell.z) then
 			return { ok = false, message = reason or "Cannot place road", blockedX = cell.x, blockedZ = cell.z }
 		end
@@ -1081,10 +1084,12 @@ function RoadService.placeRoad(
 	local elev = if def.elevated then 1 else 0
 	local placed = 0
 	local placedCells = {}
+	local zoning = require(script.Parent.ZoningService)
 	for _, cell in newCells do
-		if placeSingleRoad(cell.x, cell.z, rType, owDx, owDz, elev) then
+		local previous = zoning.getZone(cell.x, cell.z)
+		if placeSingleRoad(cell.x, cell.z, rType, cell.dx, cell.dz, elev) then
 			placed += 1
-			table.insert(placedCells, { x = cell.x, z = cell.z })
+			table.insert(placedCells, { x = cell.x, z = cell.z, dx = cell.dx, dz = cell.dz, previous = previous })
 		end
 	end
 
@@ -1118,8 +1123,15 @@ function RoadService.placeRoad(
 end
 
 --- Place a single road cell without charging (undo/redo / restore helper).
-function RoadService.restoreRoadCell(x: number, z: number, roadType: string, elevation: number?)
-	placeSingleRoad(x, z, roadType, 0, 0, elevation or 0)
+function RoadService.restoreRoadCell(
+	x: number,
+	z: number,
+	roadType: string,
+	elevation: number?,
+	dx: number?,
+	dz: number?
+)
+	placeSingleRoad(x, z, roadType, dx or 0, dz or 0, elevation or 0)
 	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	RoadNetworkService.notifyGraphChanged()
 end
@@ -1146,18 +1158,38 @@ function RoadService.upgradeRoad(_player: Player, x: number, z: number, toType: 
 	end
 
 	local def = RoadCatalog.get(toType)
+	local prevElev = meta.elevation
 	meta.roadType = def.id
 	if def.elevated then
 		meta.elevation = math.max(meta.elevation, 1)
+	end
+	if meta.elevation ~= prevElev then
+		-- Re-evaluate neighbor links against MAX_SLOPE_DELTA after elevation changes
+		for _, n in GridUtil.neighbors4(x, z) do
+			if GridService.hasRoad(n.x, n.z) then
+				local nk = GridUtil.cellKey(n.x, n.z)
+				local nMeta = getMeta(nk)
+				if math.abs(nMeta.elevation - meta.elevation) <= RoadCatalog.MAX_SLOPE_DELTA then
+					link(key, nk)
+				else
+					unlink(key, nk)
+				end
+			end
+		end
 	end
 	if not def.oneWay then
 		meta.oneWayDx = 0
 		meta.oneWayDz = 0
 	elseif meta.oneWayDx == 0 and meta.oneWayDz == 0 then
-		-- Infer from neighbors
+		-- Infer deterministically from sorted neighbor keys
 		local neighbors = graph[key]
 		if neighbors then
+			local sortedKeys: { string } = {}
 			for nk in neighbors do
+				table.insert(sortedKeys, nk)
+			end
+			table.sort(sortedKeys)
+			for _, nk in sortedKeys do
 				local nx, nz = GridUtil.parseKey(nk)
 				local dx, dz = nx - x, nz - z
 				if math.abs(dx) + math.abs(dz) == 1 then
@@ -1174,6 +1206,18 @@ function RoadService.upgradeRoad(_player: Player, x: number, z: number, toType: 
 	BuildingService.refreshNearbyStatuses({ { x = x, z = z } })
 	local RoadNetworkService = require(script.Parent.RoadNetworkService)
 	RoadNetworkService.notifyGraphChanged()
+	local okT, TransitService = pcall(function()
+		return require(script.Parent.TransitService)
+	end)
+	if okT and TransitService and TransitService.onRoadChanged then
+		TransitService.onRoadChanged()
+	end
+	local okF, StreetFurnitureService = pcall(function()
+		return require(script.Parent.StreetFurnitureService)
+	end)
+	if okF and StreetFurnitureService and StreetFurnitureService.markDirty then
+		StreetFurnitureService.markDirty()
+	end
 	return {
 		ok = true,
 		message = "Upgraded to " .. def.displayName,
@@ -1182,13 +1226,45 @@ function RoadService.upgradeRoad(_player: Player, x: number, z: number, toType: 
 	}
 end
 
+--- Flips the travel direction of an existing one-way road cell without demolishing it.
+function RoadService.reverseOneWay(x: number, z: number): Types.ActionResult
+	x, z = math.floor(x), math.floor(z)
+	if not GridService.hasRoad(x, z) then
+		return { ok = false, message = "No road here" }
+	end
+	local key = GridUtil.cellKey(x, z)
+	local meta = getMeta(key)
+	local def = RoadCatalog.get(meta.roadType)
+	if not def.oneWay then
+		return { ok = false, message = "Road is not one-way" }
+	end
+	if meta.oneWayDx == 0 and meta.oneWayDz == 0 then
+		meta.oneWayDx = 1
+		meta.oneWayDz = 0
+	else
+		meta.oneWayDx = -meta.oneWayDx
+		meta.oneWayDz = -meta.oneWayDz
+	end
+	roadMeta[key] = meta
+	refreshAround(x, z)
+	local RoadNetworkService = require(script.Parent.RoadNetworkService)
+	RoadNetworkService.notifyGraphChanged()
+	local okT, TransitService = pcall(function()
+		return require(script.Parent.TransitService)
+	end)
+	if okT and TransitService and TransitService.onRoadChanged then
+		TransitService.onRoadChanged()
+	end
+	return { ok = true, message = "Reversed one-way direction" }
+end
+
 function RoadService.refreshElevation(x: number, z: number)
 	if GridService.hasRoad(x, z) then
 		updateRoadVisual(x, z)
 	end
 end
 
-function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.ActionResult
+local function removeRoadInternal(x: number, z: number, doRefund: boolean, deferNotify: boolean): Types.ActionResult
 	x = math.floor(x)
 	z = math.floor(z)
 	if not GridService.hasRoad(x, z) then
@@ -1229,8 +1305,10 @@ function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.
 	end
 	GridService.setRoad(x, z, false)
 
-	for _, n in neighborList do
-		updateRoadVisual(n.x, n.z)
+	if not deferNotify then
+		for _, n in neighborList do
+			updateRoadVisual(n.x, n.z)
+		end
 	end
 
 	if doRefund then
@@ -1238,26 +1316,33 @@ function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.
 		EconomyService.refund(refund, "Road demolition refund")
 	end
 
-	-- Warn about buildings losing access (don't auto-delete)
-	local BuildingService = require(script.Parent.BuildingService)
-	BuildingService.refreshNearbyStatuses({ { x = x, z = z } })
 	local TrafficControlService = require(script.Parent.TrafficControlService)
 	TrafficControlService.removeTurnRule(x, z)
 	local TrafficSimulationService = require(script.Parent.TrafficSimulationService)
 	TrafficSimulationService.onRoadRemoved(x, z)
-	local TransitService = require(script.Parent.TransitService)
-	TransitService.onRoadChanged()
 	TrafficControlService.removeAt(x, z, false)
-	local RoadNetworkService = require(script.Parent.RoadNetworkService)
-	RoadNetworkService.notifyGraphChanged()
-	local okF, StreetFurnitureService = pcall(function()
-		return require(script.Parent.StreetFurnitureService)
-	end)
-	if okF and StreetFurnitureService then
-		StreetFurnitureService.markDirty()
+
+	if not deferNotify then
+		-- Warn about buildings losing access (don't auto-delete)
+		local BuildingService = require(script.Parent.BuildingService)
+		BuildingService.refreshNearbyStatuses({ { x = x, z = z } })
+		local TransitService = require(script.Parent.TransitService)
+		TransitService.onRoadChanged()
+		local RoadNetworkService = require(script.Parent.RoadNetworkService)
+		RoadNetworkService.notifyGraphChanged()
+		local okF, StreetFurnitureService = pcall(function()
+			return require(script.Parent.StreetFurnitureService)
+		end)
+		if okF and StreetFurnitureService then
+			StreetFurnitureService.markDirty()
+		end
 	end
 
 	return { ok = true, message = "Road removed", money = EconomyService.getMoney() }
+end
+
+function RoadService.removeRoad(x: number, z: number, doRefund: boolean): Types.ActionResult
+	return removeRoadInternal(x, z, doRefund, false)
 end
 
 function RoadService.getAllRoadCells(): { Types.GridCoord }
@@ -1344,13 +1429,28 @@ function RoadService.restoreRoads(cells: { any })
 end
 
 function RoadService.clearAll()
-	local keys = {}
+	local removedCells: { Types.GridCoord } = {}
 	for key in roadParts do
-		table.insert(keys, key)
-	end
-	for _, key in keys do
 		local x, z = GridUtil.parseKey(key)
-		RoadService.removeRoad(x, z, false)
+		table.insert(removedCells, { x = x, z = z })
+	end
+	if #removedCells == 0 then
+		return
+	end
+	for _, cell in removedCells do
+		removeRoadInternal(cell.x, cell.z, false, true)
+	end
+	local BuildingService = require(script.Parent.BuildingService)
+	BuildingService.refreshNearbyStatuses(removedCells)
+	local TransitService = require(script.Parent.TransitService)
+	TransitService.onRoadChanged()
+	local RoadNetworkService = require(script.Parent.RoadNetworkService)
+	RoadNetworkService.notifyGraphChanged()
+	local okF, StreetFurnitureService = pcall(function()
+		return require(script.Parent.StreetFurnitureService)
+	end)
+	if okF and StreetFurnitureService then
+		StreetFurnitureService.markDirty()
 	end
 end
 

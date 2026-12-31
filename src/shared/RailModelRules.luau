@@ -8,6 +8,7 @@ local RailModelRules = {}
 
 export type QualityTier = "Low" | "Medium" | "High" | "Far"
 export type TrainStyle = "Commuter" | "Express" | "Subway" | "Freight"
+export type SeatStyle = "LongitudinalBench" | "TransverseExpress" | "ShinkansenRecliner" | "PanoramaLounge"
 export type Rgb = { number }
 
 export type Livery = {
@@ -30,7 +31,7 @@ RailModelRules.TIERS = { "Far", "Low", "Medium", "High" } :: { QualityTier }
 
 RailModelRules.CEILINGS = {
 	powerCar = { Far = 5, Low = 28, Medium = 46, High = 64 },
-	trailer = { Far = 4, Low = 22, Medium = 36, High = 52 },
+	trailer = { Far = 4, Low = 28, Medium = 48, High = 64 },
 	freightLoco = { Far = 5, Low = 24, Medium = 40, High = 56 },
 	flatcar = { Far = 4, Low = 16, Medium = 26, High = 36 },
 	smallHalt = { Far = 8, Low = 24, Medium = 42, High = 60 },
@@ -43,9 +44,9 @@ RailModelRules.CEILINGS = {
 
 RailModelRules.TWO_CAR_TRAIN_CEILINGS = {
 	Far = 9,
-	Low = 50,
-	Medium = 82,
-	High = 116,
+	Low = 56,
+	Medium = 94,
+	High = 128,
 } :: TierBudget
 
 RailModelRules.TRACK_GEOMETRY = {
@@ -125,10 +126,10 @@ local COUNTS_BY_TIER: { [QualityTier]: { [string]: number } } = {
 		crossingKit = 2,
 	},
 	Low = {
-		powerCar = 18,
-		trailer = 21,
-		freightLoco = 18,
-		flatcar = 11,
+		powerCar = 25,
+		trailer = 28,
+		freightLoco = 22,
+		flatcar = 15,
 		smallHalt = 16,
 		throughStation = 22,
 		terminal = 24,
@@ -201,10 +202,17 @@ local passengerLiveries: { [string]: Livery } = {
 		roof = { 176, 24, 38 },
 		accent = { 196, 24, 40 },
 	},
+	Freight = {
+		name = "MistAmber",
+		body = { 226, 152, 26 },
+		stripe = { 42, 46, 52 },
+		roof = { 54, 58, 64 },
+		accent = { 240, 174, 42 },
+	},
 }
 
 function RailModelRules.liveryForStyle(style: TrainStyle, _seed: number): Livery
-	return passengerLiveries[style] or LIVERIES[4]
+	return passengerLiveries[style] or passengerLiveries.Freight
 end
 
 export type TrainModel = {
@@ -230,8 +238,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E235-0 · Yamanote",
 		category = "Commuter",
 		noseStyle = "FlatCommuter",
-		maxSpeed = 38,
-		accel = 11.5,
+		maxSpeed = 52,
+		accel = 16.5,
 		bodyColor = silver,
 		lowerColor = silver,
 		stripePrimary = { 154, 205, 50 },
@@ -244,8 +252,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E233-0 · Chuo",
 		category = "Commuter",
 		noseStyle = "SlopedCommuter",
-		maxSpeed = 42,
-		accel = 12.0,
+		maxSpeed = 56,
+		accel = 17.5,
 		bodyColor = silver,
 		lowerColor = silver,
 		stripePrimary = { 248, 74, 20 },
@@ -258,8 +266,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E233-1000 · Keihin",
 		category = "Commuter",
 		noseStyle = "SlopedCommuter",
-		maxSpeed = 38,
-		accel = 12.0,
+		maxSpeed = 52,
+		accel = 17.0,
 		bodyColor = silver,
 		lowerColor = silver,
 		stripePrimary = { 0, 178, 229 },
@@ -272,8 +280,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E235-1000 · Yokosuka",
 		category = "Commuter",
 		noseStyle = "FlatCommuter",
-		maxSpeed = 42,
-		accel = 11.5,
+		maxSpeed = 56,
+		accel = 16.5,
 		bodyColor = silver,
 		lowerColor = silver,
 		stripePrimary = { 0, 102, 179 },
@@ -286,8 +294,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "323 Series · Osaka Loop",
 		category = "Commuter",
 		noseStyle = "SlopedCommuter",
-		maxSpeed = 40,
-		accel = 12.0,
+		maxSpeed = 54,
+		accel = 17.0,
 		bodyColor = silver,
 		lowerColor = silver,
 		stripePrimary = { 242, 92, 28 },
@@ -300,8 +308,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E259 · Airport Express",
 		category = "LimitedExpress",
 		noseStyle = "ExpressCab",
-		maxSpeed = 56,
-		accel = 13.0,
+		maxSpeed = 76,
+		accel = 19.5,
 		bodyColor = { 26, 28, 32 },
 		lowerColor = { 245, 246, 248 },
 		stripePrimary = { 200, 16, 46 },
@@ -314,8 +322,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E353 · Alpine Express",
 		category = "LimitedExpress",
 		noseStyle = "ExpressCab",
-		maxSpeed = 58,
-		accel = 13.5,
+		maxSpeed = 80,
+		accel = 20.5,
 		bodyColor = { 248, 248, 250 },
 		lowerColor = { 248, 248, 250 },
 		stripePrimary = { 92, 62, 138 },
@@ -328,8 +336,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "N700S · Supreme",
 		category = "Shinkansen",
 		noseStyle = "AeroWingNose",
-		maxSpeed = 76,
-		accel = 15.5,
+		maxSpeed = 114,
+		accel = 24.0,
 		bodyColor = { 250, 251, 254 },
 		lowerColor = { 250, 251, 254 },
 		stripePrimary = { 0, 64, 148 },
@@ -342,8 +350,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E5 · Hayabusa",
 		category = "Shinkansen",
 		noseStyle = "LongNeedleNose",
-		maxSpeed = 80,
-		accel = 16.5,
+		maxSpeed = 128,
+		accel = 27.0,
 		bodyColor = { 0, 118, 92 },
 		lowerColor = { 244, 245, 246 },
 		stripePrimary = { 224, 34, 128 },
@@ -356,8 +364,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "E6 · Komachi",
 		category = "Shinkansen",
 		noseStyle = "LongNeedleNose",
-		maxSpeed = 78,
-		accel = 16.0,
+		maxSpeed = 120,
+		accel = 25.5,
 		bodyColor = { 196, 26, 52 },
 		lowerColor = { 244, 245, 246 },
 		stripePrimary = { 166, 172, 180 },
@@ -370,8 +378,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "Bayliner 400 · Coastal",
 		category = "Commuter",
 		noseStyle = "FlatCommuter",
-		maxSpeed = 40,
-		accel = 12.2,
+		maxSpeed = 58,
+		accel = 17.5,
 		bodyColor = { 236, 240, 244 },
 		lowerColor = { 236, 240, 244 },
 		stripePrimary = { 18, 136, 146 },
@@ -384,8 +392,8 @@ RailModelRules.TRAIN_MODELS = {
 		displayName = "Vista 900 · Panorama",
 		category = "LimitedExpress",
 		noseStyle = "ExpressCab",
-		maxSpeed = 60,
-		accel = 13.8,
+		maxSpeed = 84,
+		accel = 21.0,
 		bodyColor = { 28, 44, 72 },
 		lowerColor = { 242, 244, 248 },
 		stripePrimary = { 218, 168, 48 },
@@ -408,8 +416,182 @@ function RailModelRules.getTrainModel(id: string?): TrainModel
 	return (if id then byId[id] else nil) or byId[RailModelRules.DEFAULT_MODEL_ID]
 end
 
+function RailModelRules.seatStyleForModel(design: TrainModel?, style: TrainStyle?): SeatStyle
+	if design then
+		if design.category == "Shinkansen" then
+			return "ShinkansenRecliner"
+		elseif design.id == "Vista_Panorama" then
+			return "PanoramaLounge"
+		elseif design.category == "LimitedExpress" then
+			return "TransverseExpress"
+		end
+	elseif style == "Express" then
+		return "ShinkansenRecliner"
+	end
+	return "LongitudinalBench"
+end
+
 function RailModelRules.partCounts(tier: QualityTier): { [string]: number }
 	return COUNTS_BY_TIER[tier] or COUNTS_BY_TIER.Medium
+end
+
+export type FleetCategory = "All" | "Commuter" | "Express" | "Bullet" | "Metro" | "Freight"
+
+export type FleetChoice = {
+	id: string,
+	displayName: string,
+	shortName: string,
+	category: FleetCategory,
+	categoryLabel: string,
+	trainType: TrainStyle,
+	modelId: string?,
+	maxSpeed: number?,
+	bodyColor: Rgb,
+	lowerColor: Rgb,
+	stripePrimary: Rgb,
+	stripeSecondary: Rgb,
+}
+
+export type FleetCategoryInfo = {
+	id: FleetCategory,
+	label: string,
+}
+
+RailModelRules.FLEET_CATEGORIES = {
+	{ id = "All", label = "All" },
+	{ id = "Commuter", label = "Commuter" },
+	{ id = "Express", label = "Express" },
+	{ id = "Bullet", label = "Bullet" },
+	{ id = "Metro", label = "Metro" },
+	{ id = "Freight", label = "Freight" },
+} :: { FleetCategoryInfo }
+
+local CATEGORY_SPECS: {
+	{
+		sourceCategory: string,
+		fleetCategory: FleetCategory,
+		categoryLabel: string,
+		trainType: TrainStyle,
+	}
+} =
+	{
+		{ sourceCategory = "Commuter", fleetCategory = "Commuter", categoryLabel = "Commuter", trainType = "Commuter" },
+		{
+			sourceCategory = "LimitedExpress",
+			fleetCategory = "Express",
+			categoryLabel = "Express",
+			trainType = "Express",
+		},
+		{ sourceCategory = "Shinkansen", fleetCategory = "Bullet", categoryLabel = "Bullet", trainType = "Express" },
+	}
+
+local FLEET_CHOICES: { FleetChoice } = {}
+for _, spec in CATEGORY_SPECS do
+	for _, model in RailModelRules.TRAIN_MODELS do
+		if model.category == spec.sourceCategory then
+			local short = string.split(model.displayName, " · ")[1] or model.displayName
+			table.insert(FLEET_CHOICES, {
+				id = model.id,
+				displayName = model.displayName,
+				shortName = short,
+				category = spec.fleetCategory,
+				categoryLabel = spec.categoryLabel,
+				trainType = spec.trainType,
+				modelId = model.id,
+				maxSpeed = model.maxSpeed,
+				bodyColor = model.bodyColor,
+				lowerColor = model.lowerColor,
+				stripePrimary = model.stripePrimary,
+				stripeSecondary = model.stripeSecondary,
+			})
+		end
+	end
+end
+
+local STYLE_EXTRAS: {
+	{
+		style: TrainStyle,
+		shortName: string,
+		category: FleetCategory,
+		categoryLabel: string,
+		stripePrimary: Rgb,
+		stripeSecondary: Rgb,
+	}
+} =
+	{
+		{
+			style = "Subway",
+			shortName = "Marunouchi",
+			category = "Metro",
+			categoryLabel = "Metro",
+			stripePrimary = { 214, 48, 58 },
+			stripeSecondary = { 248, 242, 226 },
+		},
+		{
+			style = "Freight",
+			shortName = "Freight",
+			category = "Freight",
+			categoryLabel = "Freight",
+			stripePrimary = { 226, 152, 26 },
+			stripeSecondary = { 54, 58, 64 },
+		},
+	}
+
+for _, extra in STYLE_EXTRAS do
+	local liv = RailModelRules.liveryForStyle(extra.style, 0)
+	table.insert(FLEET_CHOICES, {
+		id = extra.style,
+		displayName = RailModelRules.DISPLAY_NAMES[extra.style],
+		shortName = extra.shortName,
+		category = extra.category,
+		categoryLabel = extra.categoryLabel,
+		trainType = extra.style,
+		modelId = nil,
+		maxSpeed = nil,
+		bodyColor = liv.body,
+		lowerColor = liv.body,
+		stripePrimary = extra.stripePrimary,
+		stripeSecondary = extra.stripeSecondary,
+	})
+end
+
+local fleetById: { [string]: FleetChoice } = {}
+local fleetIndexById: { [string]: number } = {}
+for idx, choice in FLEET_CHOICES do
+	fleetById[choice.id] = choice
+	fleetIndexById[choice.id] = idx
+end
+
+--[[ Returns fleet choices filtered by category, or all 14 choices when omitted / "All". ]]
+function RailModelRules.getFleetChoices(category: FleetCategory?): { FleetChoice }
+	local out: { FleetChoice } = {}
+	local wantAll = category == nil or category == "All"
+	for _, choice in FLEET_CHOICES do
+		if wantAll or choice.category == category then
+			table.insert(out, choice)
+		end
+	end
+	return out
+end
+
+--[[ Resolves the active FleetChoice from an optional model ID and train style, defaulting to E235_Yamanote. ]]
+function RailModelRules.getFleetChoice(modelId: string?, trainType: string?): FleetChoice
+	if modelId and fleetById[modelId] then
+		return fleetById[modelId]
+	end
+	if trainType and fleetById[trainType] then
+		return fleetById[trainType]
+	end
+	return FLEET_CHOICES[1]
+end
+
+--[[ Steps forward or backward through all fleet choices with wraparound. ]]
+function RailModelRules.cycleFleetChoice(currentModelId: string?, currentTrainType: string?, delta: number): FleetChoice
+	local current = RailModelRules.getFleetChoice(currentModelId, currentTrainType)
+	local idx = fleetIndexById[current.id] or 1
+	local step = if delta < 0 then -1 else 1
+	local nextIdx = ((idx - 1 + step) % #FLEET_CHOICES) + 1
+	return FLEET_CHOICES[nextIdx]
 end
 
 return RailModelRules

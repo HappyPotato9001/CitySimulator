@@ -199,4 +199,165 @@ local _, _, ey1 = Rules.placementAnchor(20, 30, 0, "Segment", 1)
 local _, _, ey2 = Rules.placementAnchor(20, 30, 0, "Segment", 2)
 check("elevated placementAnchor raises Y by 12 and 24 studs", ey1 == 12.15 and ey2 == 24.15)
 
+-- Magnetic track/station snapping, open endpoints, and train spawn centerline alignment
+local sampleSegs = {
+	{ x = 30, z = 20, heading = 90, shape = "Straight", elevation = 0 },
+	{ x = 31, z = 20, heading = 90, shape = "CurveRight", elevation = 0 },
+}
+local sampleStns = {
+	{ anchorX = 10, anchorZ = 20, heading = 90, kind = "SmallHalt" },
+	{ anchorX = 50, anchorZ = 50, heading = 0, kind = "Terminal" },
+}
+local ports = Rules.collectOpenEndpoints(sampleSegs, sampleStns)
+local hasSegExit, hasCurveExit, hasHaltEntry, hasHaltExit, hasTermExit = false, false, false, false, false
+for _, p in ports do
+	if p.x == 29 and p.z == 20 and p.heading == 90 and not p.isStationPort then
+		hasSegExit = true
+	elseif p.x == 32 and p.z == 21 and p.heading == 180 and not p.isStationPort then
+		hasCurveExit = true
+	elseif p.x == 9 and p.z == 20 and p.heading == 90 and p.isStationPort then
+		hasHaltEntry = true
+	elseif p.x == 24 and p.z == 20 and p.heading == 90 and p.isStationPort then
+		hasHaltExit = true
+	elseif p.x == 50 and p.z == 36 and p.heading == 0 and p.isStationPort then
+		hasTermExit = true
+	end
+end
+check(
+	"collectOpenEndpoints emits open track/curve/station ports and excludes Terminal rear",
+	hasSegExit and hasCurveExit and hasHaltEntry and hasHaltExit and not hasTermExit
+)
+
+local okPlatformClick, spX, spZ, spH, spE, spIsStn = Rules.snapTrainSpawnTarget(16, 18, sampleSegs, sampleStns, false)
+check(
+	"snapTrainSpawnTarget projects platform-side click onto SmallHalt track centerline",
+	okPlatformClick and spX == 16 and spZ == 20 and spH == 90 and spE == 0 and spIsStn
+)
+local okFlip, spFlipX, spFlipZ, spFlipH = Rules.snapTrainSpawnTarget(30, 22, sampleSegs, sampleStns, true)
+check(
+	"snapTrainSpawnTarget snaps within 3 cells of track and supports 180-deg flip",
+	okFlip and spFlipX == 30 and spFlipZ == 20 and spFlipH == 270
+)
+local okCurveBody, spCurX, spCurZ, spCurH = Rules.snapTrainSpawnTarget(32, 20, sampleSegs, sampleStns, false)
+check(
+	"snapTrainSpawnTarget resolves CurveRight 2nd body cell cleanly",
+	okCurveBody and spCurX == 31 and spCurZ == 20 and spCurH == 90
+)
+local magX, magZ, magH, didMag =
+	Rules.snapPlacementTarget("Segment", "Straight", 25, 21, sampleSegs, sampleStns, 0, false)
+check(
+	"snapPlacementTarget magnetically pulls nearby Straight track onto SmallHalt exit port",
+	didMag and magX == 24 and magZ == 20 and magH == 90
+)
+local stnSnapX, stnSnapZ, stnSnapH, didStnSnap = Rules.snapPlacementTarget(
+	"Station",
+	"SmallHalt",
+	30,
+	21,
+	{ { x = 30, z = 20, heading = 90, shape = "Straight", elevation = 0 } },
+	nil,
+	0,
+	false
+)
+check(
+	"snapPlacementTarget snaps SmallHalt entry/alignment onto nearby straight track end",
+	didStnSnap and (stnSnapX == 31 or stnSnapX == 29) and stnSnapZ == 20 and stnSnapH == 90
+)
+
+-- R3: planTrackChain & parallelOffset
+local axisChain = Rules.planTrackChain(10, 20, 15, 20, 90)
+check(
+	"planTrackChain returns straight chain for axis-aligned drag",
+	#axisChain == 6 and axisChain[1].x == 10 and axisChain[6].x == 15 and axisChain[1].shape == "Straight"
+)
+
+local lChain = Rules.planTrackChain(10, 20, 15, 24, 90)
+local curveCount = 0
+local lConnected = #lChain >= 3
+for i, seg in lChain do
+	if seg.shape == "CurveLeft" or seg.shape == "CurveRight" then
+		curveCount += 1
+	end
+	if i < #lChain and not Rules.areConnected(seg, lChain[i + 1]) then
+		lConnected = false
+	end
+end
+check(
+	"planTrackChain L-bend contains exactly one curve and connects continuously",
+	curveCount == 1 and lConnected and lChain[#lChain].x == 15 and lChain[#lChain].z == 24
+)
+
+local cappedChain = Rules.planTrackChain(10, 20, 60, 40, 90)
+check("planTrackChain enforces 24-segment cap", #cappedChain == 24 and Rules.MAX_CHAIN_SEGMENTS == 24)
+
+local twinRight = Rules.parallelOffset(axisChain, 1)
+check(
+	"parallelOffset shifts straights 3 cells perpendicular preserving count and heading",
+	#twinRight == #axisChain and twinRight[1].x == 10 and twinRight[1].z == 23 and twinRight[1].heading == 90
+)
+
+for _, heading in { 0, 90, 180, 270 } do
+	for _, side in { -1, 1 } do
+		local fx, fz = Rules.headingVector(heading)
+		local rx, rz = Rules.rightVector(heading)
+		local function bend(forward, across)
+			return Rules.planTrackChain(
+				25,
+				25,
+				25 + fx * forward + rx * across * side,
+				25 + fz * forward + rz * across * side,
+				heading
+			)
+		end
+		local primary = bend(5, 4)
+		for _, direction in { side, -side } do
+			local twin = Rules.parallelOffset(primary, direction)
+			local count = #primary - direction * side * 6
+			check("both tangent lengths adjusted", #twin == count and #primary + count <= 24)
+			check("start aligned", twin[1].x == 25 + rx * direction * 3 and twin[1].z == 25 + rz * direction * 3)
+			local endX, endZ = Rules.rightVector(primary[#primary].heading)
+			check(
+				"end aligned",
+				twin[count].x == primary[#primary].x + endX * direction * 3
+					and twin[count].z == primary[#primary].z + endZ * direction * 3
+			)
+			for i = 2, count do
+				check("twin connected", Rules.areConnected(twin[i - 1], twin[i]))
+			end
+		end
+		check("short inner leg falls back to outer", #Rules.parallelOffset(bend(2, 3), side) == 11)
+		check("no truncated twin if neither fits", #Rules.parallelOffset(bend(2, 10), side) == 0)
+	end
+end
+
+check("DOUBLE_TRACK_SPACING_CELLS equals 3", Rules.DOUBLE_TRACK_SPACING_CELLS == 3)
+
+local termStations = { { anchorX = 10, anchorZ = 20, heading = 90, kind = "Terminal" } }
+check(
+	"isStationCenterlineCell excludes Terminal concourse cells (fwd 12..13) while keeping fwd 11",
+	Rules.isStationCenterlineCell(21, 20, 90, termStations) == termStations[1]
+		and Rules.isStationCenterlineCell(22, 20, 90, termStations) == nil
+		and Rules.isStationCenterlineCell(23, 20, 90, termStations) == nil
+)
+
+local crossShape, crossOk, crossErr = Rules.resolveShapeForRoad("Straight", true, false, 0, true)
+local normalCross, normalCrossOk = Rules.resolveShapeForRoad("Straight", true, false, 0, false)
+check(
+	"resolveShapeForRoad rejects ground level crossing on road intersection",
+	not crossOk
+		and crossShape == "Straight"
+		and type(crossErr) == "string"
+		and string.find(crossErr, "intersection") ~= nil
+		and normalCrossOk
+		and normalCross == "LevelCrossing"
+)
+
+local elevSegs = { { x = 10, z = 20, heading = 0, shape = "Straight", elevation = 2 } }
+local hSkip, snappedSkip = Rules.snapHeading(10, 19, elevSegs, 90, nil, 0)
+local hMatch, snappedMatch = Rules.snapHeading(10, 19, elevSegs, 90, nil, 1)
+check(
+	"snapHeading skips segments with invalid slope delta and snaps within +/-1 elevation",
+	not snappedSkip and hSkip == 90 and snappedMatch and hMatch == 0
+)
+
 print(string.format("RailPlacementRules: %d checks passed", checks))

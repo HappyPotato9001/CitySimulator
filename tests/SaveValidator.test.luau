@@ -17,6 +17,7 @@ for _, name in
 		"LargeBuildingRules",
 		"EmergencyBondRules",
 		"RailSaveRules",
+		"ServiceUpgradeRules",
 		"SaveValidator",
 	}
 do
@@ -85,6 +86,58 @@ for version = 1, 4 do
 end
 
 local emptyCity = validator.createEmpty(42, "Plain city")
+do
+	local save = validator.createEmpty(42, "Funded city")
+	save.services.budgets = { Fire = 1.25, Police = 1.25, Water = 1.5, Transit = 0.5 }
+	save.economy.taxRates = { residential = 0, industrial = 20, commercial = 8 }
+	save.services.civic = {
+		{
+			kind = "Clinic",
+			id = "svc1",
+			x = 2,
+			z = 2,
+			upgrades = { "clinic_extension", "clinic_extension", "Substation_wing" },
+			disabledUpgrades = { "clinic_extension", "clinic_ambulance_bay" },
+		},
+	}
+	save.utilities.facilities = {
+		{
+			id = "u1",
+			kind = "Substation",
+			originX = 5,
+			originZ = 5,
+			upgrades = { "Substation_roof", "clinic_extension" },
+			disabledUpgrades = { "Substation_roof" },
+		},
+	}
+	local loaded = assert(validator.validate(serde.decode("json", serde.encode("json", save)), 42))
+	local budgets = loaded.services.budgets
+	local utility = loaded.utilities.facilities[1]
+	local clinic = loaded.services.civic[1]
+	check(
+		"utility upgrades and paused state persist",
+		#utility.upgrades == 1 and utility.disabledUpgrades[1] == "Substation_roof"
+	)
+	check(
+		"duplicate, cross-kind and unowned upgrades filtered",
+		#clinic.upgrades == 1 and #clinic.disabledUpgrades == 1 and clinic.disabledUpgrades[1] == "clinic_extension"
+	)
+	check(
+		"v4 additive service funding defaults legacy fields",
+		loaded.schemaVersion == 4
+			and budgets.Power == 1
+			and budgets.Fire == 1.25
+			and budgets.Police == 1.25
+			and budgets.Water == 1.5
+			and budgets.Transit == 0.5
+	)
+	check(
+		"v4 service budgets retain zone tax endpoints",
+		loaded.economy.taxRates.residential == 0
+			and loaded.economy.taxRates.industrial == 20
+			and loaded.economy.taxRates.commercial == 8
+	)
+end
 check("lazy bump keeps ordinary cities at v4", validator.schemaVersionForBuildings(emptyCity.buildings) == 4)
 
 local city = makeTowerCity()
@@ -348,6 +401,29 @@ do -- Rail v6 lazy schema compatibility (additive, flag-off fail-closed, corrupt
 	missingStop.rail.lines[1].stopAnchors[2].x = 99
 	check("rejects line referencing missing station", (validator.validate(missingStop, 42)) == nil)
 
+	local fleetLine = serde.decode("json", encodedRail)
+	fleetLine.rail.lines[1].trainCount = 3
+	fleetLine.rail.lines[1].trainModelId = "N700S_Supreme"
+	fleetLine.rail.lines[1].carCount = 4
+	fleetLine.rail.lines[1].ticketPrice = 8
+	local fleetOut = validator.validate(fleetLine, 42)
+	check(
+		"accepts optional line fleet, carCount, ticketPrice, and trainCount=3",
+		fleetOut ~= nil
+			and fleetOut.rail.lines[1].trainCount == 3
+			and fleetOut.rail.lines[1].trainModelId == "N700S_Supreme"
+			and fleetOut.rail.lines[1].carCount == 4
+			and fleetOut.rail.lines[1].ticketPrice == 8
+	)
+
+	local badCarCount = serde.decode("json", encodedRail)
+	badCarCount.rail.lines[1].carCount = 9
+	check("rejects out-of-range line carCount", (validator.validate(badCarCount, 42)) == nil)
+
+	local badTicketPrice = serde.decode("json", encodedRail)
+	badTicketPrice.rail.lines[1].ticketPrice = 99
+	check("rejects out-of-range line ticketPrice", (validator.validate(badTicketPrice, 42)) == nil)
+
 	local smuggledV4 = validator.createEmpty(42, "Smuggled v4")
 	smuggledV4.rail = makeRailData()
 	check("rejects v4 save containing rail", (validator.validate(smuggledV4, 42)) == nil)
@@ -430,6 +506,70 @@ do
 			and #loaded.trafficControls == 2
 			and loaded.trafficControls[1].kind == "StopSign"
 			and loaded.trafficControls[2].kind == "NoLeftTurns"
+	)
+end
+
+do
+	local dupCivic = validator.createEmpty(42, "Duplicate civic ids")
+	dupCivic.services.civic = {
+		{ id = "svc1", kind = "Clinic", x = 3, z = 3 },
+		{ id = "svc1", kind = "PoliceStation", x = 5, z = 5 },
+		{ id = "svc2", kind = "FireStation", x = 7, z = 7 },
+	}
+	local loaded, issues = validator.validate(serde.decode("json", serde.encode("json", dupCivic)), 42)
+	local sawDupIssue = false
+	for _, msg in issues do
+		if string.find(msg, "Duplicate civic id", 1, true) then
+			sawDupIssue = true
+		end
+	end
+	check(
+		"duplicate civic building ids are skipped and recorded in issues while staying v4",
+		loaded ~= nil
+			and loaded.schemaVersion == 4
+			and #loaded.services.civic == 2
+			and loaded.services.civic[1].id == "svc1"
+			and loaded.services.civic[2].id == "svc2"
+			and sawDupIssue
+	)
+end
+
+do
+	local dupSave = validator.createEmpty(42, "Duplicate cells and ids")
+	dupSave.landscaping = {
+		{ x = 4, z = 4 },
+		{ x = 4, z = 4, kind = "ParkingLot" },
+		{ x = 5, z = 4, kind = "ParkingLot" },
+	}
+	dupSave.transit.stops = {
+		{ id = "S1", x = 6, z = 6, roadX = 6, roadZ = 7 },
+		{ id = "S2", x = 6, z = 6, roadX = 6, roadZ = 7 },
+		{ id = "S3", x = 8, z = 6, roadX = 8, roadZ = 7 },
+	}
+	dupSave.services.civic = {
+		{ id = "svc1", kind = "Clinic", x = 10, z = 10 },
+		{ id = "svc2", kind = "FireStation", x = 10, z = 10 },
+	}
+	dupSave.attractions = {
+		{ id = "a1", kind = "CityPark", x = 12, z = 12 },
+		{ id = "a1", kind = "Museum", x = 14, z = 12 },
+	}
+	dupSave.megaProjects = {
+		{ id = "m1", kind = "Stadium", originX = 20, originZ = 20, stage = 1, stages = 4, costPaid = 1000 },
+		{ id = "m1", kind = "Landmark", originX = 30, originZ = 30, stage = 1, stages = 4, costPaid = 1000 },
+	}
+	local loaded, issues = validator.validate(serde.decode("json", serde.encode("json", dupSave)), 42)
+	check(
+		"SaveValidator deduplicates landscaping/stops/civic cells and attraction/megaProject ids while staying v4",
+		loaded ~= nil
+			and loaded.schemaVersion == 4
+			and #loaded.landscaping == 2
+			and loaded.landscaping[1].kind == nil
+			and #loaded.transit.stops == 2
+			and #loaded.services.civic == 1
+			and #loaded.attractions == 1
+			and #loaded.megaProjects == 1
+			and #issues >= 5
 	)
 end
 

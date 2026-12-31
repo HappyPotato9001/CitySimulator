@@ -303,6 +303,12 @@ function MegaProjectService.place(_player: Player, kind: string, x: number, z: n
 	if not def then
 		return { ok = false, message = "Unknown mega-project" }
 	end
+	if def.civicKind then
+		local lock = require(script.Parent.EconomicPolicyService).checkConstruction(def.civicKind)
+		if lock then
+			return { ok = false, message = lock }
+		end
+	end
 
 	local active = 0
 	local total = 0

@@ -106,7 +106,7 @@ function VehicleKinematicsRules.playableCarStep(
 	local brakingInput = handbrake == true or (math.abs(clampedThrottle) > 0.05 and clampedThrottle * curSpeed < -0.5)
 
 	if handbrake == true then
-		local hbRate = 110
+		local hbRate = 120
 		if curSpeed > 0 then
 			nextSpeed = math.max(0, curSpeed - hbRate * safeDt)
 		elseif curSpeed < 0 then
@@ -120,7 +120,7 @@ function VehicleKinematicsRules.playableCarStep(
 			nextSpeed = math.min(0, curSpeed + coastRate * safeDt)
 		end
 	else
-		local rate = if brakingInput then 78 elseif math.abs(target) > math.abs(curSpeed) then 38 else 46
+		local rate = if brakingInput then 86 elseif math.abs(target) > math.abs(curSpeed) then 52 else 56
 		if curSpeed < target then
 			nextSpeed = math.min(target, curSpeed + rate * safeDt)
 		elseif curSpeed > target then
@@ -131,7 +131,7 @@ function VehicleKinematicsRules.playableCarStep(
 	local targetSteerAngle = -clampedSteer * 0.42
 	local frontSteerAngle: number
 	if typeof(prevSteerRad) == "number" then
-		local maxStep = 5.2 * safeDt
+		local maxStep = 6.4 * safeDt
 		local diff = targetSteerAngle - prevSteerRad
 		if math.abs(diff) <= maxStep then
 			frontSteerAngle = targetSteerAngle
@@ -144,8 +144,8 @@ function VehicleKinematicsRules.playableCarStep(
 
 	local absSpd = math.abs(nextSpeed)
 	local angularYawRate = 0
-	if absSpd >= 0.35 then
-		local speedTurnFactor = math.clamp((absSpd - 0.35) / 8.5, 0, 1) * math.clamp(1.12 - absSpd / 140, 0.55, 1.0)
+	if absSpd >= 0.25 then
+		local speedTurnFactor = math.clamp((absSpd - 0.25) / 5.5, 0, 1) * math.clamp(1.16 - absSpd / 160, 0.62, 1.0)
 		local steerSign = if nextSpeed >= 0 then 1 else -1
 		local rackRatio = frontSteerAngle / 0.42
 		angularYawRate = rackRatio * turnSpeed * steerSign * speedTurnFactor
@@ -188,8 +188,8 @@ function VehicleKinematicsRules.heliStep(
 	local rIn = math.clamp(rollIn, -1, 1)
 	local aIn = math.clamp(ascend, -1, 1)
 
-	local accelHoriz = maxSpeed * 1.65
-	local drag = 1.65
+	local accelHoriz = maxSpeed * 1.90
+	local drag = 1.75
 	local nextVelX = velX + (fwdX * tIn + rightX * rIn) * accelHoriz * safeDt - velX * drag * safeDt
 	local nextVelZ = velZ + (fwdZ * tIn + rightZ * rIn) * accelHoriz * safeDt - velZ * drag * safeDt
 	local horizSpd = math.sqrt(nextVelX * nextVelX + nextVelZ * nextVelZ)
@@ -200,7 +200,7 @@ function VehicleKinematicsRules.heliStep(
 		horizSpd = maxSpeed
 	end
 
-	local nextVelY = velY + aIn * ascendSpeed * 2.4 * safeDt - velY * 2.4 * safeDt
+	local nextVelY = velY + aIn * ascendSpeed * 3.2 * safeDt - velY * 3.2 * safeDt
 	nextVelY = math.clamp(nextVelY, -ascendSpeed, ascendSpeed)
 
 	local fwdSpd = nextVelX * fwdX + nextVelZ * fwdZ
@@ -230,13 +230,14 @@ function VehicleKinematicsRules.planeStep(
 	pitchSpeed: number,
 	yawSpeed: number,
 	rollSpeed: number,
-	dt: number
+	dt: number,
+	ascendIn: number?
 ): (number, number, number, number, number, boolean)
 	local safeDt = math.max(0, dt)
-	local nextThrottle = math.clamp(throttleSetting + math.clamp(throttleIn, -1, 1) * 0.65 * safeDt, 0, 1)
+	local nextThrottle = math.clamp(throttleSetting + math.clamp(throttleIn, -1, 1) * 0.95 * safeDt, 0, 1)
 	local targetSpeed = nextThrottle * maxSpeed
 	local nextSpeed = if speed < targetSpeed
-		then math.min(targetSpeed, speed + 44 * safeDt)
+		then math.min(targetSpeed, speed + 60 * safeDt)
 		else math.max(targetSpeed, speed - 22 * safeDt)
 
 	local onGround = altitude <= minAltitude + 0.6
@@ -244,16 +245,16 @@ function VehicleKinematicsRules.planeStep(
 	local nextRoll = roll
 	local nextYaw = yaw
 	local isStalling = false
+	local pIn = math.clamp(pitchIn + (ascendIn or 0), -1, 1)
+	local yIn = math.clamp(yawIn, -1, 1)
 
-	if onGround and nextSpeed < minTakeoffSpeed then
+	if onGround and (nextSpeed < minTakeoffSpeed * 0.8 or pIn <= 0) and nextSpeed < minTakeoffSpeed then
 		nextPitch = 0
 		nextRoll = 0
-		local groundTurn = if nextSpeed > 2 then -math.clamp(yawIn, -1, 1) * yawSpeed * 0.75 * safeDt else 0
+		local groundTurn = if nextSpeed > 2 then -yIn * yawSpeed * 0.85 * safeDt else 0
 		nextYaw = VehicleKinematicsRules.wrapAngle(yaw + groundTurn)
 	else
-		local pIn = math.clamp(pitchIn, -1, 1)
 		local rIn = math.clamp(rollIn, -1, 1)
-		local yIn = math.clamp(yawIn, -1, 1)
 		nextRoll = math.clamp(roll - rIn * rollSpeed * safeDt, -0.95, 0.95)
 		if math.abs(rIn) < 0.05 then
 			local levelRate = 0.85 * safeDt
@@ -263,14 +264,21 @@ function VehicleKinematicsRules.planeStep(
 				nextRoll -= math.sign(nextRoll) * levelRate
 			end
 		end
-		nextPitch = math.clamp(pitch + pIn * pitchSpeed * safeDt, -0.58, 0.58)
+		nextPitch = math.clamp(pitch + pIn * pitchSpeed * safeDt, -0.62, 0.62)
+		isStalling = not onGround and nextSpeed < minTakeoffSpeed * 0.72
+		if isStalling then
+			nextPitch = math.max(-0.58, nextPitch - 0.45 * safeDt)
+		elseif math.abs(pIn) < 0.05 and not onGround then
+			local pitchLevel = 0.42 * safeDt
+			if math.abs(nextPitch) <= pitchLevel then
+				nextPitch = 0
+			else
+				nextPitch -= math.sign(nextPitch) * pitchLevel
+			end
+		end
 		local bankedTurn = math.sin(nextRoll) * 0.85 * safeDt
 		nextYaw = VehicleKinematicsRules.wrapAngle(yaw - yIn * yawSpeed * safeDt + bankedTurn)
 
-		isStalling = not onGround and nextSpeed < minTakeoffSpeed * 0.75
-		if isStalling then
-			nextPitch = math.max(-0.58, nextPitch - 0.45 * safeDt)
-		end
 		if onGround and nextPitch < 0 then
 			nextPitch = 0
 		end

@@ -14,7 +14,27 @@ export type PulsePost = {
 	tag: string,
 	mood: PulseMood,
 	text: string,
+	infoViewId: string?,
 }
+
+local TAG_TO_INFO_VIEW: { [string]: string } = {
+	["#Power"] = "Power",
+	["#Water"] = "Water",
+	["#Utilities"] = "Sewage",
+	["#Traffic"] = "Traffic",
+	["#Rail"] = "Traffic",
+	["#FreeTransit"] = "Traffic",
+	["#Clean"] = "Waste",
+	["#CleanCity"] = "Waste",
+	["#Taxes"] = "LandValue",
+	["#Jobs"] = "Occupancy",
+	["#Safety"] = "Crime",
+	["#Growth"] = "Zoning",
+}
+
+function CityPulseRules.infoViewForTag(tag: string): string?
+	return TAG_TO_INFO_VIEW[tag]
+end
 
 export type PulseSnapshot = {
 	population: number?,
@@ -83,6 +103,7 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 			tag = tag,
 			mood = mood,
 			text = text,
+			infoViewId = CityPulseRules.infoViewForTag(tag),
 		})
 	end
 
@@ -271,7 +292,7 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 	-- 3. Ambient / onboarding posts
 	if devPointsAvailable > 0 then
 		add(
-			warnings,
+			highlights,
 			"dev_points",
 			"@planner_ren",
 			"#DevTree",
@@ -337,6 +358,24 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 			"#Weather",
 			"neutral",
 			"Rain on the cab windshield! Great weather to ride the high-speed express."
+		)
+	elseif seasonId == "Autumn" then
+		add(
+			ambient,
+			"autumn_leaves",
+			"@maple_sato",
+			"#Autumn",
+			"neutral",
+			string.format("Cool %.0f°C autumn breeze — golden leaves look great along the avenues.", tempC)
+		)
+	elseif seasonId == "Spring" and pop > 0 then
+		add(
+			ambient,
+			"spring_bloom",
+			"@bloom_nina",
+			"#Spring",
+			"neutral",
+			string.format("Mild %.0f°C spring skies — street trees and parks are in full bloom!", tempC)
 		)
 	else
 		add(

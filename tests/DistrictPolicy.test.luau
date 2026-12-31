@@ -1,0 +1,17 @@
+local rules = require("../src/shared/CityDevelopmentRules")
+local area = { HeavyTrafficBan = true, HighTechHousing = true, FreePublicTransit = true }
+local city = { heavy_traffic_ban = true, high_tech_housing = true, free_public_transit = true }
+local localValue, cost, mood = rules.residentialPolicy({}, area)
+assert(localValue == 10 and cost == 3 and mood == 11)
+local value, duplicateCost, duplicateMood = rules.residentialPolicy(city, area)
+assert(value == localValue and duplicateCost == 0 and duplicateMood == 0)
+local combined = rules.aggregateEffects({}, city)
+assert(combined.happinessDelta == mood and combined.upkeepPerRes == 2 and combined.upkeepFlat == 20)
+assert(combined.ticketRevMult == 0 and combined.demandResBonus == 8)
+assert(not rules.freightAllowed("Local", true, false))
+assert(rules.freightAllowed("Standard", true, false))
+assert(not rules.freightAllowed("Standard", false, true))
+assert(rules.freightAllowed("Arterial", true, true))
+assert(rules.freightAllowed("Highway", true, true))
+assert(rules.freightAllowed("Local", false, false))
+print("DistrictPolicy: scoped benefits, overlapping programs and truck restrictions passed")

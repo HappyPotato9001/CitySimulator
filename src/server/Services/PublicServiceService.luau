@@ -34,6 +34,9 @@ local models: { [string]: Model } = {}
 local nextId = 1
 
 local budgets: Types.ServiceBudgets = {
+	Power = ServiceConfig.BUDGET_DEFAULT,
+	Water = ServiceConfig.BUDGET_DEFAULT,
+	Transit = ServiceConfig.BUDGET_DEFAULT,
 	Fire = ServiceConfig.BUDGET_DEFAULT,
 	Police = ServiceConfig.BUDGET_DEFAULT,
 	Healthcare = ServiceConfig.BUDGET_DEFAULT,
@@ -90,7 +93,11 @@ local function createModel(data: Types.CivicBuildingData): Model
 	local hasWing = false
 	for _, upgradeId in data.upgrades or {} do
 		local upgrade = ServiceUpgradeRules.getDef(data.kind, upgradeId)
-		if upgrade and upgrade.slot == "wing" then
+		if
+			upgrade
+			and upgrade.slot == "wing"
+			and not ServiceUpgradeRules.hasUpgrade(data.disabledUpgrades, upgradeId)
+		then
 			hasWing = true
 			break
 		end
@@ -550,7 +557,7 @@ local function createModel(data: Types.CivicBuildingData): Model
 	if data.upgrades and #data.upgrades > 0 then
 		for _, upgradeId in data.upgrades do
 			local upg = ServiceUpgradeRules.getDef(data.kind, upgradeId)
-			if not upg then
+			if not upg or ServiceUpgradeRules.hasUpgrade(data.disabledUpgrades, upgradeId) then
 				continue
 			end
 			if upg.slot == "wing" then
@@ -670,7 +677,7 @@ local function rebuildCoverage()
 		if not def then
 			continue
 		end
-		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
 		local rad =
 			math.floor((def.radius + upgBonus.radiusBonus + bonusRadiusFromDev) * (0.7 + 0.3 * budgetFor(def.category)))
 		if def.category == "Fire" then
@@ -705,13 +712,7 @@ function PublicServiceService.init()
 end
 
 function PublicServiceService.getBudgets(): Types.ServiceBudgets
-	return {
-		Fire = budgets.Fire,
-		Police = budgets.Police,
-		Healthcare = budgets.Healthcare,
-		Education = budgets.Education,
-		Waste = budgets.Waste,
-	}
+	return table.clone(budgets)
 end
 
 function PublicServiceService.setBudget(key: string, value: number): (boolean, string?, Types.ServiceBudgets?)
@@ -744,7 +745,7 @@ function PublicServiceService.getEffectiveRadius(c: Types.CivicBuildingData): nu
 	if not def then
 		return 0
 	end
-	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
 	return math.floor((def.radius + upgBonus.radiusBonus + bonusRadiusFromDev) * (0.7 + 0.3 * budgetFor(def.category)))
 end
 
@@ -753,7 +754,7 @@ function PublicServiceService.getEffectiveCapacity(c: Types.CivicBuildingData): 
 	if not def then
 		return 0
 	end
-	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
 	return math.floor((def.capacity + upgBonus.capacityBonus) * budgetFor(def.category) + 0.5)
 end
 
@@ -762,57 +763,57 @@ function PublicServiceService.getEffectiveMaintenance(c: Types.CivicBuildingData
 	if not def then
 		return 0
 	end
-	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+	local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
 	return (def.maintenance + upgBonus.maintenanceBonus) * budgetFor(def.category)
 end
 
-function PublicServiceService.upgradeCivic(_player: Player, civicId: string, upgradeId: string): Types.ActionResult
-	local data = civics[civicId]
+function PublicServiceService.upgradeCivic(
+	_player: Player,
+	civicId: string,
+	upgradeId: string,
+	enabled: boolean
+): Types.ActionResult
+	local UtilityService = require(script.Parent.UtilityService)
+	local civic = civics[civicId]
+	local data = civic or UtilityService.getFacility(civicId)
 	if not data then
-		return { ok = false, message = "Civic building not found" }
+		return { ok = false, message = "Service building not found" }
 	end
-	local def = ServiceUpgradeRules.getDef(data.kind, upgradeId)
-	if not def then
-		return { ok = false, message = "Invalid upgrade for this service building" }
+	local plan, reason = ServiceUpgradeRules.plan(data.kind, data.upgrades, data.disabledUpgrades, upgradeId, enabled)
+	if not plan then
+		return { ok = false, message = reason }
 	end
-	if ServiceUpgradeRules.hasUpgrade(data.upgrades, upgradeId) then
-		return { ok = false, message = def.name .. " already installed" }
-	end
-	if not EconomyService.canAfford(def.cost) then
-		return { ok = false, message = "Insufficient funds", cost = def.cost }
-	end
-	if not EconomyService.trySpend(def.cost, "Service upgrade: " .. def.name) then
-		return { ok = false, message = "Payment failed", cost = def.cost }
+	if not EconomyService.trySpend(plan.cost, "Service upgrade: " .. upgradeId) then
+		return { ok = false, message = "Insufficient funds", cost = plan.cost }
 	end
 
-	local nextList = if data.upgrades then table.clone(data.upgrades) else {}
-	table.insert(nextList, def.id)
-	data.upgrades = nextList
-
-	if models[civicId] then
-		Architecture.destroy(models[civicId])
+	data.upgrades = plan.upgrades
+	data.disabledUpgrades = plan.disabledUpgrades
+	if civic then
+		if models[civicId] then
+			Architecture.destroy(models[civicId])
+		end
+		models[civicId] = createModel(civic)
+		markCoverageDirty()
+	else
+		UtilityService.refreshFacility(civicId)
 	end
-	models[civicId] = createModel(data)
-	markCoverageDirty()
-
-	return {
-		ok = true,
-		message = "Installed " .. def.name,
-		cost = def.cost,
-		money = EconomyService.getMoney(),
-	}
+	return { ok = true, message = plan.message, cost = plan.cost, money = EconomyService.getMoney() }
 end
 
-function PublicServiceService.setBudgets(raw: Types.ServiceBudgets?)
-	if not raw then
-		return
+function PublicServiceService.setBudgets(raw: any): boolean
+	local changes = require(ReplicatedStorage.Shared.CityDashboardRules).validateFunding(raw)
+	if not changes then
+		return false
 	end
-	for _, k in ServiceConfig.BUDGET_KEYS do
-		if typeof(raw[k]) == "number" then
-			budgets[k] = math.clamp(raw[k], ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
-		end
+	for key, value in changes do
+		budgets[key] = value
+	end
+	if lastStats then
+		lastStats.budgets = PublicServiceService.getBudgets()
 	end
 	markCoverageDirty()
+	return true
 end
 
 function PublicServiceService.getCivicAt(x: number, z: number): Types.CivicBuildingData?
@@ -898,6 +899,10 @@ function PublicServiceService.spawnCompleted(kind: string, x: number, z: number)
 end
 
 function PublicServiceService.placeCivic(_player: Player, kind: string, x: number, z: number): Types.ActionResult
+	local lock = require(script.Parent.EconomicPolicyService).checkConstruction(kind)
+	if lock then
+		return { ok = false, message = lock }
+	end
 	local def = ServiceConfig.CIVIC[kind]
 	if not def then
 		return { ok = false, message = "Unknown civic building" }
@@ -978,9 +983,15 @@ function PublicServiceService.getMaintenanceByCategory(): { [string]: number }
 	}
 	for _, c in civics do
 		local def = ServiceConfig.CIVIC[c.kind]
-		if def and c.operational then
-			local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
-			out[def.category] += (def.maintenance + upgBonus.maintenanceBonus) * budgetFor(def.category)
+		if def then
+			local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
+			local baseCost = def.maintenance + upgBonus.maintenanceBonus
+			if c.operational then
+				out[def.category] += baseCost * budgetFor(def.category)
+			elseif not c.staffed and GridService.hasRoadAccess(c.x, c.z) then
+				-- Underfunded road-connected facilities still incur a 25% standby upkeep
+				out[def.category] += baseCost * 0.25
+			end
 		end
 	end
 	return out
@@ -1018,19 +1029,20 @@ function PublicServiceService.setWasteBacklog(v: number)
 	wasteBacklog = math.max(0, v)
 end
 
---- Effective response capacity factor for a category (budget + station count).
+--- Effective response capacity factor for a category (budget + upgraded station capacity weight).
 function PublicServiceService.getEffectiveness(category: Types.ServiceBudgetKey): number
-	local n = 0
+	local capacityWeight = 0
 	for _, c in civics do
 		local def = ServiceConfig.CIVIC[c.kind]
 		if def and def.category == category and c.operational then
-			n += 1
+			local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
+			capacityWeight += 1 + upgBonus.capacityBonus / math.max(1, def.capacity)
 		end
 	end
-	if n == 0 then
+	if capacityWeight <= 0 then
 		return 0
 	end
-	return math.clamp(budgetFor(category) * math.min(1.2, 0.5 + n * 0.25), 0, 1.5)
+	return math.clamp(budgetFor(category) * math.min(1.2, 0.5 + capacityWeight * 0.25), 0, 1.5)
 end
 
 local function coverageShare(store: { [Types.CellKey]: boolean }, buildings: { [string]: Types.BuildingData }): number
@@ -1055,6 +1067,22 @@ function PublicServiceService.simulationTick(
 	activeCrime: number,
 	activeFires: number
 ): Types.PublicServiceStats
+	-- Update staffing & operational status before computing coverage and capacities
+	local statusChanged = false
+	for _, c in civics do
+		local def = ServiceConfig.CIVIC[c.kind]
+		if def then
+			local wasOp = c.operational
+			c.staffed = budgetFor(def.category) >= 0.65
+			c.operational = c.staffed and GridService.hasRoadAccess(c.x, c.z)
+			if c.operational ~= wasOp then
+				statusChanged = true
+			end
+		end
+	end
+	if statusChanged then
+		markCoverageDirty()
+	end
 	ensureCoverage()
 
 	local fireShare = coverageShare(coverFire, buildings)
@@ -1082,7 +1110,7 @@ function PublicServiceService.simulationTick(
 			continue
 		end
 		local eff = budgetFor(def.category)
-		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades)
+		local upgBonus = ServiceUpgradeRules.computeBonuses(c.kind, c.upgrades, c.disabledUpgrades)
 		local effectiveCap = def.capacity + upgBonus.capacityBonus
 		if def.category == "Fire" then
 			counts.fire += 1
@@ -1113,7 +1141,10 @@ function PublicServiceService.simulationTick(
 		agg.population * ServiceConfig.WASTE_PER_RESIDENT + agg.totalJobsFilled * ServiceConfig.WASTE_PER_JOB
 	) * wasteGenMult
 
-	local healthRatio = if healthNeed > 0 then math.clamp(healthCap / healthNeed, 0, 1.5) else 1
+	local healthRatio = if healthNeed > 0
+		then math.clamp(healthCap / healthNeed, 0, 1.5)
+		elseif healthCap > 0 then 1
+		else 0.5
 	local eduRatio = if eduNeed > 0 then math.clamp(eduCap / eduNeed, 0, 1.5) else 0.5
 
 	local recycle = math.min(wasteGen, recycleCap)
@@ -1128,7 +1159,7 @@ function PublicServiceService.simulationTick(
 	local unempRatio = if agg.availableWorkers > 0 then agg.unemployment / agg.availableWorkers else 0
 	local crimeTarget = math.clamp(
 		15
-			+ unempRatio * 40 * ServiceConfig.CRIME_UNEMPLOYMENT_WEIGHT * 100
+			+ unempRatio * 40 * ServiceConfig.CRIME_UNEMPLOYMENT_WEIGHT
 			+ (1 - happiness / 100) * 30 * ServiceConfig.CRIME_HAPPINESS_WEIGHT
 			+ (1 - policeShare) * 25
 			+ activeCrime * 4,
@@ -1143,17 +1174,6 @@ function PublicServiceService.simulationTick(
 	educationLevel = educationLevel * (1 - es) + eduTarget * es
 	cleanliness = cleanliness * (1 - cs) + cleanTarget * cs
 	crimeRisk = crimeRisk * 0.7 + crimeTarget * 0.3
-
-	-- Understaffed when budget very low
-	for _, c in civics do
-		local def = ServiceConfig.CIVIC[c.kind]
-		if def then
-			c.staffed = budgetFor(def.category) >= 0.65
-			c.operational = c.staffed and GridService.hasRoadAccess(c.x, c.z)
-		end
-	end
-	markCoverageDirty()
-	ensureCoverage()
 
 	local maintCats = PublicServiceService.getMaintenanceByCategory()
 	local totalMaint = 0
@@ -1220,7 +1240,7 @@ function PublicServiceService.getHappinessPenalties(): (number, { string })
 	local pen = 0
 	local reasons = {}
 	local s = PublicServiceService.getStats()
-	if s.healthcareQuality < 40 and s.healthcareQuality < 55 then
+	if s.healthcareQuality < 40 then
 		local p = (40 - s.healthcareQuality) / 40 * ServiceConfig.HAPPINESS_HEALTH_WEIGHT
 		pen += p
 		table.insert(reasons, "Inadequate healthcare")
@@ -1237,24 +1257,46 @@ function PublicServiceService.getHappinessPenalties(): (number, { string })
 		pen += (s.crimeRisk - 55) / 45 * ServiceConfig.HAPPINESS_CRIME_WEIGHT
 		table.insert(reasons, "Elevated crime risk")
 	end
+	if s.fireCoverageShare < 0.5 then
+		pen += (0.5 - s.fireCoverageShare) / 0.5 * ServiceConfig.HAPPINESS_FIRE_RISK_WEIGHT
+		table.insert(reasons, "Low fire station coverage")
+	end
 	return pen, reasons
 end
 
 function PublicServiceService.exportState(): {
 	budgets: Types.ServiceBudgets,
-	civic: { { id: string, kind: Types.CivicKind, x: number, z: number, upgrades: { string }? } },
+	civic: {
+		{
+			id: string,
+			kind: Types.CivicKind,
+			x: number,
+			z: number,
+			upgrades: { string }?,
+			disabledUpgrades: { string }?,
+		}
+	},
 	wasteBacklog: number,
 }
 	local list = {}
 	for _, c in civics do
-		local entry: { id: string, kind: Types.CivicKind, x: number, z: number, upgrades: { string }? } = {
-			id = c.id,
-			kind = c.kind,
-			x = c.x,
-			z = c.z,
-		}
+		local entry: {
+			id: string,
+			kind: Types.CivicKind,
+			x: number,
+			z: number,
+			upgrades: { string }?,
+			disabledUpgrades: { string }?,
+		} =
+			{
+				id = c.id,
+				kind = c.kind,
+				x = c.x,
+				z = c.z,
+			}
 		if c.upgrades and #c.upgrades > 0 then
 			entry.upgrades = table.clone(c.upgrades)
+			entry.disabledUpgrades = if c.disabledUpgrades then table.clone(c.disabledUpgrades) else nil
 		end
 		table.insert(list, entry)
 	end
@@ -1271,6 +1313,7 @@ function PublicServiceService.restoreCivic(raw: {
 	x: number,
 	z: number,
 	upgrades: { string }?,
+	disabledUpgrades: { string }?,
 }): boolean
 	if not ServiceConfig.CIVIC[raw.kind] then
 		return false
@@ -1280,24 +1323,7 @@ function PublicServiceService.restoreCivic(raw: {
 		return false
 	end
 	local id = raw.id
-	local upgrades: { string }? = nil
-	if typeof(raw.upgrades) == "table" and #raw.upgrades > 0 then
-		local validList = {}
-		local seen: { [string]: boolean } = {}
-		for _, upgId in raw.upgrades do
-			if
-				typeof(upgId) == "string"
-				and not seen[upgId]
-				and ServiceUpgradeRules.isValidForKind(raw.kind, upgId)
-			then
-				seen[upgId] = true
-				table.insert(validList, upgId)
-			end
-		end
-		if #validList > 0 then
-			upgrades = validList
-		end
-	end
+	local upgrades, disabled = ServiceUpgradeRules.normalize(raw.kind, raw.upgrades, raw.disabledUpgrades)
 	local data: Types.CivicBuildingData = {
 		id = id,
 		kind = raw.kind :: Types.CivicKind,
@@ -1306,6 +1332,7 @@ function PublicServiceService.restoreCivic(raw: {
 		operational = true,
 		staffed = true,
 		upgrades = upgrades,
+		disabledUpgrades = disabled,
 	}
 	civics[id] = data
 	byCell[GridUtil.cellKey(x, z)] = id
@@ -1332,6 +1359,9 @@ function PublicServiceService.clearAll()
 	cleanliness = 70
 	crimeRisk = 25
 	budgets = {
+		Power = ServiceConfig.BUDGET_DEFAULT,
+		Water = ServiceConfig.BUDGET_DEFAULT,
+		Transit = ServiceConfig.BUDGET_DEFAULT,
 		Fire = ServiceConfig.BUDGET_DEFAULT,
 		Police = ServiceConfig.BUDGET_DEFAULT,
 		Healthcare = ServiceConfig.BUDGET_DEFAULT,

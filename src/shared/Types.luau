@@ -30,6 +30,9 @@ export type DistrictPolicyKey =
 	| "EnergyConservation"
 	| "RecyclingPriority"
 	| "TransitPriority"
+	| "HeavyTrafficBan"
+	| "FreePublicTransit"
+	| "HighTechHousing"
 	| "ArchTheme"
 	| "ClearCurbParking"
 	| "DaytimeDeliveries"
@@ -41,6 +44,9 @@ export type DistrictPolicies = {
 	EnergyConservation: boolean,
 	RecyclingPriority: boolean,
 	TransitPriority: boolean,
+	HeavyTrafficBan: boolean?,
+	FreePublicTransit: boolean?,
+	HighTechHousing: boolean?,
 	ArchTheme: string?, -- Phase 10 architectural theme id
 	ClearCurbParking: boolean?,
 	DaytimeDeliveries: boolean?,
@@ -90,6 +96,7 @@ export type CivicBuildingData = {
 	operational: boolean,
 	staffed: boolean,
 	upgrades: { string }?,
+	disabledUpgrades: { string }?,
 }
 
 export type CityIncident = {
@@ -107,6 +114,9 @@ export type CityIncident = {
 }
 
 export type ServiceBudgets = {
+	Power: number,
+	Water: number,
+	Transit: number,
 	Fire: number,
 	Police: number,
 	Healthcare: number,
@@ -237,6 +247,14 @@ export type ZoneCellData = {
 	buildingId: string?,
 }
 
+export type LotOutlook = {
+	ready: number,
+	needsRoad: number,
+	lowDemand: number,
+	blockedX: number?,
+	blockedZ: number?,
+}
+
 export type BuildingStatus = "Ok" | "NoRoad" | "NoPower" | "NoWater" | "NoSewage" | "NoDemand" | "Vacant" | "Abandoned"
 
 export type BuildingUtilityStatus = {
@@ -302,6 +320,7 @@ export type DemandFactorBreakdown = {
 }
 
 export type CongestionOverlayCell = {
+	waiting: number?,
 	x: number,
 	z: number,
 	congestion: number,
@@ -351,6 +370,7 @@ export type BudgetBreakdown = {
 	tickIntervalSeconds: number,
 	bondRepayment: number?, -- emergency bond paid this tick
 	bondRemaining: number?, -- emergency bond still owed
+	bondsTaken: number?,
 }
 
 export type ResourceStockInfo = {
@@ -459,6 +479,11 @@ export type TrafficCityStats = {
 	busFleet: number,
 	activeRoutes: number,
 	passengersServed: number,
+	transitCoverage: number?,
+	trafficReduction: number?,
+	railStations: number?,
+	railWaiting: number?,
+	railLineCount: number?,
 	passengersWaiting: number,
 	transitOperatingCost: number,
 	alerts: { string },
@@ -478,6 +503,8 @@ export type BusRouteInfo = {
 	ridership: number,
 	waiting: number,
 	activeBuses: number?,
+	capacity: number?,
+	headwaySeconds: number?,
 }
 
 export type UtilityNetworkStats = {
@@ -616,6 +643,7 @@ export type SimHistorySample = {
 }
 
 export type CityStateSnapshot = {
+	cityXp: number?,
 	money: number,
 	population: number,
 	populationDelta: number,
@@ -640,6 +668,7 @@ export type CityStateSnapshot = {
 	roadCount: number,
 	zoneCount: number,
 	residentialZoneCount: number,
+	lotOutlook: { [ZoneType]: LotOutlook }?,
 	utilities: UtilityCityStats?,
 	traffic: TrafficCityStats?,
 	busRoutes: { BusRouteInfo }?,
@@ -662,6 +691,8 @@ export type CityStateSnapshot = {
 	environment: EnvironmentSnapshot?,
 	-- Phase 12
 	demandFactors: DemandFactorBreakdown?,
+	minLandValue: number?,
+	maxLandValue: number?,
 	congestionOverlay: { CongestionOverlayCell }?,
 	businessOps: BusinessOpsSnapshot?,
 	-- Phase 14
@@ -686,6 +717,9 @@ export type SelectionInfo = {
 	displayName: string?,
 	utilityKind: UtilityNetworkKind?,
 	facilityKind: UtilityFacilityKind?,
+	facilityId: string?,
+	upgrades: { string }?,
+	disabledUpgrades: { string }?,
 	utilities: BuildingUtilityStatus?,
 	roadStats: RoadSegmentStats?,
 	junctionTurnRule: string?,
@@ -714,6 +748,8 @@ export type ActionResult = {
 	ok: boolean,
 	blockedX: number?,
 	blockedZ: number?,
+	spawnX: number?,
+	spawnZ: number?,
 	message: string?,
 	cost: number?,
 	money: number?,
@@ -838,7 +874,16 @@ export type SaveBlobV1 = {
 			Water: { { x: number, z: number } },
 			Sewage: { { x: number, z: number } },
 		},
-		facilities: { { id: string, kind: UtilityFacilityKind, originX: number, originZ: number } },
+		facilities: {
+			{
+				id: string,
+				kind: UtilityFacilityKind,
+				originX: number,
+				originZ: number,
+				upgrades: { string }?,
+				disabledUpgrades: { string }?,
+			}
+		},
 	},
 	buildings: {
 		{
@@ -865,7 +910,16 @@ export type SaveBlobV1 = {
 	-- Phase 7 (schema ≥ 2). Optional on v1 loads — defaults applied in migration.
 	services: {
 		budgets: ServiceBudgets?,
-		civic: { { id: string, kind: CivicKind, x: number, z: number, upgrades: { string }? } }?,
+		civic: {
+			{
+				id: string,
+				kind: CivicKind,
+				x: number,
+				z: number,
+				upgrades: { string }?,
+				disabledUpgrades: { string }?,
+			}
+		}?,
 	}?,
 	districts: { DistrictData }?,
 	localGoods: { LocalStock }?,

@@ -27,6 +27,7 @@ local GridService = require(script.Parent.GridService)
 local EconomyService = require(script.Parent.EconomyService)
 local MapService = require(script.Parent.MapService)
 
+local ServiceUpgradeRules = require(ReplicatedStorage.Shared.ServiceUpgradeRules)
 local UtilityService = {}
 
 export type FacilityData = {
@@ -38,6 +39,8 @@ export type FacilityData = {
 	size: number,
 	cells: { Types.GridCoord },
 	production: number,
+	upgrades: { string }?,
+	disabledUpgrades: { string }?,
 	maintenance: number,
 	requiresPower: boolean,
 	untreatedPenalty: boolean,
@@ -66,6 +69,7 @@ local componentOf: { [Types.UtilityNetworkKind]: { [Types.CellKey]: number } } =
 	Sewage = {},
 }
 local nextComponentId = 1
+local tapRadius: { [Types.UtilityNetworkKind]: number } = { Power = 1, Water = 1, Sewage = 1 }
 
 local lastStats: Types.UtilityCityStats = {
 	power = {
@@ -231,6 +235,22 @@ local function buildingComponent(kind: Types.UtilityNetworkKind, bx: number, bz:
 			best = selfCid
 		end
 	end
+	-- Fully funded network crews can bridge one extra lot to the nearest
+	-- conduit. Always prefer the existing local tap to avoid switching grids.
+	if not best and tapRadius[kind] > 1 then
+		for dx = -2, 2 do
+			local dz = 2 - math.abs(dx)
+			for _, offset in { -dz, dz } do
+				local x, z = bx + dx, bz + offset
+				if GridUtil.inBounds(x, z) then
+					local cid = componentOf[kind][GridUtil.cellKey(x, z)]
+					if cid and (not best or cid < best) then
+						best = cid
+					end
+				end
+			end
+		end
+	end
 	return best
 end
 
@@ -268,7 +288,16 @@ local function createConduitPart(kind: Types.UtilityNetworkKind, x: number, z: n
 	return part
 end
 
+local function updateOutput(fac: FacilityData, multiplier: number)
+	local def = UtilityConfig.FACILITIES[fac.kind]
+	local bonus = ServiceUpgradeRules.computeBonuses(fac.kind, fac.upgrades, fac.disabledUpgrades)
+	fac.production = (def.production + bonus.capacityBonus) * multiplier
+	fac.maintenance = (def.maintenance + bonus.maintenanceBonus) * multiplier
+end
+
 local function createFacilityModel(fac: FacilityData): Model
+	local budgets = require(script.Parent.PublicServiceService).getBudgets()
+	updateOutput(fac, if fac.network == "Power" then budgets.Power else budgets.Water)
 	local def = UtilityConfig.FACILITIES[fac.kind]
 	local model = Instance.new("Model")
 	model.Name = string.format("%s_%s", fac.kind, fac.id)
@@ -345,12 +374,51 @@ local function createFacilityModel(fac: FacilityData): Model
 		stack.Parent = model
 	end
 
+	for _, id in fac.upgrades or {} do
+		local module = ServiceUpgradeRules.getDef(fac.kind, id)
+		if module and not ServiceUpgradeRules.hasUpgrade(fac.disabledUpgrades, id) then
+			local roof = module.slot == "roof"
+			local annex = Instance.new("Part")
+			annex.Name = "Upgrade_" .. id
+			annex.Anchored = true
+			annex.CanCollide = false
+			annex.CanQuery = false
+			annex.Material = Enum.Material.Metal
+			annex.Color = if roof then Color3.fromRGB(49, 94, 125) else def.color:Lerp(Color3.new(1, 1, 1), 0.3)
+			annex.Size = if roof
+				then Vector3.new(span * 0.58, 1, span * 0.24)
+				else Vector3.new(span * 0.25, height * 0.32, span * 0.44)
+			annex.Position = center
+				+ (
+					if roof
+						then Vector3.new(0, height * 0.5 + 0.55, span * 0.33)
+						else Vector3.new(-span * 0.34, height * 0.55, span * 0.18)
+				)
+			annex.Parent = model
+		end
+	end
+
 	model.PrimaryPart = body
 	model:SetAttribute("FacilityId", fac.id)
 	model:SetAttribute("FacilityKind", fac.kind)
 	model:SetAttribute("Network", fac.network)
 	model.Parent = networkFolder(fac.network)
 	return model
+end
+
+function UtilityService.getFacility(id: string): FacilityData?
+	return facilities[id]
+end
+
+function UtilityService.refreshFacility(id: string)
+	local fac = facilities[id]
+	if fac then
+		local old = facilityModels[id]
+		facilityModels[id] = createFacilityModel(fac)
+		if old then
+			old:Destroy()
+		end
+	end
 end
 
 local function footprintCells(ox: number, oz: number, size: number): { Types.GridCoord }
@@ -499,6 +567,10 @@ function UtilityService.placeFacility(
 ): Types.ActionResult
 	originX = math.floor(originX)
 	originZ = math.floor(originZ)
+	local lock = require(script.Parent.EconomicPolicyService).checkConstruction(kind)
+	if lock then
+		return { ok = false, message = lock }
+	end
 	local def = UtilityConfig.FACILITIES[kind]
 	if not def then
 		return { ok = false, message = "Unknown facility type" }
@@ -511,18 +583,13 @@ function UtilityService.placeFacility(
 		end
 		local can, reason = GridService.canPlaceUtility(cell.x, cell.z)
 		local occ = GridService.get(cell.x, cell.z)
-		if not can then
-			if
-				occ.zoneType
-				and not occ.buildingId
-				and not occ.hasRoad
-				and not occ.utilityFacilityId
-				and not occ.utilityConduit
-			then
-				-- ok clear zone
-			else
-				return { ok = false, message = reason or "Cannot place facility", blockedX = cell.x, blockedZ = cell.z }
-			end
+		local clearZone = occ.zoneType
+			and not occ.buildingId
+			and not occ.hasRoad
+			and not occ.utilityFacilityId
+			and not occ.utilityConduit
+		if not can and not clearZone then
+			return { ok = false, message = reason or "Cannot place facility", blockedX = cell.x, blockedZ = cell.z }
 		end
 	end
 
@@ -692,6 +759,15 @@ end
 function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData }): (number, number, number)
 	ensureComponents()
 
+	local budgets = require(script.Parent.PublicServiceService).getBudgets()
+	local funding = { Power = budgets.Power, Water = budgets.Water, Sewage = budgets.Water }
+	for kind, multiplier in funding do
+		tapRadius[kind] = if multiplier >= 1.25 then 2 else 1
+	end
+	for _, fac in facilities do
+		updateOutput(fac, funding[fac.network])
+	end
+
 	-- 1) Facility power status (pumps/plants that need power)
 	local powerGenByComponent: { [number]: number } = {}
 	for _, fac in facilities do
@@ -706,35 +782,7 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 		end
 	end
 
-	-- Check which facilities that require power are powered (adjacent/in power network)
-	local function facilityHasPower(fac: FacilityData): boolean
-		if not fac.requiresPower then
-			return true
-		end
-		-- Facility cells must be adjacent to power network OR sit on power component
-		for _, cell in fac.cells do
-			local pc = buildingComponent("Power", cell.x, cell.z)
-			if pc and (powerGenByComponent[pc] or 0) > 0 then
-				return true
-			end
-			-- Also check if facility itself is on power component with generation
-			local selfPc = componentOf.Power[GridUtil.cellKey(cell.x, cell.z)]
-			if selfPc and (powerGenByComponent[selfPc] or 0) > 0 then
-				return true
-			end
-		end
-		-- If requires power but no generation on connected component, still "connected" check:
-		for _, cell in fac.cells do
-			if buildingComponent("Power", cell.x, cell.z) then
-				-- connected but maybe no gen — treat as needing supply from allocate later
-				return false
-			end
-		end
-		return false
-	end
-
-	-- Refine: facilities needing power — allocate like buildings from power network
-	local poweredFacilityIds: { [string]: boolean } = {}
+	-- Pumping and treatment take their power before residential allocation.
 	local facPowerConsumers = {}
 	for _, fac in facilities do
 		if fac.requiresPower then
@@ -760,8 +808,6 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 	for _, fac in facilities do
 		if fac.requiresPower then
 			fac.operational = facPowerSupplied[fac.id] == true
-			poweredFacilityIds[fac.id] = fac.operational
-			-- Subtract used gen already done in allocate via remaining copy — need to deduct from powerGenByComponent
 		end
 	end
 	-- Recompute remaining power gen after facility parasitic load
@@ -780,12 +826,8 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 			if ok and cid then
 				waterGenByComponent[cid] = (waterGenByComponent[cid] or 0) + fac.production
 				fac.operational = true
-			elseif not cid then
-				fac.operational = false
-			elseif fac.requiresPower and not fac.operational then
-				-- already false
 			else
-				fac.operational = ok
+				fac.operational = false
 			end
 		end
 	end
@@ -974,17 +1016,23 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 		end
 	end
 
-	-- Maintenance
-	local powerMaint, waterMaint, sewageMaint = 0, 0, 0
-	for key in conduits.Power do
-		powerMaint += UtilityConfig.CONDUIT_MAINTENANCE
+	-- A conduit is live only when its own connected network has production.
+	local production = { Power = powerGenByComponent, Water = waterGenByComponent, Sewage = sewageCapByComponent }
+	local counts = { Power = 0, Water = 0, Sewage = 0 }
+	for kind, network in conduits do
+		for key in network do
+			counts[kind] += 1
+			local cid = componentOf[kind][key]
+			local active = cid ~= nil and (production[kind][cid] or 0) > 0
+			local part = conduitParts[key]
+			if part and part:GetAttribute("FlowActive") ~= active then
+				part:SetAttribute("FlowActive", active)
+			end
+		end
 	end
-	for key in conduits.Water do
-		waterMaint += UtilityConfig.CONDUIT_MAINTENANCE
-	end
-	for key in conduits.Sewage do
-		sewageMaint += UtilityConfig.CONDUIT_MAINTENANCE
-	end
+	local powerMaint = counts.Power * UtilityConfig.CONDUIT_MAINTENANCE * funding.Power
+	local waterMaint = counts.Water * UtilityConfig.CONDUIT_MAINTENANCE * funding.Water
+	local sewageMaint = counts.Sewage * UtilityConfig.CONDUIT_MAINTENANCE * funding.Sewage
 	local powerFac, waterFac, sewageFac = 0, 0, 0
 	for _, fac in facilities do
 		if fac.network == "Power" then
@@ -999,19 +1047,6 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 		end
 	end
 
-	local function countConduits(kind: Types.UtilityNetworkKind): number
-		local n = 0
-		for _ in conduits[kind] do
-			n += 1
-		end
-		return n
-	end
-
-	local totalPowerGen = 0
-	for _, g in powerGenByComponent do
-		totalPowerGen += g
-	end
-	-- Add back parasitic? generation installed is higher — track installed separately
 	local installedPower = 0
 	for _, fac in facilities do
 		if fac.network == "Power" and fac.production > 0 and facilityComponent(fac) then
@@ -1035,22 +1070,22 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 		pushAlert(alerts, key, msg)
 	end
 
-	if totalPowerDemand > installedPower + 1e-3 and powerConn > 0 then
+	if powerRequired and totalPowerDemand > installedPower + 1e-3 and powerConn > 0 then
 		alert("power_short", "Power shortage — generation below demand")
 	end
-	if powerDisc > 0 and powerFac + countConduits("Power") > 0 then
+	if powerDisc > 0 and powerFac + counts.Power > 0 then
 		alert("power_disc", "Some buildings lack electricity connection")
 	end
-	if waterDisc > 0 and waterFac + countConduits("Water") > 0 then
+	if waterDisc > 0 and waterFac + counts.Water > 0 then
 		alert("water_disc", "Some buildings lack water connection")
 	end
-	if sewageDisc > 0 and sewageFac + countConduits("Sewage") > 0 then
+	if sewageDisc > 0 and sewageFac + counts.Sewage > 0 then
 		alert("sewage_disc", "Some buildings lack sewage connection")
 	end
-	if totalWaterDemand > installedWater + 1e-3 and waterConn > 0 then
+	if waterRequired and totalWaterDemand > installedWater + 1e-3 and waterConn > 0 then
 		alert("water_short", "Water shortage — supply below demand")
 	end
-	if totalSewage > installedSewage + 1e-3 and sewageConn > 0 then
+	if sewageRequired and totalSewage > installedSewage + 1e-3 and sewageConn > 0 then
 		alert("sewage_over", "Sewage treatment overload")
 	end
 	if untreatedSewage > 1 then
@@ -1081,7 +1116,7 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 			connectedBuildings = powerConn,
 			disconnectedBuildings = powerDisc,
 			facilityCount = powerFac,
-			conduitCount = countConduits("Power"),
+			conduitCount = counts.Power,
 			maintenance = powerMaint,
 			utilization = utilPct(totalPowerDemand, installedPower),
 		},
@@ -1093,7 +1128,7 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 			connectedBuildings = waterConn,
 			disconnectedBuildings = waterDisc,
 			facilityCount = waterFac,
-			conduitCount = countConduits("Water"),
+			conduitCount = counts.Water,
 			maintenance = waterMaint,
 			utilization = utilPct(totalWaterDemand, installedWater),
 		},
@@ -1105,7 +1140,7 @@ function UtilityService.simulationTick(buildings: { [string]: Types.BuildingData
 			connectedBuildings = sewageConn,
 			disconnectedBuildings = sewageDisc,
 			facilityCount = sewageFac,
-			conduitCount = countConduits("Sewage"),
+			conduitCount = counts.Sewage,
 			maintenance = sewageMaint,
 			utilization = utilPct(totalSewage, installedSewage),
 			extra = untreatedSewage,
@@ -1180,7 +1215,16 @@ function UtilityService.exportState(): {
 		Water: { { x: number, z: number } },
 		Sewage: { { x: number, z: number } },
 	},
-	facilities: { { id: string, kind: Types.UtilityFacilityKind, originX: number, originZ: number } },
+	facilities: {
+		{
+			id: string,
+			kind: Types.UtilityFacilityKind,
+			originX: number,
+			originZ: number,
+			upgrades: { string }?,
+			disabledUpgrades: { string }?,
+		}
+	},
 }
 	local function listKind(kind: Types.UtilityNetworkKind): { { x: number, z: number } }
 		local out = {}
@@ -1197,6 +1241,8 @@ function UtilityService.exportState(): {
 			kind = f.kind,
 			originX = f.originX,
 			originZ = f.originZ,
+			upgrades = if f.upgrades then table.clone(f.upgrades) else nil,
+			disabledUpgrades = if f.disabledUpgrades then table.clone(f.disabledUpgrades) else nil,
 		})
 	end
 	return {
@@ -1237,6 +1283,8 @@ function UtilityService.restoreFacility(raw: {
 	kind: Types.UtilityFacilityKind,
 	originX: number,
 	originZ: number,
+	upgrades: { string }?,
+	disabledUpgrades: { string }?,
 }): boolean
 	local def = UtilityConfig.FACILITIES[raw.kind]
 	if not def then
@@ -1266,9 +1314,12 @@ function UtilityService.restoreFacility(raw: {
 	end
 
 	local ZoningService = require(script.Parent.ZoningService)
+	local upgrades, disabled = ServiceUpgradeRules.normalize(raw.kind, raw.upgrades, raw.disabledUpgrades)
 	local fac: FacilityData = {
 		id = id,
 		kind = raw.kind,
+		upgrades = upgrades,
+		disabledUpgrades = disabled,
 		network = def.network :: Types.UtilityNetworkKind,
 		originX = originX,
 		originZ = originZ,
@@ -1317,7 +1368,7 @@ function UtilityService.clearAll()
 			UtilityService.removeAt(fac.originX, fac.originZ, false)
 		end
 	end
-	for kind, set in conduits do
+	for _, set in conduits do
 		local keys = {}
 		for key in set do
 			table.insert(keys, key)

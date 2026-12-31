@@ -73,6 +73,11 @@ local services = {
 			return money
 		end,
 	},
+	EconomicPolicyService = {
+		checkConstruction = function()
+			return nil
+		end,
+	},
 }
 services.GridService.hasEligibleZoningRoad = services.GridService.hasRoad
 
@@ -173,6 +178,14 @@ do
 	check(hasPart(house, "BaseTrim"), "House builds BaseTrim")
 	check(hasPart(house, "PorchRoof") and hasPart(house, "PorchLantern"), "House builds PorchRoof & PorchLantern")
 	check(hasPart(house, "FrontHedge") and hasPart(house, "RoofDormer"), "House builds FrontHedge & RoofDormer")
+	local doorLight = house:FindFirstChild("DoorLight")
+	check(
+		doorLight ~= nil
+			and doorLight:IsA("BasePart")
+			and doorLight.Material == rb.Enum.Material.SmoothPlastic
+			and doorLight:HasTag("CityStreetLight"),
+		"DoorLight starts SmoothPlastic and carries CityStreetLight tag for day/night response"
+	)
 
 	-- L4 Apartment tower with multi-floor staggered balconies
 	apartment = true
@@ -281,6 +294,14 @@ do
 	check(
 		bigTower:GetAttribute("PartCount") <= shared.LargeBuildingRules.EXTERIOR_PART_BUDGET,
 		"2x2 OfficeTower fits budget"
+	)
+	local shaft = bigTower:FindFirstChild("Body")
+	local towerWin = bigTower:FindFirstChild("Window")
+	check(
+		shaft ~= nil
+			and towerWin ~= nil
+			and math.abs(math.max(towerWin.Size.X, towerWin.Size.Z) - shaft.Size.X * 0.72) < 1e-3,
+		"2x2 OfficeTower uses wide curtain-wall window ribbons (0.72x width)"
 	)
 end
 

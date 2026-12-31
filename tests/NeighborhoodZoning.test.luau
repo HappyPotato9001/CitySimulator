@@ -43,6 +43,8 @@ local grid = {
 local cash = 500
 local folder = rb.Instance.new("Folder")
 local historyDensity
+local historyCells
+local historyCost
 local env = table.clone(rb)
 local release = { ENABLE_NEIGHBORHOOD_PILOT = true }
 env.game = {
@@ -88,8 +90,10 @@ env.script = {
 		},
 		BuildingService = { refreshNearbyStatuses = function() end },
 		ConstructionHistoryService = {
-			recordZonePlace = function(_, _, _, density)
+			recordZonePlace = function(cells, _, cost, density)
 				historyDensity = density
+				historyCells = cells
+				historyCost = cost
 			end,
 		},
 	},
@@ -116,3 +120,29 @@ assert(zoning.getZone(8, 1).density == "Detached")
 assert(zoning.getZone(9, 1).density == nil)
 assert(folder:FindFirstChild("Zone_Residential_4_1"):GetAttribute("ZoneDensity") == "Apartments")
 print("Neighborhood zoning: charges, protected lots, flag gating, and density reload passed.")
+
+-- Only x=4 and x=6 front the road at x=5. Painting all eight empty lots would exceed the budget.
+release.ENABLE_NEIGHBORHOOD_PILOT = true
+assert(cash == 300)
+local roadside = zoning.placeZones({}, 1, 2, 9, 2, "Residential", "Apartments", true)
+assert(roadside.ok and roadside.cellsPlaced == 2 and roadside.cost == 100 and cash == 200)
+assert(roadside.message:find("6 skipped", 1, true))
+assert(historyCost == 100 and historyDensity == "Apartments" and #historyCells == 2)
+assert(historyCells[1].x == 4 and historyCells[2].x == 6)
+assert(zoning.getZone(3, 2) == nil and zoning.getZone(5, 2) == nil and zoning.getZone(7, 2) == nil)
+
+local previousHistory = historyCells
+local noFrontage = zoning.placeZones({}, 1, 2, 3, 2, "Residential", "Detached", true)
+assert(not noFrontage.ok and noFrontage.message:find("3 skipped", 1, true))
+assert(noFrontage.blockedX == 1 and noFrontage.blockedZ == 2)
+assert(not zoning.placeZones({}, 4, 2, 6, 2, "Residential", "Apartments", true).ok)
+assert(not zoning.placeZones({}, 4, 2, 6, 2, "Residential", "Detached", true).ok)
+local tooLarge = zoning.placeZones({}, 0, 3, 19, 8, "Residential", "Apartments", true)
+assert(not tooLarge.ok and tooLarge.message:find("too large", 1, true))
+assert(historyCells == previousHistory and cash == 200)
+
+local allLots = zoning.placeZones({}, 3, 2, 7, 2, "Residential", "Apartments", false)
+assert(allLots.ok and allLots.cellsPlaced == 2 and allLots.cost == 100 and cash == 100)
+assert(allLots.message:find("2 need a road", 1, true))
+assert(zoning.getZone(3, 2) and zoning.getZone(7, 2))
+print("Roadside zoning: filtered charges, history, rejected drags and full-area mode passed.")

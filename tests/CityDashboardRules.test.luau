@@ -1,6 +1,37 @@
 local Rules = require("../src/shared/CityDashboardRules")
 
 do
+	local adjusted = Rules.validateFunding({ Safety = 1.25, Transit = 0.5, Water = 1.5 })
+	assert(adjusted.Fire == 1.25 and adjusted.Police == 1.25)
+	assert(Rules.fundingFor({ Fire = 0.5, Police = 1.5 }, "Safety") == 1)
+	assert(Rules.fundingHappiness(adjusted, { Safety = true, Water = true }) > 0)
+	assert(Rules.fundingHappiness(adjusted, { Transit = true }) < 0)
+	assert(Rules.fundingHappiness(adjusted, {}) == 0)
+	for _, invalid in
+		{
+			{},
+			{ Power = 0 / 0 },
+			{ Power = 1, Transit = 0.49 },
+			{ Safety = 1, Fire = 0.5 },
+			{ Unknown = 1 },
+			{ Water = 1.51 },
+			{ Education = "1" },
+		}
+	do
+		assert(Rules.validateFunding(invalid) == nil)
+	end
+end
+
+do
+	local rows = Rules.cashflow(
+		{ totalIncome = 120, totalExpenses = 60, bondRepayment = 12, ticketRevenue = 30, transitMaintenance = 45 },
+		1
+	)
+	assert(rows[4].net == -15)
+	assert(rows[#rows - 1].net == 48 and rows[#rows].net == 2)
+end
+
+do
 	local city = {
 		tickId = 5,
 		day = 2,

@@ -132,6 +132,9 @@ function SaveValidator.createEmpty(ownerUserId: number, cityName: string?): Type
 		transit = { stops = {}, routes = {} },
 		services = {
 			budgets = {
+				Power = 1,
+				Water = 1,
+				Transit = 1,
 				Fire = 1,
 				Police = 1,
 				Healthcare = 1,
@@ -158,6 +161,9 @@ end
 
 local function defaultServiceBudgets()
 	return {
+		Power = 1,
+		Water = 1,
+		Transit = 1,
 		Fire = 1,
 		Police = 1,
 		Healthcare = 1,
@@ -526,7 +532,12 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local id = if typeof(f.id) == "string" then f.id else ("u" .. tostring(#facs + 1))
 				if ox >= 0 and oz >= 0 and not facIds[id] then
 					facIds[id] = true
-					table.insert(facs, { id = id, kind = f.kind, originX = ox, originZ = oz })
+					local entry = { id = id, kind = f.kind, originX = ox, originZ = oz }
+					if okUpg then
+						entry.upgrades, entry.disabledUpgrades =
+							ServiceUpgradeRules.normalize(f.kind, f.upgrades, f.disabledUpgrades)
+					end
+					table.insert(facs, entry)
 				end
 			end
 		end
@@ -715,6 +726,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	end
 	local stops = {}
 	local stopIds: { [string]: boolean } = {}
+	local stopCells: { [string]: boolean } = {}
 	if typeof(blob.transit.stops) == "table" then
 		for _, s in blob.transit.stops do
 			if #stops >= SaveConfig.MAX_BUS_STOPS then
@@ -728,7 +740,13 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 					return nil, { "Office tower footprint overlaps a bus stop" }
 				end
 				if x >= 0 and z >= 0 and not stopIds[id] and not roadSeen[x .. "," .. z] then
+					local cellKey = x .. "," .. z
+					if stopCells[cellKey] then
+						table.insert(issues, "Duplicate bus stop cell skipped")
+						continue
+					end
 					stopIds[id] = true
+					stopCells[cellKey] = true
 					table.insert(stops, {
 						id = id,
 						x = x,
@@ -795,6 +813,8 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		WastePlant = true,
 	}
 	if typeof(blob.services.civic) == "table" then
+		local civicIds: { [string]: boolean } = {}
+		local civicCells: { [string]: boolean } = {}
 		for _, civic in blob.services.civic do
 			if #civicList >= SaveConfig.MAX_CIVIC then
 				break
@@ -803,30 +823,35 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(civic.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(civic.z, 0, Config.MAP_CELLS - 1, -1)
 				local id = if typeof(civic.id) == "string" then civic.id else ("svc" .. tostring(#civicList + 1))
+				if civicIds[id] then
+					table.insert(issues, "Duplicate civic id skipped")
+					continue
+				end
 				if x >= 0 and z >= 0 then
-					local entry: { id: string, kind: any, x: number, z: number, upgrades: { string }? } = {
-						id = id,
-						kind = civic.kind,
-						x = x,
-						z = z,
-					}
-					if typeof(civic.upgrades) == "table" then
-						local cleanedUpg = {}
-						local seenUpg: { [string]: boolean } = {}
-						for _, upgId in civic.upgrades do
-							if
-								typeof(upgId) == "string"
-								and not seenUpg[upgId]
-								and #cleanedUpg < 4
-								and (not okUpg or ServiceUpgradeRules.isValidForKind(civic.kind, upgId))
-							then
-								seenUpg[upgId] = true
-								table.insert(cleanedUpg, upgId)
-							end
-						end
-						if #cleanedUpg > 0 then
-							entry.upgrades = cleanedUpg
-						end
+					local cellKey = x .. "," .. z
+					if civicCells[cellKey] then
+						table.insert(issues, "Duplicate civic cell skipped")
+						continue
+					end
+					civicIds[id] = true
+					civicCells[cellKey] = true
+					local entry: {
+						id: string,
+						kind: any,
+						x: number,
+						z: number,
+						upgrades: { string }?,
+						disabledUpgrades: { string }?,
+					} =
+						{
+							id = id,
+							kind = civic.kind,
+							x = x,
+							z = z,
+						}
+					if okUpg then
+						entry.upgrades, entry.disabledUpgrades =
+							ServiceUpgradeRules.normalize(civic.kind, civic.upgrades, civic.disabledUpgrades)
 					end
 					table.insert(civicList, entry)
 				end
@@ -866,6 +891,9 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 					}
 				policies.ClearCurbParking = if policies.ClearCurbParking == true then true else nil
 				policies.DaytimeDeliveries = if policies.DaytimeDeliveries == true then true else nil
+				policies.HeavyTrafficBan = if policies.HeavyTrafficBan == true then true else nil
+				policies.FreePublicTransit = if policies.FreePublicTransit == true then true else nil
+				policies.HighTechHousing = if policies.HighTechHousing == true then true else nil
 				table.insert(districtList, {
 					id = d.id,
 					name = if typeof(d.name) == "string" then (truncateUtf8(d.name, 32) or d.id) else d.id,
@@ -1034,6 +1062,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		LuxuryHotel = true,
 	}
 	if typeof(blob.attractions) == "table" then
+		local attrIds: { [string]: boolean } = {}
 		for _, a in blob.attractions do
 			if #attrList >= SaveConfig.MAX_ATTRACTIONS then
 				break
@@ -1042,8 +1071,14 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(a.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(a.z, 0, Config.MAP_CELLS - 1, -1)
 				if x >= 0 and z >= 0 then
+					local id = if typeof(a.id) == "string" then a.id else ("attr" .. tostring(#attrList + 1))
+					if attrIds[id] then
+						table.insert(issues, "Duplicate attraction id skipped")
+						continue
+					end
+					attrIds[id] = true
 					table.insert(attrList, {
-						id = if typeof(a.id) == "string" then a.id else ("attr" .. tostring(#attrList + 1)),
+						id = id,
 						kind = a.kind,
 						x = x,
 						z = z,
@@ -1080,6 +1115,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 	}
 	local megaList = {}
 	if typeof(blob.megaProjects) == "table" then
+		local megaIds: { [string]: boolean } = {}
 		for _, m in blob.megaProjects do
 			if #megaList >= 24 then
 				break
@@ -1088,8 +1124,14 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local ox = clampInt(m.originX or m.x, 0, Config.MAP_CELLS - 1, -1)
 				local oz = clampInt(m.originZ or m.z, 0, Config.MAP_CELLS - 1, -1)
 				if ox >= 0 and oz >= 0 then
+					local id = if typeof(m.id) == "string" then m.id else ("mega" .. tostring(#megaList + 1))
+					if megaIds[id] then
+						table.insert(issues, "Duplicate mega-project id skipped")
+						continue
+					end
+					megaIds[id] = true
 					table.insert(megaList, {
-						id = if typeof(m.id) == "string" then m.id else ("mega" .. tostring(#megaList + 1)),
+						id = id,
 						kind = m.kind,
 						originX = ox,
 						originZ = oz,
@@ -1106,6 +1148,7 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 
 	local landscapeList = {}
 	if typeof(blob.landscaping) == "table" then
+		local landscapeSeen: { [string]: boolean } = {}
 		for _, t in blob.landscaping do
 			if #landscapeList >= 2500 then
 				break
@@ -1114,6 +1157,12 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 				local x = clampInt(t.x, 0, Config.MAP_CELLS - 1, -1)
 				local z = clampInt(t.z, 0, Config.MAP_CELLS - 1, -1)
 				if x >= 0 and z >= 0 then
+					local cellKey = x .. "," .. z
+					if landscapeSeen[cellKey] then
+						table.insert(issues, "Duplicate landscaping cell skipped")
+						continue
+					end
+					landscapeSeen[cellKey] = true
 					table.insert(
 						landscapeList,
 						{ x = x, z = z, kind = if t.kind == "ParkingLot" then "ParkingLot" else nil }

@@ -252,7 +252,18 @@ assert(harborClimb:FindFirstChild("StartPad") and harborClimb:FindFirstChild("Fi
 local sprintCourse = assert(plaza:FindFirstChild("SprintZigZag"), "missing SprintZigZag course")
 assert(sprintCourse:FindFirstChild("StartPad") and sprintCourse:FindFirstChild("FinishPad"), "SprintZigZag pads")
 assert(plaza:FindFirstChild("LobbyBouncePads"), "missing LobbyBouncePads")
+assert(plaza:FindFirstChild("LobbySpeedPads"), "missing LobbySpeedPads")
 assert(plaza:FindFirstChild("WarmupParkour"), "missing WarmupParkour")
+assert(plaza:FindFirstChild("CityModelShowcase"), "missing CityModelShowcase")
+assert(plaza:FindFirstChild("PlazaClockTower"), "missing PlazaClockTower")
+assert(plaza:FindFirstChild("HarborLighthouse"), "missing HarborLighthouse")
+local parkourPodium = assert(plaza:FindFirstChild("ParkourPodium"), "missing ParkourPodium")
+local podiumBoard = assert(parkourPodium:FindFirstChild("PodiumBoard"), "missing PodiumBoard")
+local podiumDisplay = assert(podiumBoard:FindFirstChild("PodiumDisplay"), "missing PodiumDisplay")
+assert(podiumDisplay:FindFirstChild("LeaderLine"), "missing PodiumDisplay LeaderLine")
+assert(miniParkour:FindFirstChild("StartArchBanner"), "missing MiniParkour StartArchBanner")
+local step1 = assert(miniParkour:FindFirstChild("Step_1"), "missing MiniParkour Step_1")
+assert(step1:FindFirstChild("StageSign"), "missing Step_1 StageSign")
 
 -- South benches sit outside reflecting pools (pools occupy Z in [8, 30])
 for _, child in plaza:GetChildren() do
@@ -265,6 +276,20 @@ for _, child in plaza:GetChildren() do
 end
 local train = assert(plaza:FindFirstChild("ShowcaseTrain"), "missing ShowcaseTrain")
 assert(train.PrimaryPart ~= nil and train.PrimaryPart.Name == "LeadBody", "ShowcaseTrain missing PrimaryPart")
+assert(
+	train:FindFirstChild("Car_1") and train:FindFirstChild("Car_2") and train:FindFirstChild("Car_3"),
+	"ShowcaseTrain articulated cars"
+)
+local trainSeats = 0
+for _, desc in train:GetDescendants() do
+	if desc:IsA("Seat") then
+		trainSeats += 1
+	end
+end
+assert(trainSeats >= 6, "ShowcaseTrain must provide rideable seats")
+local exKiosk = assert(plaza:FindFirstChild("LobbyExpressKiosk"), "missing LobbyExpressKiosk")
+local exBoard = assert(exKiosk:FindFirstChild("KioskBoard"), "missing LobbyExpressKiosk KioskBoard")
+assert(exBoard:FindFirstChild("BoardLoopTrainPrompt"), "missing BoardLoopTrainPrompt")
 local ferry = assert(plaza:FindFirstChild("HarborFerry"), "missing HarborFerry")
 assert(ferry.PrimaryPart ~= nil and ferry.PrimaryPart.Name == "FerryHull", "HarborFerry missing PrimaryPart")
 assert(plaza:FindFirstChild("HarborViaduct"), "missing HarborViaduct")
@@ -664,6 +689,41 @@ do
 	assert(LobbyParkourRules.formatTime(12.345) == "12.35s")
 	assert(LobbyParkourRules.formatTime(-5) == "0.00s")
 	assert(LobbyParkourRules.formatTime(0 / 0) == "0.00s")
+	assert(#LobbyParkourRules.SPEED_PADS >= 2, "lobby speed pads configured")
+	assert(LobbyParkourRules.courseStageCount("Skyline") == 10, "Skyline has 10 stages")
+	assert(LobbyParkourRules.courseStageCount("Harbor") == 12, "Harbor has 12 stages")
+	assert(LobbyParkourRules.courseStageCount("Sprint") == 12, "Sprint has 12 stages")
+	assert(LobbyParkourRules.courseStageCount("Unknown") == 0, "Unknown course stage count is 0")
+	assert(LobbyParkourRules.medalForTime("Skyline", 11.5) == "Gold", "Skyline Gold medal threshold")
+	assert(LobbyParkourRules.medalForTime("Skyline", 17.5) == "Silver", "Skyline Silver medal threshold")
+	assert(LobbyParkourRules.medalForTime("Skyline", 25.0) == "Bronze", "Skyline Bronze medal threshold")
+	assert(LobbyParkourRules.medalForTime("Skyline", 45.0) == "None", "Skyline slow time gets None")
+	assert(LobbyParkourRules.medalForTime("Skyline", 0 / 0) == "None", "NaN time returns None")
+
+	local movingCount, blinkCount = 0, 0
+	for _, course in LobbyParkourRules.COURSES do
+		for _, plat in course.platforms do
+			if plat.motion then
+				movingCount += 1
+				local dx, dy, dz = LobbyParkourRules.sampleMotionOffset(plat, math.pi / (2 * plat.motion.freq))
+				assert(math.abs(dx) + math.abs(dy) + math.abs(dz) > 0.1, "moving pad translates cleanly")
+			end
+			if plat.blink then
+				blinkCount += 1
+				assert(LobbyParkourRules.blinkState(plat, -plat.blink.phase + 0.05) == "solid", "blink solid phase")
+				assert(
+					LobbyParkourRules.blinkState(plat, -plat.blink.phase + plat.blink.period * (plat.blink.duty - 0.05))
+						== "warning",
+					"blink warning phase"
+				)
+				assert(
+					LobbyParkourRules.blinkState(plat, -plat.blink.phase + plat.blink.period * 0.95) == "gone",
+					"blink gone phase"
+				)
+			end
+		end
+	end
+	assert(movingCount >= 4 and blinkCount >= 6, "courses feature moving and blinking hazard platforms")
 end
 
 print(

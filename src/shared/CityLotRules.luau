@@ -44,6 +44,44 @@ function CityLotRules.initialLevel(density: string?, pilotEnabled: boolean): num
 	return if pilotEnabled and density == "Apartments" then 2 else 1
 end
 
+local GROWTH_PARTNERS: { [string]: { zone: string, reason: string } } = {
+	Residential = { zone = "Commercial", reason = "Shops nearby" },
+	Commercial = { zone = "Residential", reason = "Homes nearby" },
+	Industrial = { zone = "Industrial", reason = "Industry nearby" },
+}
+
+-- Check shared edges first. A factory next door takes priority over any shop bonus.
+local ADJACENT = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+local TWO_STEPS = { { 2, 0 }, { -2, 0 }, { 0, 2 }, { 0, -2 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
+
+function CityLotRules.neighborhoodGrowth(
+	zone: string,
+	x: number,
+	z: number,
+	operationalZoneAt: (number, number) -> string?
+): (number, string?)
+	local partner = GROWTH_PARTNERS[zone]
+	local hasPartner = false
+	for _, offset in ADJACENT do
+		local neighbor = operationalZoneAt(x + offset[1], z + offset[2])
+		if zone == "Residential" and neighbor == "Industrial" then
+			return 0.75, "Industry next door"
+		end
+		if neighbor == partner.zone then
+			hasPartner = true
+		end
+	end
+	if hasPartner then
+		return 1.25, partner.reason
+	end
+	for _, offset in TWO_STEPS do
+		if operationalZoneAt(x + offset[1], z + offset[2]) == partner.zone then
+			return 1.25, partner.reason
+		end
+	end
+	return 1, nil
+end
+
 function CityLotRules.levelLimit(density: string?, pilotEnabled: boolean): number?
 	if not pilotEnabled then
 		return nil

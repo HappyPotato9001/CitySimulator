@@ -106,6 +106,7 @@ function RoadNetworkService.init()
 	table.clear(metrics)
 	table.clear(pathCache)
 	table.clear(pathFailCache)
+	table.clear(restrictions)
 	graphVersion = 0
 	pathCacheVersion = -1
 	debugLog("[RoadNetworkService] Ready")
@@ -273,7 +274,8 @@ function RoadNetworkService.findPath(
 	startZ: number,
 	goalX: number,
 	goalZ: number,
-	approach: Types.CellKey?
+	approach: Types.CellKey?,
+	canPass: ((Types.CellKey) -> boolean)?
 ): { Types.CellKey }?
 	local startKey = GridUtil.cellKey(startX, startZ)
 	local goalKey = GridUtil.cellKey(goalX, goalZ)
@@ -288,7 +290,9 @@ function RoadNetworkService.findPath(
 	local directional = RoadNetworkService.hasTurnRules()
 	local startState = if directional then (approach or "") .. ">" .. startKey else startKey
 	local cacheKey = startState .. ">" .. goalKey
-	if pathCacheVersion == graphVersion then
+	-- District policies change without rebuilding the graph. Never share
+	-- restricted paths (or failures) with ordinary cars and buses.
+	if not canPass and pathCacheVersion == graphVersion then
 		if pathFailCache[cacheKey] then
 			return nil
 		end
@@ -301,7 +305,7 @@ function RoadNetworkService.findPath(
 	local open: { Types.CellKey } = { startState }
 	local cameFrom: { [Types.CellKey]: Types.CellKey } = {}
 	local cellAt: { [Types.CellKey]: Types.CellKey } = { [startState] = startKey }
-	local distanceScale = if directional then 1 / 64 else 1
+	local distanceScale = if directional or canPass then 1 / 64 else 1
 	local gScore: { [Types.CellKey]: number } = { [startState] = 0 }
 	local fScore: { [Types.CellKey]: number } = { [startState] = heuristic(startKey, goalKey) * distanceScale }
 	local inOpen: { [Types.CellKey]: boolean } = { [startState] = true }
@@ -313,8 +317,10 @@ function RoadNetworkService.findPath(
 	while #open > 0 do
 		iterations += 1
 		if iterations > maxIter then
-			pathFailCache[cacheKey] = true
-			pathCacheVersion = graphVersion
+			if not canPass then
+				pathFailCache[cacheKey] = true
+				pathCacheVersion = graphVersion
+			end
 			return nil
 		end
 
@@ -338,8 +344,10 @@ function RoadNetworkService.findPath(
 				current = cameFrom[current]
 				table.insert(path, 1, cellAt[current])
 			end
-			pathCache[cacheKey] = path
-			pathCacheVersion = graphVersion
+			if not canPass then
+				pathCache[cacheKey] = path
+				pathCacheVersion = graphVersion
+			end
 			return table.clone(path)
 		end
 
@@ -352,6 +360,7 @@ function RoadNetworkService.findPath(
 			if
 				not closed[candidate]
 				and not uTurn
+				and (not canPass or nk == goalKey or canPass(nk))
 				and (not directional or RoadNetworkService.canTurn(prev, currentCell, nk))
 			then
 				local tentative = (gScore[current] or math.huge) + edgeCost(currentCell, nk, prev)
@@ -369,8 +378,10 @@ function RoadNetworkService.findPath(
 		end
 	end
 
-	pathFailCache[cacheKey] = true
-	pathCacheVersion = graphVersion
+	if not canPass then
+		pathFailCache[cacheKey] = true
+		pathCacheVersion = graphVersion
+	end
 	return nil
 end
 
@@ -455,20 +466,21 @@ function RoadNetworkService.getOverallCongestion(): number
 	return math.clamp(math.floor(sum / count + 0.5), 0, 100)
 end
 
-function RoadNetworkService.getOverlayData(): {
+function RoadNetworkService.getOverlayData(queues: { [string]: number }?): {
 	{
 		x: number,
 		z: number,
 		congestion: number,
 		avgSpeed: number,
 		speedLimit: number,
+		waiting: number?,
 	}
 }
 	local list = {}
 	local g = RoadService.getGraph()
 	for key in g do
 		local m = ensureMetrics(key)
-		if m.vehicleCount > 0 or m.congestion > 5 then
+		if m.vehicleCount > 0 or m.congestion > 5 or (queues and queues[key]) then
 			local x, z = GridUtil.parseKey(key)
 			local speedLimit = if RoadService.getSpeedLimit
 				then RoadService.getSpeedLimit(x, z)
@@ -479,6 +491,7 @@ function RoadNetworkService.getOverlayData(): {
 				congestion = m.congestion,
 				avgSpeed = m.avgSpeed,
 				speedLimit = speedLimit,
+				waiting = if queues then queues[key] else nil,
 			})
 		end
 	end

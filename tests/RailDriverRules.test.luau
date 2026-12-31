@@ -31,6 +31,8 @@ check("canOpenDoors only when stopped at berth", Rules.canOpenDoors(0, true) and
 check("canBoard succeeds when doors open, stopped, under cap", (Rules.canBoard(true, 0, 3)))
 check("canBoard rejects when car is full (4)", not Rules.canBoard(true, 0, 4))
 check("canBoard rejects when moving", not Rules.canBoard(true, 2, 0))
+local negOk, negMsg = Rules.canBoard(true, -5, 0)
+check("canBoard rejects negative speed", not negOk and negMsg == "Train must be stopped to board")
 check("canBoard rejects when doors closed", not Rules.canBoard(false, 0, 0))
 
 -- Master Controller notch & speedometer helpers (One-Handle Mascon EB=-8 .. B7..B1 .. N=0 .. P1..P4)
@@ -49,7 +51,13 @@ check(
 	"stepMascon supports standard and inverted handles",
 	Rules.stepMascon(0, 1, false) == 1 and Rules.stepMascon(0, 1, true) == -1
 )
-check("speedToKmh converts cruise speed (16 -> 64 km/h)", Rules.speedToKmh(16) == 64 and Rules.speedToKmh(0 / 0) == 0)
+check(
+	"speedToKmh converts stud speeds to realistic km/h (2.5x)",
+	Rules.speedToKmh(16) == 40
+		and Rules.speedToKmh(52) == 130
+		and Rules.speedToKmh(128) == 320
+		and Rules.speedToKmh(0 / 0) == 0
+)
 
 -- Reverser zero-speed interlock & optional validateControl args
 check(
@@ -127,6 +135,37 @@ local frtDriver = Rules.stepTrainPhysics(0, 1.0, 0, 0.2, { speedLimit = 14, acce
 check(
 	"stepTrainPhysics honors per-type accel and speed limits under manual drive",
 	expDriver > frtDriver * 3 and math.abs(expDriver - 10.5 * 0.2) < 1e-5 and math.abs(frtDriver - 2.8 * 0.2) < 1e-5
+)
+
+-- Grade-assisted/resisted braking and deadman EB latch interlock
+local spdDown = Rules.stepTrainPhysics(20, 0, 1.0, 0.25, { gradeSlope = -0.5 })
+local spdFlat = Rules.stepTrainPhysics(20, 0, 1.0, 0.25, { gradeSlope = 0 })
+local spdUp = Rules.stepTrainPhysics(20, 0, 1.0, 0.25, { gradeSlope = 0.5 })
+local _, _, atpDown = Rules.stepTrainPhysics(
+	20,
+	0,
+	0,
+	0.1,
+	{ speedLimit = 30, signalAspect = "REDUCED", distToRed = 30, gradeSlope = -0.5 }
+)
+local _, _, atpUp = Rules.stepTrainPhysics(
+	20,
+	0,
+	0,
+	0.1,
+	{ speedLimit = 30, signalAspect = "REDUCED", distToRed = 30, gradeSlope = 0.5 }
+)
+check(
+	"braking on downhill grade retains more speed and triggers ATP stop earlier than uphill",
+	spdDown > spdFlat and spdFlat > spdUp and atpDown and not atpUp
+)
+
+local _, ebHeldDeadman, _, deadmanFlag =
+	Rules.stepTrainPhysics(0, 0, 0, 0.1, { emergencyLatched = true, inputAge = 2.0 })
+local _, ebClearedActive = Rules.stepTrainPhysics(0, 0, 0, 0.1, { emergencyLatched = true, inputAge = 0.1 })
+check(
+	"EB remains latched while deadman timeout is active and releases once driver resumes input",
+	deadmanFlag and ebHeldDeadman and not ebClearedActive
 )
 
 print(string.format("RailDriverRules: %d checks passed", checks))

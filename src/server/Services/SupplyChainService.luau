@@ -61,6 +61,9 @@ function SupplyChainService.addStock(id: string, amount: number)
 	if not EconomyConfig.RESOURCES[id] then
 		return
 	end
+	if typeof(amount) ~= "number" or amount ~= amount or math.abs(amount) == math.huge or amount <= 0 then
+		return
+	end
 	stocks[id] = clampStock((stocks[id] or 0) + amount)
 end
 

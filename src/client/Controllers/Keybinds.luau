@@ -22,6 +22,7 @@ Bindings.definitions = {
 	{ id = "help", title = "Help", scope = "Manager", key = "H" },
 	{ id = "infra", title = "Infrastructure", scope = "Manager", key = "I" },
 	{ id = "views", title = "Map views", scope = "Manager", key = "V" },
+	{ id = "photoMode", title = "Photo mode", scope = "Manager", key = "P" },
 	{ id = "services", title = "Services", scope = "Manager", key = "" },
 	{ id = "districts", title = "Districts", scope = "Manager", key = "" },
 	{ id = "power", title = "Electricity", scope = "Manager", key = "U" },

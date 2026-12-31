@@ -200,9 +200,9 @@ local expProf = Rules.profileForType("Express")
 local subProf = Rules.profileForType("Subway")
 check(
 	"Express > Commuter > Subway in top & curve speeds while Subway accelerates faster",
-	expProf.cruiseSpeed == 76
-		and comProf.cruiseSpeed == 40
-		and subProf.cruiseSpeed == 34
+	expProf.cruiseSpeed == 114
+		and comProf.cruiseSpeed == 56
+		and subProf.cruiseSpeed == 48
 		and expProf.curveSpeed > comProf.curveSpeed
 		and comProf.curveSpeed > subProf.curveSpeed
 		and subProf.accel > comProf.accel
@@ -256,11 +256,11 @@ check(
 )
 local frtProf = Rules.profileForType("Freight")
 check(
-	"Freight profile (24 cruise / 18 curve / 5.5 accel / 10.0 brake) and trade bonus",
-	frtProf.cruiseSpeed == 24
-		and frtProf.curveSpeed == 18
-		and frtProf.accel == 5.5
-		and frtProf.brake == 10.0
+	"Freight profile (36 cruise / 26 curve / 8.0 accel / 14.0 brake) and trade bonus",
+	frtProf.cruiseSpeed == 36
+		and frtProf.curveSpeed == 26
+		and frtProf.accel == 8.0
+		and frtProf.brake == 14.0
 		and Rules.freightTradeBonus(0) == 0
 		and math.abs(Rules.freightTradeBonus(1) - 0.25) < 1e-6
 )
@@ -280,6 +280,342 @@ check(
 		and Rules.computeSeparationDistance(leadP, leadF, { { x = 16, y = 2, z = 60 } }) == math.huge
 		and Rules.computeSeparationDistance(leadP, leadF, { { x = 0, y = 14, z = 60 } }) == math.huge
 		and Rules.computeSeparationDistance(leadP, leadF, { { x = 0, y = 2, z = -30 } }) == math.huge
+)
+
+-- Smooth door curve
+check(
+	"doorSlideCurve eases smoothly from 0 to 1 and handles NaN",
+	Rules.doorSlideCurve(0) == 0
+		and Rules.doorSlideCurve(1) == 1
+		and math.abs(Rules.doorSlideCurve(0.5) - 0.5) < 1e-6
+		and Rules.doorSlideCurve(0.25) < 0.25
+		and Rules.doorSlideCurve(0.75) > 0.75
+		and Rules.doorSlideCurve(0 / 0) == 0
+)
+local xC, zC = Rules.doorLeafOffsets(0, -1, -1.75, "Pocket", true)
+local xL, zL = Rules.doorLeafOffsets(1, -1, -1.75, "Pocket", true)
+local xR, zR = Rules.doorLeafOffsets(1, -1, 1.75, "Pocket", true)
+local xP, zP = Rules.doorLeafOffsets(1, 1, 1.2, "Plug", false)
+check(
+	"doorLeafOffsets closes flush, parts symmetrically toward both sides, and shifts outward",
+	xC == 0
+		and zC == 0
+		and xL < 0
+		and xR < 0
+		and math.abs(zL + 1.75) < 1e-6
+		and math.abs(zR - 1.75) < 1e-6
+		and xP > 0
+		and math.abs(zP - 1.2) < 1e-6
+)
+
+-- Intermediate & terminal station stop resolution
+local routeStops: { any } = {
+	{ key = "1,1", name = "West", distance = 35.5, kind = "SmallHalt", platformSide = -1 },
+	{ key = "5,1", name = "Midtown", distance = 120, kind = "SmallHalt", platformSide = 1 },
+	{ key = "10,1", name = "East", distance = 220, kind = "Terminal", platformSide = 0 },
+}
+local s1, term1 = Rules.nextStationStop(35.5, 1, routeStops, "LOCAL", 35.5, 224, true)
+assert(s1 ~= nil and s1.name == "Midtown" and not term1, "forward from West stops at Midtown (non-terminus)")
+local s1Close, term1Close = Rules.nextStationStop(119.0, 1, routeStops, "LOCAL", 35.5, 224, true)
+assert(
+	s1Close ~= nil and s1Close.name == "Midtown" and not term1Close,
+	"forward within 1 stud of Midtown still stops at Midtown"
+)
+local s2, term2 = Rules.nextStationStop(120, 1, routeStops, "LOCAL", 35.5, 224, true)
+assert(s2 ~= nil and s2.name == "East" and term2, "forward from Midtown stops at East (terminus)")
+local s3, term3 = Rules.nextStationStop(220, -1, routeStops, "LOCAL", 35.5, 224, true)
+assert(s3 ~= nil and s3.name == "Midtown" and not term3, "reverse from East stops at Midtown (non-terminus)")
+local s3Close, term3Close = Rules.nextStationStop(121.0, -1, routeStops, "LOCAL", 35.5, 224, true)
+assert(
+	s3Close ~= nil and s3Close.name == "Midtown" and not term3Close,
+	"reverse within 1 stud of Midtown still stops at Midtown"
+)
+local s4, term4 = Rules.nextStationStop(120, -1, routeStops, "LOCAL", 35.5, 224, true)
+assert(s4 ~= nil and s4.name == "West" and term4, "reverse from Midtown stops at West (terminus)")
+local nearS, nearAbs, nearSigned = Rules.nearestStationStop(118, routeStops, 35.5, 224)
+check(
+	"nearestStationStop resolves closest berth and signed offset",
+	nearS ~= nil and nearS.name == "Midtown" and math.abs(nearAbs - 2) < 1e-6 and math.abs(nearSigned + 2) < 1e-6
+)
+check("nextStationStop handles empty station list", Rules.nextStationStop(50, 1, {}, "LOCAL", 35.5, 224, true) == nil)
+
+-- CS2 ticket fare elasticity, free transit policy, Express appeal, and capacity cap
+check(
+	"nextTicketPreset cycles 0 -> 4 -> 8 -> 12 -> 0",
+	Rules.nextTicketPreset(0) == 4
+		and Rules.nextTicketPreset(4) == 8
+		and Rules.nextTicketPreset(8) == 12
+		and Rules.nextTicketPreset(12) == 0
+)
+local freeRiders, freeRev = Rules.computeStationBoarding(200, 2, 8, true, false)
+local stdRiders, stdRev = Rules.computeStationBoarding(200, 2, 4, false, false)
+local highRiders, _ = Rules.computeStationBoarding(200, 2, 12, false, false)
+local expRiders, _ = Rules.computeStationBoarding(200, 2, 4, false, true)
+local capRiders, _ = Rules.computeStationBoarding(50000, 2, 0, false, true)
+check(
+	"computeStationBoarding models free-transit surge, fare elasticity, express appeal, and car capacity",
+	freeRiders > stdRiders
+		and freeRev == 0
+		and stdRiders > highRiders
+		and stdRev == stdRiders * 4
+		and expRiders >= stdRiders
+		and capRiders == 80
+)
+
+-- Solid train hull / wall collision classification & door collision threshold
+check(
+	"isSolidTrainPart enables collision on trailer walls, power car hulls, and freight cars",
+	Rules.isSolidTrainPart("Floor")
+		and Rules.isSolidTrainPart("RoofCap")
+		and Rules.isSolidTrainPart("FrontBulkhead")
+		and Rules.isSolidTrainPart("RearBulkhead")
+		and Rules.isSolidTrainPart("LowerWallCenter")
+		and Rules.isSolidTrainPart("UpperHeader")
+		and Rules.isSolidTrainPart("CornerPillar")
+		and Rules.isSolidTrainPart("WindowStrip")
+		and Rules.isSolidTrainPart("Shell")
+		and Rules.isSolidTrainPart("RearBody")
+		and Rules.isSolidTrainPart("CabNose")
+		and Rules.isSolidTrainPart("NoseCone")
+		and Rules.isSolidTrainPart("Chassis")
+		and Rules.isSolidTrainPart("CabHouse")
+		and Rules.isSolidTrainPart("Deck")
+		and Rules.isSolidTrainPart("CargoContainer")
+)
+check(
+	"isSolidTrainPart leaves seats, decor, bogies, and animated doors non-solid by default",
+	not Rules.isSolidTrainPart("Seat_L1")
+		and not Rules.isSolidTrainPart("SeatBackrest")
+		and not Rules.isSolidTrainPart("Wheelset")
+		and not Rules.isSolidTrainPart("Bogie")
+		and not Rules.isSolidTrainPart("DoorLeft_1A")
+		and not Rules.isSolidTrainPart("DoorL")
+		and not Rules.isSolidTrainPart("Headlamp")
+)
+check(
+	"isDoorCollidable closes collision below 0.25 and opens it at >= 0.25",
+	Rules.isDoorCollidable(0)
+		and Rules.isDoorCollidable(0.24)
+		and not Rules.isDoorCollidable(0.25)
+		and not Rules.isDoorCollidable(1)
+)
+
+-- R1: Block indexing, aspect propagation (including loop wraparound), and two-train follow anti-collision
+check(
+	"blockIndexForDistance maps distances cleanly and guards invalid input",
+	Rules.blockIndexForDistance(400, 100, 0) == 1
+		and Rules.blockIndexForDistance(400, 100, 99) == 1
+		and Rules.blockIndexForDistance(400, 100, 100) == 2
+		and Rules.blockIndexForDistance(400, 100, 399) == 4
+		and Rules.blockIndexForDistance(400, 100, 450) == 4
+		and Rules.blockIndexForDistance(0, 100, 50) == 1
+)
+
+local linearAspects = Rules.computeAspects({ [3] = true }, 4, false)
+check(
+	"computeAspects marks occupied RED, block behind YELLOW, rest GREEN",
+	linearAspects[1] == "GREEN"
+		and linearAspects[2] == "YELLOW"
+		and linearAspects[3] == "RED"
+		and linearAspects[4] == "GREEN"
+)
+
+local loopAspects = Rules.computeAspects({ [1] = true }, 4, true)
+check(
+	"computeAspects wraps YELLOW behind block 1 to block 4 on loop tracks",
+	loopAspects[1] == "RED" and loopAspects[2] == "GREEN" and loopAspects[3] == "GREEN" and loopAspects[4] == "YELLOW"
+)
+
+check(
+	"targetSpeedForAspect scales RED=0, YELLOW=0.5x, GREEN=1x",
+	Rules.targetSpeedForAspect("RED", 60) == 0
+		and Rules.targetSpeedForAspect("YELLOW", 60) == 30
+		and Rules.targetSpeedForAspect("GREEN", 60) == 60
+		and Rules.blockAspectToSignalAspect("RED") == "STOP"
+		and Rules.blockAspectToSignalAspect("YELLOW") == "CAUTION"
+		and Rules.blockAspectToSignalAspect("GREEN") == "CLEAR"
+)
+
+-- Two-train follow scenario on a 400-stud corridor (4 x 100-stud blocks)
+do
+	local polyLen = 400
+	local bLen = 100
+	local leadFront = 240 -- Lead train rear at ~212 (occupies block 3), stationary ahead
+	local leadTail = leadFront - Rules.CAR_SPACING
+	local followFront = 50
+	local followSpeed = 40
+	local overlapped = false
+	for _ = 1, 150 do
+		local occ = {}
+		occ[Rules.blockIndexForDistance(polyLen, bLen, leadTail)] = true
+		occ[Rules.blockIndexForDistance(polyLen, bLen, leadFront)] = true
+		local aspects = Rules.computeAspects(occ, 4, false)
+		local myB = Rules.blockIndexForDistance(polyLen, bLen, followFront)
+		local nextB = math.min(4, myB + 1)
+		local myAspect = aspects[myB]
+		local stopTarget = if occ[nextB] then ((nextB - 1) * bLen - Rules.STOP_MARGIN) else polyLen
+		local maxSpd = Rules.targetSpeedForAspect(myAspect, 56)
+		followFront, followSpeed = Rules.stepKinematics(
+			followFront,
+			followSpeed,
+			stopTarget,
+			0.1,
+			math.max(maxSpd, 10),
+			Rules.TRAIN_PROFILES.Commuter
+		)
+		if followFront >= leadTail then
+			overlapped = true
+			break
+		end
+	end
+	check(
+		"two-train follow brakes at block boundary before RED block and never overlaps lead train",
+		not overlapped and followFront < 200 and followSpeed <= 0.1
+	)
+end
+
+-- R2: Headway spacing hold extension when gap ahead shrinks
+check(
+	"headwayHoldSeconds leaves dwell unchanged when gap >= idealGap or idealGap <= 0",
+	Rules.headwayHoldSeconds(200, 160, 6) == 6
+		and Rules.headwayHoldSeconds(160, 160, 6) == 6
+		and Rules.headwayHoldSeconds(20, 0, 6) == 6
+)
+local shortGapHold = Rules.headwayHoldSeconds(40, 160, 6)
+local zeroGapHold = Rules.headwayHoldSeconds(0, 160, 6)
+check(
+	"headwayHoldSeconds extends dwell monotonically when train ahead is close",
+	shortGapHold > 6 and zeroGapHold > shortGapHold and zeroGapHold == 12
+)
+
+-- R5: Freight truck demand relief factor clamped to [0, 0.4]
+check(
+	"freightTruckRelief handles zero, negative, NaN, linear scaling, and 0.4 clamp",
+	Rules.freightTruckRelief(0) == 0
+		and Rules.freightTruckRelief(-2) == 0
+		and Rules.freightTruckRelief(0 / 0) == 0
+		and math.abs(Rules.freightTruckRelief(2) - 0.2) < 1e-6
+		and math.abs(Rules.freightTruckRelief(10) - 0.4) < 1e-6
+)
+
+local coverage, reduction = Rules.transitImpact(200, 100, 0, 20, 20, 0.35)
+local _, between = Rules.transitImpact(200, 100, 0, 0, 20, 0.35)
+local _, saturated = Rules.transitImpact(200, 500, 500, 500, 500, 0.35)
+local _, empty = Rules.transitImpact(0, 0, 0, 10, 10, 0.35)
+check(
+	"Rail coverage and riders give continuous, capped relief without counting boardings twice",
+	coverage == 50 and math.abs(reduction - 0.095) < 0.0001 and reduction == between and saturated == 0.5 and empty == 0
+)
+local served = Rules.servedStationKeys({
+	{ key = "A", kind = "SmallHalt" },
+	{ key = "B", kind = "SmallHalt" },
+	{ key = "C", kind = "ThroughStation" },
+	{ key = "D", kind = "SmallHalt" },
+}, "EXPRESS")
+check("Express coverage excludes skipped stops", served.A and not served.B and served.C and served.D)
+local more, zero = Rules.computeStationBoarding(200, 2, 4, true, false, 1.5, true)
+local fewer = Rules.computeStationBoarding(200, 2, 4, false, false, 0.5, false)
+check(
+	"District policy and transit budget change boarding and suppress fares",
+	more > stdRiders and zero == 0 and fewer < stdRiders
+)
+local onTimeRiders, onTimeRev = Rules.computeStationBoarding(200, 2, 4, false, false, 1, false, 0)
+local lateRiders, lateRev = Rules.computeStationBoarding(200, 2, 4, false, false, 1, false, 30)
+check(
+	"Schedule delay reduces station boarding and fare revenue smoothly",
+	onTimeRiders == stdRiders and onTimeRev == stdRev and lateRiders < onTimeRiders and lateRev < onTimeRev
+)
+
+local platforms = {
+	{ key = "A", name = "West", kind = "SmallHalt", distance = 25 },
+	{ key = "B", name = "Birch", kind = "SmallHalt", distance = 165 },
+	{ key = "C", name = "East", kind = "ThroughStation", distance = 305 },
+}
+local localCalls = Rules.stationCalls(platforms, "LOCAL", 25, 1, true, 20, 5, 4)
+local expressCalls = Rules.stationCalls(platforms, "EXPRESS", 26, 1, false, 20, 5, 0)
+local inbound = Rules.stationCalls(platforms, "LOCAL", 160, -1, false, 20, 5, 0)
+check(
+	"LED boards use route distance, dwell and true direction",
+	localCalls.A.atBerth
+		and localCalls.B.eta == 14
+		and localCalls.C.eta == 30
+		and localCalls.B.destination == "East"
+		and not expressCalls.A
+		and not expressCalls.B
+		and expressCalls.C.eta == 20
+		and inbound.A.destination == "West"
+		and not inbound.C
+		and not inbound.B
+)
+local boardCalls = {
+	{ id = "c", route = "Line 1 East", eta = 40, delayed = false, text = "Later" },
+	{ id = "a", route = "Line 2 West", eta = 5, delayed = false, text = "Other" },
+	{ id = "b", route = "Line 1 East", eta = 15, delayed = false, text = "Soon" },
+}
+local header, first, second = Rules.platformRows(boardCalls, 0, "closed")
+local otherHeader, otherFirst = Rules.platformRows(boardCalls, 5, "closed")
+check(
+	"LED rows page by line and direction, then sort arrivals",
+	first == "1st  Soon"
+		and second == "2nd  Later"
+		and header == "Line 1 East · Doors closed"
+		and otherHeader == "Line 2 West · Doors closed"
+		and otherFirst == "1st  Other"
+)
+-- NaN fail-closed signal aspect, Express ETA factor, NaN stationCalls guard, deterministic shared berth order
+check("resolveSignalAspect fails closed to STOP on NaN distance", Rules.resolveSignalAspect(0 / 0, 20, false) == "STOP")
+local nanCalls = Rules.stationCalls(platforms, "LOCAL", 0 / 0, 1, false, 20, 5, 0)
+check("stationCalls returns empty table on NaN distance", next(nanCalls) == nil)
+local fastExpressCalls = Rules.stationCalls(platforms, "EXPRESS", 26, 1, false, 20, 5, 0, 0.85)
+check(
+	"stationCalls averageSpeedFactor=0.85 gives faster or equal Express ETA than default 0.7",
+	fastExpressCalls.C ~= nil and expressCalls.C ~= nil and fastExpressCalls.C.eta <= expressCalls.C.eta
+)
+local berthAB = {
+	{ id = "1", route = "Line 1 East", eta = 0, delayed = false, text = "Now 1" },
+	{ id = "2", route = "Line 2 West", eta = 0, delayed = false, text = "Now 2" },
+}
+local berthBA = { berthAB[2], berthAB[1] }
+local hAB, r1AB, r2AB = Rules.platformRows(berthAB, 0, "open")
+local hBA, r1BA, r2BA = Rules.platformRows(berthBA, 0, "open")
+check(
+	"platformRows orders simultaneous berthed arrivals deterministically regardless of input order",
+	hAB == hBA and r1AB == r1BA and r2AB == r2BA and hAB == "Line 1 East · Doors open"
+)
+boardCalls[1].eta = 0
+local openHeader, boarding = Rules.platformRows(boardCalls, 5, "open")
+check(
+	"LED board prioritizes berthed service while doors are open",
+	openHeader == "Line 1 East · Doors open" and boarding == "1st  Later"
+)
+
+-- safeApproachSpeed, configurable turnaroundPause, and stationPassSpeedLimit
+local allApproachSafe = true
+for _, prof in Rules.TRAIN_PROFILES do
+	local safeV = Rules.safeApproachSpeed(prof.cruiseSpeed, 96, prof.brake)
+	if safeV <= 0 or safeV > prof.cruiseSpeed or Rules.stoppingDistance(safeV, prof.brake) > 96.01 then
+		allApproachSafe = false
+		break
+	end
+end
+check("safeApproachSpeed caps speed so stoppingDistance <= block length for all profiles", allApproachSafe)
+
+local turnPhase4, turnTimer4 = Rules.stepDwellPhase("Confirming", 0.1, 0.2, true, 0, 6, 4.0)
+local turnPhaseDef, turnTimerDef = Rules.stepDwellPhase("Confirming", 0.1, 0.2, true, 0, 6)
+check(
+	"stepDwellPhase honors optional turnaroundPause while preserving 2.0s default",
+	turnPhase4 == "Turnaround"
+		and math.abs(turnTimer4 - 4.0) < 1e-6
+		and turnPhaseDef == "Turnaround"
+		and math.abs(turnTimerDef - 2.0) < 1e-6
+)
+
+local expPassSmall = Rules.stationPassSpeedLimit("EXPRESS", "SmallHalt", false, 114)
+local expPassHub = Rules.stationPassSpeedLimit("EXPRESS", "ThroughStation", false, 114)
+local locPassSmall = Rules.stationPassSpeedLimit("LOCAL", "SmallHalt", false, 56)
+check(
+	"stationPassSpeedLimit restricts Express skips through SmallHalt to 60% cruise (68.4)",
+	math.abs(expPassSmall - 68.4) < 1e-4 and expPassHub == 114 and locPassSmall == 56
 )
 
 print(string.format("RailSimulationRules: %d checks passed", checks))

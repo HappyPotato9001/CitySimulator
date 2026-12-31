@@ -24,8 +24,12 @@ local MapService = require(script.Parent.MapService)
 
 local DistrictService = {}
 
+local BOUNDARY_TRANSPARENCY = 0.55
+
 local districts: { [string]: Types.DistrictData } = {}
 local cellToDistrict: { [Types.CellKey]: string } = {}
+local plateByKey: { [Types.CellKey]: BasePart } = {}
+local boundariesVisible = true
 local nextId = 1
 local activePaintId: string? = nil -- current district being painted (session)
 local activePaintByUser: { [number]: string } = {}
@@ -54,34 +58,64 @@ local function folder(): Folder
 	return f
 end
 
+local function districtColor(d: Types.DistrictData): Color3
+	return ServiceConfig.DISTRICT_COLORS[((d.colorIndex - 1) % #ServiceConfig.DISTRICT_COLORS) + 1]
+end
+
+local function updateBoundaryCell(key: Types.CellKey, x: number, z: number, d: Types.DistrictData?)
+	local existing = plateByKey[key]
+	if not d then
+		if existing then
+			existing:Destroy()
+			plateByKey[key] = nil
+		end
+		return
+	end
+	local color = districtColor(d)
+	if existing and existing.Parent then
+		existing.Name = d.id
+		existing.Color = color
+		existing.Transparency = if boundariesVisible then BOUNDARY_TRANSPARENCY else 1
+		existing:SetAttribute("DistrictId", d.id)
+		local edge = existing:FindFirstChild("DistrictEdge")
+		if edge and edge:IsA("SelectionBox") then
+			edge.Color3 = color
+		end
+		return
+	end
+	local f = folder()
+	local plate = Instance.new("Part")
+	plate.Name = d.id
+	plate.Anchored = true
+	plate.CanCollide = false
+	plate.CanQuery = false
+	plate.CastShadow = false
+	plate.Material = Enum.Material.SmoothPlastic
+	plate.Color = color
+	plate.Transparency = if boundariesVisible then BOUNDARY_TRANSPARENCY else 1
+	plate.Size = Vector3.new(Config.GRID_SIZE * 0.95, 0.12, Config.GRID_SIZE * 0.95)
+	plate.Position = GridUtil.gridToWorld(x, z, Config.MAP_HEIGHT + 0.35)
+	plate:SetAttribute("DistrictId", d.id)
+	plate:SetAttribute("GridX", x)
+	plate:SetAttribute("GridZ", z)
+	plate.Parent = f
+	local edge = Instance.new("SelectionBox")
+	edge.Name = "DistrictEdge"
+	edge.Adornee = plate
+	edge.Color3 = color
+	edge.LineThickness = 0.04
+	edge.SurfaceTransparency = 1
+	edge.Parent = plate
+	plateByKey[key] = plate
+end
+
 local function rebuildBoundaries()
 	local f = folder()
 	f:ClearAllChildren()
+	table.clear(plateByKey)
 	for _, d in districts do
-		local color = ServiceConfig.DISTRICT_COLORS[((d.colorIndex - 1) % #ServiceConfig.DISTRICT_COLORS) + 1]
 		for _, cell in d.cells do
-			local plate = Instance.new("Part")
-			plate.Name = d.id
-			plate.Anchored = true
-			plate.CanCollide = false
-			plate.CanQuery = false
-			plate.CastShadow = false
-			plate.Material = Enum.Material.SmoothPlastic
-			plate.Color = color
-			plate.Transparency = 0.55
-			plate.Size = Vector3.new(Config.GRID_SIZE * 0.95, 0.12, Config.GRID_SIZE * 0.95)
-			plate.Position = GridUtil.gridToWorld(cell.x, cell.z, Config.MAP_HEIGHT + 0.35)
-			plate:SetAttribute("DistrictId", d.id)
-			plate:SetAttribute("GridX", cell.x)
-			plate:SetAttribute("GridZ", cell.z)
-			plate.Parent = f
-			local edge = Instance.new("SelectionBox")
-			edge.Name = "DistrictEdge"
-			edge.Adornee = plate
-			edge.Color3 = color
-			edge.LineThickness = 0.04
-			edge.SurfaceTransparency = 1
-			edge.Parent = plate
+			updateBoundaryCell(GridUtil.cellKey(cell.x, cell.z), cell.x, cell.z, d)
 		end
 	end
 end
@@ -123,18 +157,29 @@ end
 
 function DistrictService.createDistrict(name: string?, userId: number?): Types.ActionResult
 	local n = 0
-	for _ in districts do
+	local usedColors: { [number]: boolean } = {}
+	local paletteSize = #ServiceConfig.DISTRICT_COLORS
+	for _, existing in districts do
 		n += 1
+		local slot = ((existing.colorIndex - 1) % paletteSize) + 1
+		usedColors[slot] = true
 	end
 	if n >= ServiceConfig.MAX_DISTRICTS then
 		return { ok = false, message = "District limit reached" }
+	end
+	local colorIndex = n + 1
+	for i = 1, paletteSize do
+		if not usedColors[i] then
+			colorIndex = i
+			break
+		end
 	end
 	local id = string.format("dist%d", nextId)
 	nextId += 1
 	local data: Types.DistrictData = {
 		id = id,
 		name = if name and name ~= "" then name else ("District " .. tostring(n + 1)),
-		colorIndex = n + 1,
+		colorIndex = colorIndex,
 		cells = {},
 		policies = defaultPolicies(),
 	}
@@ -168,31 +213,59 @@ function DistrictService.renameDistrict(id: string, name: string): Types.ActionR
 	if not d then
 		return { ok = false, message = "Unknown district" }
 	end
-	local nameLength = if typeof(name) == "string" then utf8.len(name) else nil
-	if typeof(name) ~= "string" or not nameLength or nameLength < 1 or nameLength > 32 then
+	if typeof(name) ~= "string" then
 		return { ok = false, message = "Invalid name" }
 	end
-	d.name = name
+	local trimmed = string.match(name, "^%s*(.-)%s*$") or ""
+	local nameLength = utf8.len(trimmed)
+	if not nameLength or nameLength < 1 or nameLength > 32 then
+		return { ok = false, message = "Invalid name" }
+	end
+	d.name = trimmed
 	return { ok = true, message = "Renamed" }
 end
+
+local switches = {
+	EnergyConservation = true,
+	RecyclingPriority = true,
+	TransitPriority = true,
+	HeavyTrafficBan = true,
+	FreePublicTransit = true,
+	HighTechHousing = true,
+	ClearCurbParking = true,
+	DaytimeDeliveries = true,
+}
 
 function DistrictService.setPolicies(id: string, policies: any): Types.ActionResult
 	local d = districts[id]
 	if not d then
 		return { ok = false, message = "Unknown district" }
 	end
-	if typeof(policies) ~= "table" then
+	if typeof(policies) ~= "table" or not next(policies) then
 		return { ok = false, message = "Invalid policies" }
+	end
+	-- Validate the entire patch before changing a single district field.
+	for key, value in policies do
+		if key == "ResTaxAdj" or key == "ComTaxAdj" or key == "IndTaxAdj" then
+			if
+				typeof(value) ~= "number"
+				or value % 1 ~= 0
+				or value < ServiceConfig.TAX_POLICY_MIN
+				or value > ServiceConfig.TAX_POLICY_MAX
+			then
+				return { ok = false, message = "Invalid district tax adjustment" }
+			end
+		elseif key == "ArchTheme" then
+			if typeof(value) ~= "string" or not require(ReplicatedStorage.Shared.VisualConfig).ARCH_THEMES[value] then
+				return { ok = false, message = "Unknown district theme" }
+			end
+		elseif not switches[key] or typeof(value) ~= "boolean" then
+			return { ok = false, message = "Unknown policy or invalid value" }
+		end
 	end
 	if policies.ClearCurbParking ~= nil or policies.DaytimeDeliveries ~= nil then
 		if not ReleaseConfig.ENABLE_LOCAL_ECONOMY then
 			return { ok = false, message = "Local district policies are disabled" }
-		end
-		if
-			(policies.ClearCurbParking ~= nil and typeof(policies.ClearCurbParking) ~= "boolean")
-			or (policies.DaytimeDeliveries ~= nil and typeof(policies.DaytimeDeliveries) ~= "boolean")
-		then
-			return { ok = false, message = "Invalid local district policy" }
 		end
 		if policies.ClearCurbParking ~= nil then
 			d.policies.ClearCurbParking = if policies.ClearCurbParking then true else nil
@@ -224,6 +297,11 @@ function DistrictService.setPolicies(id: string, policies: any): Types.ActionRes
 	end
 	if typeof(policies.TransitPriority) == "boolean" then
 		d.policies.TransitPriority = policies.TransitPriority
+	end
+	for _, key in { "HeavyTrafficBan", "FreePublicTransit", "HighTechHousing" } do
+		if policies[key] ~= nil then
+			d.policies[key] = if policies[key] then true else nil
+		end
 	end
 	if typeof(policies.ArchTheme) == "string" then
 		local VisualConfig = require(ReplicatedStorage.Shared.VisualConfig)
@@ -278,9 +356,9 @@ function DistrictService.paintCells(
 					end
 				end
 				cellToDistrict[key] = nil
+				updateBoundaryCell(key, x, z, nil)
 			end
 		end
-		rebuildBoundaries()
 		return { ok = true, message = "Cells cleared" }
 	end
 
@@ -315,10 +393,10 @@ function DistrictService.paintCells(
 		if cellToDistrict[key] ~= id then
 			cellToDistrict[key] = id
 			table.insert(d.cells, { x = x, z = z })
+			updateBoundaryCell(key, x, z, d)
 			added += 1
 		end
 	end
-	rebuildBoundaries()
 	return { ok = true, message = string.format("Painted %d cells", added), cellsPlaced = added }
 end
 
@@ -328,7 +406,9 @@ function DistrictService.deleteDistrict(id: string): Types.ActionResult
 		return { ok = false, message = "Unknown district" }
 	end
 	for _, cell in d.cells do
-		cellToDistrict[GridUtil.cellKey(cell.x, cell.z)] = nil
+		local key = GridUtil.cellKey(cell.x, cell.z)
+		cellToDistrict[key] = nil
+		updateBoundaryCell(key, cell.x, cell.z, nil)
 	end
 	districts[id] = nil
 	if activePaintId == id then
@@ -339,7 +419,6 @@ function DistrictService.deleteDistrict(id: string): Types.ActionResult
 			activePaintByUser[userId] = nil
 		end
 	end
-	rebuildBoundaries()
 	return { ok = true, message = "District deleted" }
 end
 
@@ -377,7 +456,8 @@ function DistrictService.getRecyclingPriorityBonus(): number
 	local bonus = 0
 	for _, d in districts do
 		if d.policies.RecyclingPriority and #d.cells > 0 then
-			bonus += 0.08
+			-- Scale full 0.08 district bonus smoothly up to 25 painted cells
+			bonus += 0.08 * math.min(1, #d.cells / 25)
 		end
 	end
 	return math.min(0.35, bonus)
@@ -443,6 +523,9 @@ function DistrictService.restoreDistricts(list: { Types.DistrictData }?)
 			pol.EnergyConservation = raw.policies.EnergyConservation == true
 			pol.RecyclingPriority = raw.policies.RecyclingPriority == true
 			pol.TransitPriority = raw.policies.TransitPriority == true
+			pol.HeavyTrafficBan = if raw.policies.HeavyTrafficBan == true then true else nil
+			pol.FreePublicTransit = if raw.policies.FreePublicTransit == true then true else nil
+			pol.HighTechHousing = if raw.policies.HighTechHousing == true then true else nil
 			pol.ClearCurbParking = if raw.policies.ClearCurbParking == true then true else nil
 			pol.DaytimeDeliveries = if raw.policies.DaytimeDeliveries == true then true else nil
 			if typeof(raw.policies.ArchTheme) == "string" then
@@ -474,9 +557,10 @@ function DistrictService.clearAll()
 end
 
 function DistrictService.setBoundariesVisible(visible: boolean)
+	boundariesVisible = visible == true
 	for _, p in folder():GetChildren() do
 		if p:IsA("BasePart") then
-			p.Transparency = if visible then 0.72 else 1
+			p.Transparency = if boundariesVisible then BOUNDARY_TRANSPARENCY else 1
 		end
 	end
 end

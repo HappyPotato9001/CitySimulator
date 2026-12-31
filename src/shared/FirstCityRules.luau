@@ -127,8 +127,10 @@ function FirstCityRules.nextHint(s: {
 		return "Start by dragging a Local Road across open terrain from the Roads dock."
 	elseif s.zones <= 0 or s.homes <= 0 then
 		return "Paint Residential lots beside your road so the first homes move in."
-	elseif s.powerMissing > 0 or s.waterMissing > 0 then
-		return "Connect a Power Plant / Water Tower and link buildings with conduits."
+	elseif s.powerMissing > 0 then
+		return "Place a Power Plant and link unpowered buildings with Power Lines."
+	elseif s.waterMissing > 0 then
+		return "Place a Water Tower and connect unwatered buildings with Water Pipes."
 	elseif s.population >= 25 and s.civicCount <= 0 then
 		return "Place a Clinic or Elementary School from Services to lift city happiness."
 	elseif s.devPointsAvailable > 0 then

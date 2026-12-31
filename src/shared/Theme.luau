@@ -1,7 +1,7 @@
 --!strict
 --[[
 	City-management design system.
-	Dark charcoal / slate, muted blue accent, restrained status colors.
+	Harbor navy surfaces with sea-glass actions and warm status colors.
 ]]
 
 local Theme = {}
@@ -10,29 +10,31 @@ local Theme = {}
 -- Colors
 ----------------------------------------------------------------------
 Theme.Colors = {
-	bg = Color3.fromRGB(15, 19, 25),
-	bgElevated = Color3.fromRGB(22, 27, 36),
-	bgPanel = Color3.fromRGB(26, 32, 42),
-	bgAlt = Color3.fromRGB(33, 41, 54),
-	bgHover = Color3.fromRGB(43, 52, 68),
-	bgActive = Color3.fromRGB(44, 102, 158),
-	bgDisabled = Color3.fromRGB(34, 38, 46),
+	bg = Color3.fromRGB(9, 18, 32),
+	bgElevated = Color3.fromRGB(15, 29, 48),
+	bgPanel = Color3.fromRGB(22, 39, 61),
+	bgAlt = Color3.fromRGB(31, 52, 76),
+	bgHover = Color3.fromRGB(43, 70, 97),
+	bgActive = Color3.fromRGB(19, 78, 91),
+	bgDisabled = Color3.fromRGB(29, 42, 59),
 
-	stroke = Color3.fromRGB(54, 66, 84),
-	strokeStrong = Color3.fromRGB(82, 98, 122),
+	stroke = Color3.fromRGB(55, 79, 104),
+	strokeStrong = Color3.fromRGB(82, 111, 137),
 
-	accent = Color3.fromRGB(64, 158, 224),
-	accentSoft = Color3.fromRGB(34, 92, 134),
-	accentMuted = Color3.fromRGB(92, 138, 182),
+	accent = Color3.fromRGB(96, 232, 210),
+	accentHover = Color3.fromRGB(157, 248, 229),
+	accentSoft = Color3.fromRGB(25, 94, 106),
+	accentMuted = Color3.fromRGB(137, 208, 219),
 
-	text = Color3.fromRGB(236, 240, 246),
-	textDim = Color3.fromRGB(177, 188, 200),
-	textMuted = Color3.fromRGB(147, 160, 175),
+	text = Color3.fromRGB(242, 248, 255),
+	textDim = Color3.fromRGB(188, 206, 224),
+	textMuted = Color3.fromRGB(151, 175, 197),
 
-	success = Color3.fromRGB(70, 180, 115),
-	warning = Color3.fromRGB(210, 160, 60),
-	danger = Color3.fromRGB(210, 72, 72),
-	info = Color3.fromRGB(88, 155, 210),
+	success = Color3.fromRGB(110, 228, 167),
+	warning = Color3.fromRGB(255, 200, 106),
+	danger = Color3.fromRGB(255, 135, 132),
+	dangerHover = Color3.fromRGB(255, 168, 156),
+	info = Color3.fromRGB(128, 194, 255),
 
 	zoneRes = Color3.fromRGB(64, 168, 96),
 	zoneCom = Color3.fromRGB(64, 120, 210),
@@ -118,9 +120,9 @@ Theme.Space = {
 }
 
 Theme.Radius = {
-	sm = 6,
-	md = 10,
-	lg = 14,
+	sm = 8,
+	md = 12,
+	lg = 18,
 	pill = 999,
 }
 

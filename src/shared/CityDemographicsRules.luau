@@ -1,6 +1,6 @@
 --!strict
 --[[
-	Pure Cities: Skylines 2-inspired Citizen Demographics, Education Strata,
+	Pure Citizen Demographics, Education Strata,
 	Household Wealth, Building Rent Pressure / Efficiency, and Production Balance rules.
 	Zero Roblox APIs so Lune can test directly.
 ]]
@@ -174,7 +174,8 @@ function CityDemographicsRules.computeBuildingRentStatus(
 	taxRate: number?,
 	activityMult: number?,
 	occupied: number?,
-	capacity: number?
+	capacity: number?,
+	pollutionScore: number?
 ): BuildingRentStatus
 	local lv = math.clamp(cleanNum(landValue, 50), 0, 100)
 	local lvl = math.clamp(math.floor(cleanNum(level, 1)), 1, 5)
@@ -183,6 +184,7 @@ function CityDemographicsRules.computeBuildingRentStatus(
 	local occ = math.max(0, cleanNum(occupied, 0))
 	local cap = math.max(0, cleanNum(capacity, 0))
 	local occRatio = if cap > 0 then math.clamp(occ / cap, 0, 1) else 1
+	local pollution = if pollutionScore ~= nil then cleanNum(pollutionScore, 0) else 0
 
 	local rentPressure = lv * 0.6 + tax * 2.5 - (lvl - 1) * 8
 	local rentLabel: RentLabel = if rentPressure >= 68 then "High" elseif rentPressure >= 36 then "Fair" else "Low"
@@ -193,6 +195,8 @@ function CityDemographicsRules.computeBuildingRentStatus(
 		elseif act < 0.7 then "Connect power, water, and sewage to raise efficiency"
 		elseif rentLabel == "High" then "High rent/taxes slowing level-up — lower tax or improve services"
 		elseif lv < lvl * 18 then string.format("Raise land value above %d with parks or civic services", lvl * 18)
+		elseif pollution >= 0.4 then "High local pollution — separate industry or add parks/trees"
+		elseif occRatio < 0.35 then "Low occupancy — attract more residents or jobs before leveling up"
 		else "Conditions healthy — building is progressing toward next level"
 
 	return {
@@ -208,7 +212,8 @@ function CityDemographicsRules.computeProductionBalance(produced: number?, consu
 	local net = prod - cons
 	local denom = math.max(1, prod + cons)
 	local ratio01 = math.clamp(prod / denom, 0, 1)
-	local status: BalanceStatus = if net > 0 then "Surplus" elseif net < 0 then "Deficit" else "Balanced"
+	local eps = math.max(0.5, denom * 0.01)
+	local status: BalanceStatus = if net > eps then "Surplus" elseif net < -eps then "Deficit" else "Balanced"
 	return {
 		status = status,
 		ratio01 = ratio01,

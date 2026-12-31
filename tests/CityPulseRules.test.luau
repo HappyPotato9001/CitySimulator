@@ -62,4 +62,88 @@ local nanFeed = Rules.generateFeed({
 })
 check("NaN snapshot fields sanitize cleanly", #nanFeed >= 1)
 
+check(
+	"infoViewForTag maps CS2 hashtags to matching Info Views",
+	Rules.infoViewForTag("#Power") == "Power"
+		and Rules.infoViewForTag("#Water") == "Water"
+		and Rules.infoViewForTag("#Utilities") == "Sewage"
+		and Rules.infoViewForTag("#Traffic") == "Traffic"
+		and Rules.infoViewForTag("#Rail") == "Traffic"
+		and Rules.infoViewForTag("#Taxes") == "LandValue"
+		and Rules.infoViewForTag("#Explore") == nil
+)
+check(
+	"outageFeed attaches click-to-view InfoViewIds on #Power and #Water posts",
+	outageFeed[1].infoViewId == "Power" and outageFeed[2].infoViewId == "Water"
+)
+
+check("#Clean maps to Waste Info View", Rules.infoViewForTag("#Clean") == "Waste")
+local cleanFeed = Rules.generateFeed({
+	population = 50,
+	happiness = 60,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	cleanliness = 90,
+}, 6)
+local sawCleanWaste = false
+for _, post in cleanFeed do
+	if post.tag == "#Clean" and post.infoViewId == "Waste" then
+		sawCleanWaste = true
+	end
+end
+check("#Clean post carries Waste infoViewId", sawCleanWaste)
+
+local urgentFeed = Rules.generateFeed({
+	population = 80,
+	powerServed = 20,
+	waterServed = 20,
+	sewageServed = 20,
+	congestion = 85,
+	devPointsAvailable = 2,
+}, 4)
+local allWarnings = #urgentFeed == 4
+for _, post in urgentFeed do
+	if post.mood ~= "warning" then
+		allWarnings = false
+	end
+end
+check("dev_points never crowds out 4 active urgent warnings", allWarnings)
+
+local autumnFeed = Rules.generateFeed({
+	population = 50,
+	happiness = 60,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	seasonId = "Autumn",
+	temperatureC = 11,
+	weatherId = "Clear",
+}, 6)
+local sawAutumn = false
+for _, post in autumnFeed do
+	if post.id == "autumn_leaves" and post.tag == "#Autumn" then
+		sawAutumn = true
+	end
+end
+check("Autumn season emits dedicated #Autumn chatter", sawAutumn)
+
+local springFeed = Rules.generateFeed({
+	population = 50,
+	happiness = 60,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	seasonId = "Spring",
+	temperatureC = 16,
+	weatherId = "Clear",
+}, 6)
+local sawSpring = false
+for _, post in springFeed do
+	if post.id == "spring_bloom" and post.tag == "#Spring" then
+		sawSpring = true
+	end
+end
+check("Spring season emits dedicated #Spring chatter", sawSpring)
+
 print(string.format("CityPulseRules: %d checks passed", checks))

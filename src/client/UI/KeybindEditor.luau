@@ -79,7 +79,7 @@ function KeybindEditor.mount(parent: Frame): (boolean) -> ()
 	local native = Components.label(
 		rows,
 		"RobloxControls",
-		"Roblox controls · WASD moves your avatar or car. Space jumps or brakes.",
+		"Roblox controls · WASD moves your avatar or vehicle. Space jumps on foot or climbs in aircraft. F enters or exits vehicles.",
 		UDim2.new(1, -12, 0, 54)
 	)
 	native.LayoutOrder = #Keybinds.definitions + 1
@@ -109,6 +109,11 @@ function KeybindEditor.mount(parent: Frame): (boolean) -> ()
 		end
 		local key = input.KeyCode
 		if key == Enum.KeyCode.None or key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.RightControl then
+			return
+		end
+		if key == Enum.KeyCode.Escape then
+			setOpen(true)
+			refresh("Rebind cancelled.")
 			return
 		end
 		local ok, reason = Keybinds.set(id, key, Keybinds.controlDown())

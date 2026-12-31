@@ -490,6 +490,25 @@ local function isCornerTransition(
 	return false
 end
 
+-- Vans keep their district delivery-hour rules. Only heavy through trucks
+-- divert, and a business can still receive its own delivery on the last cell.
+local function freightAllowed(key: Types.CellKey): boolean
+	local DistrictService = require(script.Parent.DistrictService)
+	local districtId = DistrictService.getDistrictIdAtKey(key)
+	local district = if districtId then DistrictService.getDistrict(districtId) else nil
+	local districtBan = district ~= nil and district.policies.HeavyTrafficBan == true
+	local cityBan = require(script.Parent.EconomicPolicyService).isPolicyActive("heavy_traffic_ban")
+	if not cityBan and not districtBan then
+		return true
+	end
+	local x, z = GridUtil.parseKey(key)
+	return require(ReplicatedStorage.Shared.CityDevelopmentRules).freightAllowed(
+		RoadService.getRoadType(x, z),
+		cityBan,
+		districtBan
+	)
+end
+
 local function stepVehicle(v: VehicleRecord, dt: number)
 	if v.status == "Done" then
 		destroyVehicle(v, false)
@@ -550,12 +569,22 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 	local approach = v.route[v.routeIndex - 1]
 	local turnRestricted = ReleaseConfig.ENABLE_JUNCTION_RULES and not RoadNetworkService.canTurn(approach, cur, nxt)
 	local freightLinkClosed = access ~= nil and not table.find(RoadNetworkService.getNeighbors(cur), nxt)
-	if not RoadService.hasRoad(cx, cz) or not RoadService.hasRoad(nx, nz) or freightLinkClosed or turnRestricted then
+	local truck = v.category == "Truck"
+	local truckRestricted = truck and nxt ~= v.destinationKey and not freightAllowed(nxt)
+	if
+		not RoadService.hasRoad(cx, cz)
+		or not RoadService.hasRoad(nx, nz)
+		or freightLinkClosed
+		or turnRestricted
+		or truckRestricted
+	then
 		local destKey = v.destinationKey
 		local dx, dz = GridUtil.parseKey(destKey)
 		local reroutes = v.boundedReroutes or 0
-		local bounded = access ~= nil or turnRestricted == true
-		local alt = if not bounded or reroutes < 3 then RoadNetworkService.findPath(cx, cz, dx, dz, approach) else nil
+		local bounded = access ~= nil or turnRestricted == true or truck
+		local alt = if not bounded or reroutes < 3
+			then RoadNetworkService.findPath(cx, cz, dx, dz, approach, if truck then freightAllowed else nil)
+			else nil
 		if alt and #alt >= 2 and RoadService.hasRoad(cx, cz) then
 			if turnRestricted then
 				turnDetours += 1
@@ -769,7 +798,7 @@ local function tryTrip(origin: Types.BuildingData, dest: Types.BuildingData, kin
 	if dist < TrafficConfig.MIN_TRIP_DISTANCE_CELLS then
 		return false
 	end
-	local path = RoadNetworkService.findPath(ox, oz, dx, dz)
+	local path = RoadNetworkService.findPath(ox, oz, dx, dz, nil, if kind == "freight" then freightAllowed else nil)
 	if not path or #path < 2 then
 		failedTrips += 1
 		return false
@@ -778,7 +807,11 @@ local function tryTrip(origin: Types.BuildingData, dest: Types.BuildingData, kin
 	return id ~= nil
 end
 
-function TrafficSimulationService.generateTrips(agg: Types.CityAggregates, transitServedHint: number?)
+function TrafficSimulationService.generateTrips(
+	agg: Types.CityAggregates,
+	transitServedHint: number?,
+	transitReduction: number?
+)
 	pathfindBudget = TrafficConfig.MAX_PATHFINDS_PER_TICK
 	if countVehicles() >= TrafficConfig.MAX_ACTIVE_VEHICLES then
 		return
@@ -790,14 +823,23 @@ function TrafficSimulationService.generateTrips(agg: Types.CityAggregates, trans
 	local indJobs = agg.industrialJobsFilled
 
 	local reduction = 0
-	if transitServedHint and transitServedHint > 0 then
+	if transitReduction then
+		reduction = math.clamp(transitReduction, 0, 0.5)
+	elseif transitServedHint and transitServedHint > 0 then
 		reduction = math.min(0.5, transitServedHint * TrafficConfig.TRANSIT_DEMAND_REDUCTION / math.max(pop, 1))
+	end
+	local freightRelief = 0
+	local okRailSim, RailSimulationService = pcall(function()
+		return require(script.Parent.RailSimulationService)
+	end)
+	if okRailSim and RailSimulationService and RailSimulationService.getFreightRelief then
+		freightRelief = math.clamp(RailSimulationService.getFreightRelief(), 0, 0.4)
 	end
 
 	local want = math.floor(
 		(pop / 100) * TrafficConfig.TRIPS_PER_100_RESIDENTS * (1 - reduction)
 			+ (comJobs / 100) * TrafficConfig.TRIPS_PER_100_COM_JOBS
-			+ (indJobs / 100) * TrafficConfig.TRIPS_PER_100_IND_JOBS
+			+ (indJobs / 100) * TrafficConfig.TRIPS_PER_100_IND_JOBS * (1 - freightRelief)
 	)
 	want = math.clamp(want, 0, TrafficConfig.MAX_TRIPS_PER_TICK)
 
@@ -830,7 +872,7 @@ function TrafficSimulationService.generateTrips(agg: Types.CityAggregates, trans
 			if a and b and tryTrip(a, b, "delivery") then
 				spawned += 1
 			end
-		elseif #dests.industrial > 0 and #dests.commercial > 0 then
+		elseif #dests.industrial > 0 and #dests.commercial > 0 and math.random() >= freightRelief then
 			local a, b = pick(dests.industrial), pick(dests.commercial)
 			if a and b and tryTrip(a, b, "freight") then
 				spawned += 1
@@ -902,6 +944,26 @@ function TrafficSimulationService.getStats(): Types.TrafficCityStats
 		transitOperatingCost = 0,
 		alerts = {},
 	}
+end
+
+-- Count vehicles that are actually held at each junction, once per snapshot.
+function TrafficSimulationService.junctionQueues(): { [string]: number }
+	local queues: { [string]: number } = {}
+	for _, vehicle in vehicles do
+		if vehicle.trafficWait then
+			local current = vehicle.route[vehicle.routeIndex]
+			local ahead = vehicle.route[vehicle.routeIndex + 1]
+			local key = if current
+					and vehicle.trafficWait == "Downstream full"
+					and RoadNetworkService.isIntersection(current)
+				then current
+				else ahead
+			if key and RoadNetworkService.isIntersection(key) then
+				queues[key] = (queues[key] or 0) + 1
+			end
+		end
+	end
+	return queues
 end
 
 function TrafficSimulationService.getStreetQueues(x: number?, z: number?): ({ string }, number, number)

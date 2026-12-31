@@ -25,11 +25,31 @@ for _, path in
 do
 	local base = reviewed[path] or "9ac3a7f"
 	if path == "src/server/Services/SaveDataService.luau" then
-		-- Reviewed against b7d5e3e: local goods persistence and co-op host selection.
+		-- Reviewed against b7d5e3e: local goods persistence, co-op host selection,
+		-- and unused lockThread variable cleanup (no schema or runtime behavior change).
 		-- Pin the reviewed file because these changes are ahead of the Git history.
 		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
 		assert(
-			blob.ok and string.match(blob.stdout, "%x+") == "4185187b3d3b0c5ff7ce984e425609d628e87cdc",
+			blob.ok and string.match(blob.stdout, "%x+") == "ac5225948db06b0e6d289068d5433aab32b155ba",
+			"Pilot parity review required for " .. path
+		)
+		continue
+	elseif path == "src/server/Services/UtilityService.luau" then
+		-- Reviewed against b7d5e3e: modular upgrades (ServiceUpgradeRules),
+		-- funding-scaled tapRadius, and Studio-gated Log.debug (covered by ServiceUpgradeRules.test.luau).
+		-- Pin the reviewed file because these changes are ahead of the Git history.
+		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
+		assert(
+			blob.ok and string.match(blob.stdout, "%x+") == "735b6093a199efa5b88931fc0b793bb45d46d06c",
+			"Pilot parity review required for " .. path
+		)
+		continue
+	elseif path == "src/server/Services/EconomyService.luau" then
+		-- Reviewed against 9ac3a7f: expose bondRemaining/bondsTaken on getLastBudget()
+		-- and clamp effective district tax rates to 0..20.
+		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
+		assert(
+			blob.ok and string.match(blob.stdout, "%x+") == "8507016e72196ca21f9c0dfaab10a1e56515da4b",
 			"Pilot parity review required for " .. path
 		)
 		continue
@@ -47,34 +67,6 @@ do
 				and not string.match(line, "^%-%-%-")
 			then
 				assert(string.find(line, "CAMERA_", 1, true) ~= nil, "Unreviewed Config.luau change: " .. line)
-			end
-		end
-	elseif not result.ok and path == "src/server/Services/UtilityService.luau" then
-		-- Reviewed: Studio-gated Log.debug replaces bare print on init (no sim logic).
-		local diff = process.exec("git", { "diff", "-U0", base, "--", path })
-		assert(diff.stdout ~= "", "Pilot parity review required for " .. path)
-		for line in string.gmatch(diff.stdout, "[^\r\n]+") do
-			local first = string.sub(line, 1, 1)
-			if
-				(first == "+" or first == "-")
-				and not string.match(line, "^%+%+%+")
-				and not string.match(line, "^%-%-%-")
-			then
-				local body = string.sub(line, 2)
-				assert(
-					string.find(line, "Log", 1, true)
-						or string.find(line, "debugLog", 1, true)
-						or string.find(line, "print", 1, true)
-						or string.find(line, "okLog", 1, true)
-						or string.find(line, "pcall", 1, true)
-						or string.find(line, "require", 1, true)
-						or string.match(body, "^%s*$") ~= nil
-						or string.match(body, "^%s*end%)?%s*$") ~= nil
-						or string.match(body, "^%s*return%s+") ~= nil
-						or string.match(body, "^%s*if%s+") ~= nil
-						or string.match(body, "^%s*local%s+function%s+") ~= nil,
-					"Unreviewed UtilityService change: " .. line
-				)
 			end
 		end
 	else

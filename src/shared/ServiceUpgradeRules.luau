@@ -271,6 +271,45 @@ local UPGRADES_BY_KIND: { [string]: { CivicUpgradeDef } } = {
 	},
 }
 
+-- Append consistent upkeep text to every civic upgrade description so civic
+-- and utility extensions disclose ongoing costs in the same format.
+for _, defs in UPGRADES_BY_KIND do
+	for _, def in defs do
+		def.description = string.format("%s +$%d daily upkeep at 100%% funding.", def.description, def.maintenanceDelta)
+	end
+end
+
+-- Utility extensions share the civic purchase lifecycle. Their output goes
+-- into the connected network, so neither slot creates disconnected coverage.
+local utilitySlots: { [string]: { any } } = {
+	SmallPowerPlant = { "Generator hall", "Solar canopy", 40, 20 },
+	LargePowerPlant = { "Turbine hall", "Heat recovery unit", 120, 65 },
+	Substation = { "Battery backup", "Solar inverter", 24, 12 },
+	WaterTower = { "Auxiliary cistern", "Rain collector", 32, 18 },
+	WaterPump = { "Pump annex", "Pressure tank", 60, 30 },
+	SewageOutlet = { "Settling basin", "Screening unit", 30, 15 },
+	SewagePlant = { "Treatment wing", "Oxygen compressor", 90, 55 },
+}
+for kind, slots in utilitySlots do
+	local defs: { CivicUpgradeDef } = {}
+	for i, slot in { "wing", "roof" } do
+		local amount = slots[i + 2] :: number
+		local upkeep = math.ceil(amount / 10)
+		table.insert(defs, {
+			id = kind .. "_" .. slot,
+			kind = kind,
+			name = slots[i] :: string,
+			description = string.format("+%d capacity, +$%d daily upkeep at 100%% funding.", amount, upkeep),
+			cost = 500 + amount * 55,
+			maintenanceDelta = upkeep,
+			capacityDelta = amount,
+			radiusDelta = 0,
+			slot = slot :: UpgradeSlot,
+		})
+	end
+	UPGRADES_BY_KIND[kind] = defs
+end
+
 function ServiceUpgradeRules.getForKind(kind: string): { CivicUpgradeDef }
 	local list = UPGRADES_BY_KIND[kind]
 	if not list then
@@ -308,14 +347,68 @@ function ServiceUpgradeRules.hasUpgrade(installed: { string }?, upgradeId: strin
 	return false
 end
 
-function ServiceUpgradeRules.computeBonuses(kind: string, installed: { string }?): UpgradeBonuses
+-- Saves store ownership, with a separate subset for paused modules.
+function ServiceUpgradeRules.normalize(kind: string, owned: any, disabled: any): ({ string }?, { string }?)
+	if typeof(owned) ~= "table" then
+		return nil, nil
+	end
+	local valid, paused = {}, {}
+	for _, def in UPGRADES_BY_KIND[kind] or {} do
+		if table.find(owned, def.id) then
+			table.insert(valid, def.id)
+			if typeof(disabled) == "table" and table.find(disabled, def.id) then
+				table.insert(paused, def.id)
+			end
+		end
+	end
+	return if #valid > 0 then valid else nil, if #paused > 0 then paused else nil
+end
+
+function ServiceUpgradeRules.plan(
+	kind: string,
+	owned: { string }?,
+	disabled: { string }?,
+	id: string,
+	enabled: boolean
+): (
+	{ upgrades: { string }, disabledUpgrades: { string }?, cost: number, message: string }?,
+	string?
+)
+	local def = ServiceUpgradeRules.getDef(kind, id)
+	if not def then
+		return nil, "Unavailable for this building"
+	end
+	local purchased = ServiceUpgradeRules.hasUpgrade(owned, id)
+	local active = purchased and not ServiceUpgradeRules.hasUpgrade(disabled, id)
+	if active == enabled then
+		return nil, if enabled then "Already enabled" else "Already inactive"
+	end
+	local updated = if owned then table.clone(owned) else {}
+	local paused = if disabled then table.clone(disabled) else {}
+	if not purchased then
+		table.insert(updated, id)
+	elseif enabled then
+		table.remove(paused, table.find(paused, id))
+	else
+		table.insert(paused, id)
+	end
+	return {
+		upgrades = updated,
+		disabledUpgrades = if #paused > 0 then paused else nil,
+		cost = if purchased then 0 else def.cost,
+		message = (if not purchased then "Installed " elseif enabled then "Enabled " else "Paused ") .. def.name,
+	},
+		nil
+end
+
+function ServiceUpgradeRules.computeBonuses(kind: string, installed: { string }?, disabled: { string }?): UpgradeBonuses
 	local radiusBonus = 0
 	local capacityBonus = 0
 	local maintenanceBonus = 0
 	if installed then
 		local seen: { [string]: boolean } = {}
 		for _, id in installed do
-			if not seen[id] then
+			if not seen[id] and not ServiceUpgradeRules.hasUpgrade(disabled, id) then
 				seen[id] = true
 				local def = ServiceUpgradeRules.getDef(kind, id)
 				if def then

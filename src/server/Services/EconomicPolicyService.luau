@@ -15,6 +15,7 @@ end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CityDevelopmentRules = require(ReplicatedStorage.Shared.CityDevelopmentRules)
+local Config = require(ReplicatedStorage.Shared.Config)
 local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local EconomyConfig = require(ReplicatedStorage.Shared.EconomyConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -60,11 +61,49 @@ function EconomicPolicyService.init(remoteMap: any?)
 end
 
 function EconomicPolicyService.setCurrentCityLevel(level: number)
-	currentCityLevel = math.clamp(math.floor(level), 1, #CityProgressionRules.LEVELS)
+	currentCityLevel = math.clamp(math.floor(level), grantedRank, #CityProgressionRules.LEVELS)
+end
+
+-- Gate only new construction. Restoring a pre-tree city must retain its assets.
+function EconomicPolicyService.checkConstruction(kind: string, elevation: number?): string?
+	local required = CityDevelopmentRules.requiredNode(kind, elevation)
+	if required and not unlockedNodes[required.id] then
+		return string.format(
+			"Unlock %s in Development → %s (%d DP)",
+			required.title,
+			required.branch,
+			required.costPoints
+		)
+	end
+	return nil
 end
 
 function EconomicPolicyService.getDevEffects(): CityDevelopmentRules.AggregatedEffects
 	return CityDevelopmentRules.aggregateEffects(unlockedNodes, activePolicies)
+end
+
+function EconomicPolicyService.isPolicyActive(policyId: string): boolean
+	return activePolicies[policyId] == true
+end
+
+function EconomicPolicyService.residentialPolicy(district: Types.DistrictData?): (number, number, number)
+	return CityDevelopmentRules.residentialPolicy(activePolicies, if district then district.policies else nil)
+end
+
+function EconomicPolicyService.setTaxRates(res: number, com: number, ind: number): (boolean, string?, Types.TaxRates?)
+	for _, rate in { res, com, ind } do
+		if
+			typeof(rate) ~= "number"
+			or rate ~= rate
+			or math.abs(rate) == math.huge
+			or rate % 1 ~= 0
+			or rate < Config.TAX_RATE_MIN
+			or rate > Config.TAX_RATE_MAX
+		then
+			return false, "Use whole percentages between 0 and 20", nil
+		end
+	end
+	return require(script.Parent.EconomyService).setTaxRates(res, com, ind)
 end
 
 function EconomicPolicyService.togglePolicy(policyId: string): Types.ActionResult
@@ -81,8 +120,7 @@ function EconomicPolicyService.togglePolicy(policyId: string): Types.ActionResul
 end
 
 function EconomicPolicyService.unlockDevelopmentNode(nodeId: string, cityLevel: number): Types.ActionResult
-	local lvl = math.max(currentCityLevel, cityLevel)
-	currentCityLevel = math.clamp(math.floor(lvl), 1, #CityProgressionRules.LEVELS)
+	EconomicPolicyService.setCurrentCityLevel(cityLevel)
 	local ok, reason = CityDevelopmentRules.canUnlock(nodeId, currentCityLevel, unlockedNodes)
 	if not ok then
 		return { ok = false, message = reason or "Cannot unlock development node" }
@@ -100,7 +138,7 @@ function EconomicPolicyService.checkRankUpGrant(
 	onGrant: (rank: number, amount: number, title: string) -> ()
 )
 	local lvl = math.clamp(math.floor(cityLevel), 1, #CityProgressionRules.LEVELS)
-	currentCityLevel = lvl
+	EconomicPolicyService.setCurrentCityLevel(lvl)
 	if lvl <= grantedRank then
 		return
 	end
@@ -365,7 +403,11 @@ function EconomicPolicyService.restoreState(raw: any)
 				end
 			end
 		end
-		if typeof(raw.grantedRank) == "number" then
+		if
+			typeof(raw.grantedRank) == "number"
+			and raw.grantedRank == raw.grantedRank
+			and math.abs(raw.grantedRank) ~= math.huge
+		then
 			grantedRank = math.clamp(math.floor(raw.grantedRank), 1, #CityProgressionRules.LEVELS)
 			currentCityLevel = grantedRank
 		end

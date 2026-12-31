@@ -18,6 +18,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local PlayerScaleRules = require(ReplicatedStorage.Shared.PlayerScaleRules)
 local Config = require(ReplicatedStorage.Shared.Config)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
+local RailSimulationRules = require(ReplicatedStorage.Shared.RailSimulationRules)
+local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local TrafficConfig = require(ReplicatedStorage.Shared.TrafficConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -61,6 +63,29 @@ local nextStopId = 1
 local nextRouteId = 1
 local lastPassengersServedTick = 0
 local lastOperatingCost = 0
+local railStops: { { x: number, z: number } } = {}
+local servedStops: { { x: number, z: number } } = {}
+local transitBudget = 1
+local function emptyStats()
+	return {
+		railPassengersServed = 0,
+		transitCoverage = 0,
+		trafficReduction = 0,
+		railStations = 0,
+		railWaiting = 0,
+		railLineCount = 0,
+	}
+end
+local stats = emptyStats()
+
+local function resetRidership()
+	lastPassengersServedTick = 0
+	lastOperatingCost = 0
+	transitBudget = 1
+	railStops = {}
+	servedStops = {}
+	stats = emptyStats()
+end
 
 local function transitFolder(): Folder
 	return MapService.getFolder(Config.FOLDER_TRANSIT)
@@ -239,8 +264,7 @@ function TransitService.init(_remoteMap: any?)
 	table.clear(routes)
 	nextStopId = 1
 	nextRouteId = 1
-	lastPassengersServedTick = 0
-	lastOperatingCost = 0
+	resetRidership()
 	debugLog("[TransitService] Ready (bus stops & routes)")
 end
 
@@ -403,6 +427,21 @@ function TransitService.createRoute(player: Player, stopIdList: any, name: any, 
 	if #ids > TrafficConfig.MAX_STOPS_PER_ROUTE then
 		return { ok = false, message = "Too many stops" }
 	end
+	local distinctStops: { [string]: boolean } = {}
+	local distinctCount = 0
+	for i, sid in ids do
+		if not distinctStops[sid] then
+			distinctStops[sid] = true
+			distinctCount += 1
+		end
+		local nextSid = ids[(i % #ids) + 1]
+		if sid == nextSid then
+			return { ok = false, message = "Route cannot repeat the same stop consecutively" }
+		end
+	end
+	if distinctCount < 2 then
+		return { ok = false, message = "Route needs at least 2 distinct stops" }
+	end
 
 	local count = if typeof(busCount) == "number" then math.floor(busCount) else TrafficConfig.DEFAULT_BUSES_PER_ROUTE
 	count = math.clamp(count, 1, TrafficConfig.MAX_BUSES_PER_ROUTE)
@@ -519,13 +558,12 @@ function TransitService.onRoadChanged()
 	end
 end
 
-local function estimateStopDemand(stop: BusStop): number
+local function estimateStopDemand(stop: BusStop, radius: number): number
 	local demand = TrafficConfig.PASSENGERS_PER_STOP_BASE
-	local r = TrafficConfig.PASSENGER_RADIUS_CELLS
 	for _, bld in BuildingService.getBuildings() do
 		local dx = math.abs(bld.x - stop.x)
 		local dz = math.abs(bld.z - stop.z)
-		if dx <= r and dz <= r and bld.operational then
+		if dx <= radius and dz <= radius and bld.operational then
 			if bld.zoneType == "Residential" then
 				demand += bld.occupied * TrafficConfig.PASSENGERS_PER_NEARBY_RESIDENT
 			elseif bld.zoneType == "Commercial" or bld.zoneType == "Industrial" then
@@ -543,13 +581,42 @@ function TransitService.simulationTick(): (number, number, number)
 	local tickets = 0
 	local served = 0
 
-	-- Update waiting at stops
-	local totalWaiting = 0
+	local DistrictService = require(script.Parent.DistrictService)
+	local cityFree = require(script.Parent.EconomicPolicyService).isPolicyActive("free_public_transit")
+	transitBudget = require(script.Parent.PublicServiceService).getBudgets().Transit or 1
+	local radius = math.round(TrafficConfig.PASSENGER_RADIUS_CELLS * math.sqrt(transitBudget))
+	local freeStops: { [string]: boolean } = {}
+	local activeStops: { [string]: boolean } = {}
 	for _, stop in stops do
-		local target = estimateStopDemand(stop)
+		local district = DistrictService.getDistrictAt(stop.x, stop.z)
+		local free = cityFree or (district ~= nil and district.policies.FreePublicTransit == true)
+		freeStops[stop.id] = free
+		local target = estimateStopDemand(stop, radius)
+		if free then
+			target *= 1.35
+		end
+		if district and district.policies.TransitPriority then
+			target *= 1.18
+		end
 		-- Approach target gradually
 		stop.waiting = math.clamp(stop.waiting * 0.7 + target * 0.3, 0, TrafficConfig.MAX_WAITING_PER_STOP)
-		totalWaiting += stop.waiting
+	end
+
+	-- Count how many valid route stop-visits share each stop so waiting queues
+	-- split cleanly across routes without double-counting or order bias.
+	local stopRouteCount: { [string]: number } = {}
+	local initialWaiting: { [string]: number } = {}
+	for sid, stop in stops do
+		initialWaiting[sid] = stop.waiting
+	end
+	for _, route in routes do
+		if route.valid then
+			for _, sid in route.stopIds do
+				if stops[sid] then
+					stopRouteCount[sid] = (stopRouteCount[sid] or 0) + 1
+				end
+			end
+		end
 	end
 
 	for _, route in routes do
@@ -559,30 +626,35 @@ function TransitService.simulationTick(): (number, number, number)
 
 			-- Board passengers onto active buses / mark served
 			local routeWaiting = 0
+			local paying = 0
 			for _, sid in route.stopIds do
 				local s = stops[sid]
 				if s then
-					routeWaiting += s.waiting
+					local slice = (initialWaiting[sid] or 0) / (stopRouteCount[sid] or 1)
+					routeWaiting += slice
+					if not freeStops[sid] then
+						paying += slice
+					end
+					activeStops[sid] = #route.activeBusIds > 0 or activeStops[sid] == true
 				end
 			end
-			local capacity = route.busCount * TrafficConfig.BUS_CAPACITY
-			local DistrictService = require(script.Parent.DistrictService)
-			local transitBoost = 1 + math.min(0.25, DistrictService.getTransitPriorityRoutesBonus() * 0.08)
-			local boarded = math.min(routeWaiting * 0.35 * transitBoost, capacity)
+			local capacity = #route.activeBusIds * TrafficConfig.BUS_CAPACITY * transitBudget
+			local boarded = math.min(routeWaiting * 0.35 * math.sqrt(transitBudget), capacity)
 			route.ridership = math.floor(boarded + 0.5)
 			served += route.ridership
 
-			-- Reduce waiting
-			local share = if #route.stopIds > 0 then boarded / #route.stopIds else 0
+			-- Reduce waiting proportionally to each route's own slice
+			local share = if routeWaiting > 0 then boarded / routeWaiting else 0
 			for _, sid in route.stopIds do
 				local s = stops[sid]
 				if s then
-					s.waiting = math.max(0, s.waiting - share)
+					local slice = (initialWaiting[sid] or 0) / (stopRouteCount[sid] or 1)
+					s.waiting = math.max(0, s.waiting - slice * share)
 				end
 			end
 
-			if TrafficConfig.TICKET_REVENUE_ENABLED then
-				tickets += route.ridership * TrafficConfig.TICKET_REVENUE_PER_PASSENGER
+			if TrafficConfig.TICKET_REVENUE_ENABLED and routeWaiting > 0 then
+				tickets += math.round(route.ridership * paying / routeWaiting) * TrafficConfig.TICKET_REVENUE_PER_PASSENGER
 			end
 
 			-- Respawn finished buses on next segment
@@ -619,9 +691,63 @@ function TransitService.simulationTick(): (number, number, number)
 		return n * TrafficConfig.BUS_STOP_MAINTENANCE
 	end)()
 
-	lastOperatingCost = operating
-	lastPassengersServedTick = served
-	return operating, tickets, served
+	for id, stop in stops do
+		if stop.model then
+			stop.model:SetAttribute("BusStopServed", activeStops[id] == true)
+			stop.model:SetAttribute("BusStopWaiting", math.round(stop.waiting))
+			stop.model:SetAttribute("BusStopRadius", radius)
+		end
+	end
+	local population = 0
+	for _, building in BuildingService.getBuildings() do
+		if building.zoneType == "Residential" then
+			population += building.occupied
+		end
+	end
+	local railBoarded, onboard = 0, 0
+	if ReleaseConfig.ENABLE_TRAINS then
+		local ok, rail = pcall(function()
+			return require(script.Parent.RailSimulationService).getTransitSnapshot(population, radius)
+		end)
+		if ok then
+			railStops = rail.stops
+			railBoarded = math.max(0, rail.boardings - stats.railPassengersServed)
+			onboard = rail.onboard
+			stats.railPassengersServed = rail.boardings
+			stats.railLineCount = rail.active
+			stats.railStations = #railStops
+			stats.railWaiting = rail.waiting
+		else
+			stats = emptyStats()
+			railStops = {}
+		end
+	end
+	servedStops = TransitService.getServedStops()
+	local covered = 0
+	for _, building in BuildingService.getBuildings() do
+		if
+			building.zoneType == "Residential"
+			and building.occupied > 0
+			and TransitService.hasStopNear(building.x, building.z, TrafficConfig.PASSENGER_RADIUS_CELLS)
+		then
+			covered += building.occupied
+		end
+	end
+	stats.transitCoverage, stats.trafficReduction = RailSimulationRules.transitImpact(
+		population,
+		covered,
+		served,
+		railBoarded,
+		onboard,
+		TrafficConfig.TRANSIT_DEMAND_REDUCTION
+	)
+	lastOperatingCost = operating * transitBudget
+	lastPassengersServedTick = served + railBoarded
+	return lastOperatingCost, tickets, lastPassengersServedTick
+end
+
+function TransitService.getTrafficReduction(): number
+	return stats.trafficReduction
 end
 
 export type CitizenBusLeg = {
@@ -706,6 +832,16 @@ function TransitService.getRouteInfos(): { Types.BusRouteInfo }
 				waiting += s.waiting
 			end
 		end
+		local activeCount = #route.activeBusIds
+		local capacity = math.floor(activeCount * TrafficConfig.BUS_CAPACITY * transitBudget + 0.5)
+		local headwaySeconds: number? = nil
+		if route.valid and activeCount > 0 and #route.pathSegments > 0 then
+			local cycleSeconds = 0
+			for _, path in route.pathSegments do
+				cycleSeconds += math.max(0, #path - 1) * Config.GRID_SIZE / 18 + TrafficConfig.BUS_DWELL_SECONDS
+			end
+			headwaySeconds = math.max(1, math.round(cycleSeconds / activeCount))
+		end
 		table.insert(list, {
 			id = route.id,
 			name = route.name,
@@ -714,8 +850,10 @@ function TransitService.getRouteInfos(): { Types.BusRouteInfo }
 			valid = route.valid,
 			status = route.status,
 			ridership = route.ridership,
-			activeBuses = #route.activeBusIds,
+			activeBuses = activeCount,
 			waiting = math.floor(waiting + 0.5),
+			capacity = capacity,
+			headwaySeconds = headwaySeconds,
 		})
 	end
 	table.sort(list, function(a, b)
@@ -724,10 +862,10 @@ function TransitService.getRouteInfos(): { Types.BusRouteInfo }
 	return list
 end
 
-function TransitService.getStatsExtras(): (number, number, number, number)
+function TransitService.getStatsExtras(): (number, number, number, number, typeof(stats))
 	-- activeRoutes, waiting, operatingCost, passengersThisTick
-	local active = 0
-	local waiting = 0
+	local active = stats.railLineCount
+	local waiting = stats.railWaiting
 	for _, route in routes do
 		if route.valid then
 			active += 1
@@ -736,7 +874,7 @@ function TransitService.getStatsExtras(): (number, number, number, number)
 	for _, stop in stops do
 		waiting += stop.waiting
 	end
-	return active, math.floor(waiting + 0.5), lastOperatingCost, lastPassengersServedTick
+	return active, math.floor(waiting + 0.5), lastOperatingCost, lastPassengersServedTick, table.clone(stats)
 end
 
 function TransitService.getStopCount(): number
@@ -749,7 +887,7 @@ end
 
 --- Chebyshev distance check for land-value / accessibility bonuses.
 function TransitService.getServedStops(): { { x: number, z: number } }
-	local result = {}
+	local result = table.clone(railStops)
 	local seen: { [string]: boolean } = {}
 	for _, route in routes do
 		if not route.valid or #route.activeBusIds == 0 then
@@ -767,10 +905,11 @@ function TransitService.getServedStops(): { { x: number, z: number } }
 end
 
 function TransitService.hasStopNear(x: number, z: number, radius: number): boolean
-	for _, stop in stops do
+	local effectiveRadius = math.round(radius * math.sqrt(transitBudget))
+	for _, stop in servedStops do
 		local dx = math.abs(stop.x - x)
 		local dz = math.abs(stop.z - z)
-		if math.max(dx, dz) <= radius then
+		if math.max(dx, dz) <= effectiveRadius then
 			return true
 		end
 	end
@@ -907,6 +1046,7 @@ function TransitService.restoreRoute(raw: { id: string, name: string, stopIds: {
 end
 
 function TransitService.clearAll()
+	resetRidership()
 	for _, route in routes do
 		TransitService._despawnRouteBuses(route)
 	end
