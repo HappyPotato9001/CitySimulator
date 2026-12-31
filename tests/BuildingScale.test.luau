@@ -250,6 +250,11 @@ do
 	end
 end
 
+assert(shared.ServiceConfig.CIVIC.Hospital.height >= 20, "Hospital should read as multi-storey")
+assert(shared.ServiceConfig.CIVIC.University.height >= 22, "University should read as campus landmark")
+assert(shared.ServiceConfig.CIVIC.Clinic.height <= 10, "Clinic should stay single-storey neighborhood scale")
+assert(shared.ServiceConfig.CIVIC.FireStation.height >= 10, "FireStation clears fire apparatus bay")
+
 print(
 	string.format(
 		"Building scale: %d facade cases, %d civic and attraction buildings, office tower, and 20 room layouts passed.",

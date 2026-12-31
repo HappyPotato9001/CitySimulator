@@ -75,6 +75,16 @@ type StationEntry = {
 	kind: string?,
 }
 
+type CoupledUnitMeta = {
+	carCount: number,
+	trainType: RailSimulationRules.TrainType,
+	trainModelId: string?,
+	displayName: string,
+	profile: RailSimulationRules.TrainProfile,
+	ticketPrice: number,
+	sourceLineId: string?,
+}
+
 type TrainConsist = {
 	id: string,
 	folder: Folder,
@@ -119,6 +129,10 @@ type TrainConsist = {
 	driverEmergencyLatched: boolean,
 	driverAtpActive: boolean,
 	driverDeadmanActive: boolean,
+	stopStreak: number,
+	lastStopBonus: number,
+	lastGradedStopKey: string?,
+	coupledUnits: { CoupledUnitMeta },
 }
 
 local trains: { [string]: TrainRuntime } = {}
@@ -135,6 +149,7 @@ local citizenPlatforms: { BasePart } = {}
 local cachedStations: { StationEntry } = {}
 local stationPairProgress: { [Model]: number } = {}
 local stationApproaching: { [Model]: boolean } = {}
+local crossingGateProgress: { [Model]: number } = {}
 local lineStats: { [string]: { ridership: number, revenue: number } } = {}
 local stationLastServed: { [string]: number } = {}
 local stationRidership: { [string]: number } = {}
@@ -349,6 +364,9 @@ local function resetConsistDriverState(consist: TrainConsist)
 	consist.driverEmergencyLatched = false
 	consist.driverAtpActive = false
 	consist.driverDeadmanActive = false
+	consist.stopStreak = 0
+	consist.lastStopBonus = 0
+	consist.lastGradedStopKey = nil
 end
 
 local function clearOccupantState(player: Player)
@@ -836,6 +854,7 @@ end
 function RailSimulationService.clearAll()
 	table.clear(stationPairProgress)
 	table.clear(stationApproaching)
+	table.clear(crossingGateProgress)
 	table.clear(cachedStations)
 	table.clear(lineStats)
 	table.clear(stationLastServed)
@@ -1129,23 +1148,35 @@ local function updateTrainHeadlamps(consist: TrainConsist, dir: number, lightsOn
 	consist.lastLampLights = lightsOn
 	local warm = Color3.fromRGB(255, 240, 200)
 	local tail = Color3.fromRGB(235, 65, 65)
-	for _, model in consist.cars do
+	local dim = Color3.fromRGB(38, 42, 48)
+	local totalCars = #consist.cars
+	for carIdx, model in consist.cars do
+		local isInnerCoupledCar = totalCars >= 3 and carIdx > 1 and carIdx < totalCars
 		local orientation = if model:GetAttribute("ReverseOriented") then -1 else 1
 		for _, desc in model:GetDescendants() do
 			if
 				desc:IsA("BasePart")
 				and (desc.Name == "Headlamp" or desc.Name == "TailLamp" or desc.Name == "DitchLight")
 			then
-				local endSignAttr = desc:GetAttribute("EndSign")
-				local facing = if typeof(endSignAttr) == "number"
-					then -endSignAttr
-					else (desc.Position - model:GetPivot().Position):Dot(model:GetPivot().LookVector)
-				local isFront = facing * orientation * dir > 0
-				desc.Color = if isFront then warm else tail
-				desc.Material = if lightsOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
-				local spot = desc:FindFirstChildOfClass("SpotLight")
-				if spot then
-					spot.Enabled = lightsOn and isFront
+				if isInnerCoupledCar then
+					desc.Color = dim
+					desc.Material = Enum.Material.SmoothPlastic
+					local spot = desc:FindFirstChildOfClass("SpotLight")
+					if spot then
+						spot.Enabled = false
+					end
+				else
+					local endSignAttr = desc:GetAttribute("EndSign")
+					local facing = if typeof(endSignAttr) == "number"
+						then -endSignAttr
+						else (desc.Position - model:GetPivot().Position):Dot(model:GetPivot().LookVector)
+					local isFront = facing * orientation * dir > 0
+					desc.Color = if isFront then warm else tail
+					desc.Material = if lightsOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
+					local spot = desc:FindFirstChildOfClass("SpotLight")
+					if spot then
+						spot.Enabled = lightsOn and isFront
+					end
 				end
 			elseif desc:IsA("PointLight") and desc.Name == "CabinLight" then
 				desc.Enabled = lightsOn
@@ -1308,6 +1339,65 @@ local function animateCarDetails(
 	end
 end
 
+local function coupledFormationLabel(units: { CoupledUnitMeta }, totalCars: number): string
+	if #units < 2 then
+		return ""
+	end
+	local names: { string } = {}
+	for _, u in units do
+		local short = if u.trainModelId
+			then (string.split(u.trainModelId, "_")[1] or u.displayName)
+			else (string.split(u.displayName, " · ")[1] or u.displayName)
+		table.insert(names, short)
+	end
+	return string.format("%s · %d-car", table.concat(names, " + "), totalCars)
+end
+
+local function samePolylineRoute(a: RailGraphRules.Polyline, b: RailGraphRules.Polyline): boolean
+	if math.abs(a.length - b.length) > 4 or #a.points == 0 or #b.points == 0 then
+		return false
+	end
+	local ax0, az0 = a.points[1].x, a.points[1].z
+	local ax1, az1 = a.points[#a.points].x, a.points[#a.points].z
+	local bx0, bz0 = b.points[1].x, b.points[1].z
+	local bx1, bz1 = b.points[#b.points].x, b.points[#b.points].z
+	local dStart = math.sqrt((ax0 - bx0) ^ 2 + (az0 - bz0) ^ 2)
+	local dEnd = math.sqrt((ax1 - bx1) ^ 2 + (az1 - bz1) ^ 2)
+	if dStart <= 8 and dEnd <= 8 then
+		return true
+	end
+	local dRevStart = math.sqrt((ax0 - bx1) ^ 2 + (az0 - bz1) ^ 2)
+	local dRevEnd = math.sqrt((ax1 - bx0) ^ 2 + (az1 - bz0) ^ 2)
+	return dRevStart <= 8 and dRevEnd <= 8
+end
+
+local function findNearbyCouplableConsist(consist: TrainConsist): (TrainConsist?, number)
+	local best: TrainConsist? = nil
+	local bestGap = math.huge
+	local endsA = { consist.cars[1], consist.cars[#consist.cars] }
+	for otherId, other in consists do
+		if otherId ~= consist.id and samePolylineRoute(consist.poly, other.poly) and #other.cars > 0 then
+			local endsB = { other.cars[1], other.cars[#other.cars] }
+			for _, carA in endsA do
+				local pA = if carA and carA.PrimaryPart then carA.PrimaryPart.Position else nil
+				if pA then
+					for _, carB in endsB do
+						local pB = if carB and carB.PrimaryPart then carB.PrimaryPart.Position else nil
+						if pB and math.abs(pA.Y - pB.Y) <= 6 then
+							local gap = (pA - pB).Magnitude
+							if gap <= RailSimulationRules.COUPLE_MAX_GAP_STUDS and gap < bestGap then
+								bestGap = gap
+								best = other
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return best, bestGap
+end
+
 local function positionConsist(consist: TrainConsist)
 	local id = consist.id
 	local runtime = trains[id]
@@ -1318,12 +1408,26 @@ local function positionConsist(consist: TrainConsist)
 	local carDists = RailSimulationRules.consistCarDistances(runtime.distance, poly.length, runtime.carCount)
 	local leadDist = carDists[1]
 	local spinAngle = if lowQualityMode then 0 else RailSimulationRules.wheelSpinAngle(leadDist)
+	local bankProfile = RailSimulationRules.TRAIN_PROFILES[runtime.trainType]
+		or RailSimulationRules.TRAIN_PROFILES.Commuter
 	local carCfs: { CFrame } = table.create(#consist.cars)
 	for carIdx, model in consist.cars do
 		local hwb = if carIdx == 1
 			then RailSimulationRules.LEAD_HALF_WHEELBASE
 			else RailSimulationRules.TRAILER_HALF_WHEELBASE
-		local rawCf = RailPose.carCFrame(poly, carDists[carIdx] or leadDist, hwb)
+		local curD = carDists[carIdx] or leadDist
+		local rawCf = RailPose.carCFrame(poly, curD, hwb)
+		if not lowQualityMode and runtime.speed > 1 and poly.length > 8 then
+			local _, _, px, pz = RailGraphRules.samplePolyline(poly, math.max(0, curD - 4))
+			local _, _, nx, nz = RailGraphRules.samplePolyline(poly, math.min(poly.length, curD + 4))
+			local crossY = pz * nx - px * nz
+			local signedCurv = math.clamp(crossY * 6, -1, 1)
+			local bankRad =
+				RailSimulationRules.computeCurveBankAngle(signedCurv, runtime.speed, bankProfile.cruiseSpeed)
+			if math.abs(bankRad) > 1e-4 then
+				rawCf = rawCf * CFrame.Angles(0, 0, bankRad)
+			end
+		end
 		local cf = if model:GetAttribute("ReverseOriented") == true then rawCf * CFrame.Angles(0, math.pi, 0) else rawCf
 		local offYAttr = model:GetAttribute("PrimaryOffsetY")
 		local offY = if typeof(offYAttr) == "number" then offYAttr else 0
@@ -1361,6 +1465,25 @@ local function positionConsist(consist: TrainConsist)
 		else (minLeadPos - leadDist)
 	local stopMsg, stopGrade = RailDriverRules.stopPositionGrade(signedBerthOff, runtime.speed)
 	local _, stopAligned = RailDriverRules.stationStopFeedback(nearestBerthDist, signedBerthOff, runtime.speed)
+	if consist.driver then
+		if runtime.speed > 1.5 then
+			consist.lastGradedStopKey = nil
+		elseif nearStop and runtime.speed <= 0.05 and consist.lastGradedStopKey ~= nearStop.key then
+			consist.lastGradedStopKey = nearStop.key
+			local baseFare = math.max(8, runtime.carCount * math.max(4, runtime.ticketPrice) * 3)
+			local bonus, nextStreak = RailDriverRules.precisionStopBonus(baseFare, stopGrade, consist.stopStreak)
+			consist.stopStreak = nextStreak
+			consist.lastStopBonus = bonus
+			if bonus > 0 then
+				local okEcon, EconomyService = pcall(function()
+					return require(script.Parent.EconomyService)
+				end)
+				if okEcon and EconomyService and EconomyService.addMoney then
+					EconomyService.addMoney(bonus, "Precision stop bonus")
+				end
+			end
+		end
+	end
 	local signalAspect = consist.signalAspect
 	local speedLim = math.min(
 		consist.currentCurveLimit,
@@ -1431,6 +1554,12 @@ local function positionConsist(consist: TrainConsist)
 	leadCar:SetAttribute("TrainStopOffset", signedBerthOff)
 	leadCar:SetAttribute("TrainStopGrade", stopGrade)
 	leadCar:SetAttribute("TrainStopStatus", stopMsg)
+	leadCar:SetAttribute("TrainStopStreak", consist.stopStreak)
+	leadCar:SetAttribute("TrainLastStopBonus", consist.lastStopBonus)
+	leadCar:SetAttribute(
+		"TrainBrakingHard",
+		runtime.speed > 4 and (consist.driverEmergencyLatched or consist.driverBrake >= 0.6)
+	)
 	leadCar:SetAttribute("TrainSignal", signalAspect)
 	if leadCar:GetAttribute("TrainBlockAspect") ~= consist.blockAspect then
 		for _, car in consist.cars do
@@ -1441,6 +1570,32 @@ local function positionConsist(consist: TrainConsist)
 	leadCar:SetAttribute("TrainDeadmanWarn", consist.driverDeadmanActive)
 	leadCar:SetAttribute("TrainEmergencyLatched", consist.driverEmergencyLatched)
 	leadCar:SetAttribute("TrainPassengers", runtime.passengersOnboard)
+	local nearOther: TrainConsist? = nil
+	local nearGap = math.huge
+	if consist.driver then
+		nearOther, nearGap = findNearbyCouplableConsist(consist)
+	end
+	local otherRt = if nearOther then trains[nearOther.id] else nil
+	local canCoupleNow = nearOther ~= nil
+		and nearOther.driver == nil
+		and otherRt ~= nil
+		and (
+			RailSimulationRules.canCoupleTrains(
+				runtime.trainType,
+				#consist.cars,
+				runtime.speed,
+				otherRt.trainType,
+				#nearOther.cars,
+				otherRt.speed,
+				nearGap,
+				poly.length
+			)
+		)
+	local linkedLabel = coupledFormationLabel(consist.coupledUnits, #consist.cars)
+	leadCar:SetAttribute("TrainCoupled", #consist.coupledUnits >= 2)
+	leadCar:SetAttribute("TrainCoupledCount", #consist.coupledUnits)
+	leadCar:SetAttribute("TrainCanCouple", canCoupleNow)
+	leadCar:SetAttribute("TrainCoupledLabel", linkedLabel)
 	local stopFracs: { string } = {}
 	for _, stop in consist.stationStops do
 		local frac = math.clamp((stop.distance - minLeadPos) / math.max(1, maxLeadPos - minLeadPos), 0, 1)
@@ -1449,9 +1604,10 @@ local function positionConsist(consist: TrainConsist)
 	leadCar:SetAttribute("TrainStopFractions", table.concat(stopFracs, ","))
 
 	local entry = if runtime.trainModelId then RailModelRules.getTrainModel(runtime.trainModelId) else nil
-	local boardLine = if runtime.trainType == "Freight"
+	local rawBoardLine = if runtime.trainType == "Freight"
 		then string.format("FREIGHT · +25%% TRADE · %s", nextStationName)
 		else string.format("%s · %s", if entry then entry.destLabel else runtime.servicePattern, nextStationName)
+	local boardLine = if #consist.coupledUnits >= 2 then ("LINKED · " .. rawBoardLine) else rawBoardLine
 	for _, board in consist.boards do
 		setDestBoardText(board, Enum.NormalId.Front, boardLine)
 	end
@@ -1669,6 +1825,79 @@ local function updateStationHomeDoors(dt: number)
 	end
 end
 
+local function updateLevelCrossings(dt: number)
+	local cityFolder = Workspace:FindFirstChild(Config.FOLDER_CITY)
+	local railFolder = if cityFolder then cityFolder:FindFirstChild("Rail") else nil
+	if not railFolder then
+		return
+	end
+	local lampOn = Color3.fromRGB(255, 42, 42)
+	local lampOff = Color3.fromRGB(64, 18, 18)
+	local trainPositions: { Vector3 } = {}
+	for _, consist in consists do
+		for _, car in consist.cars do
+			if car.PrimaryPart then
+				table.insert(trainPositions, car.PrimaryPart.Position)
+			end
+		end
+	end
+	local approachDist = RailSimulationRules.CROSSING_APPROACH_DIST
+	for _, child in railFolder:GetChildren() do
+		if child:IsA("Model") and child.Name == "RailLevelCrossing" and child.PrimaryPart then
+			local apronCf = child.PrimaryPart.CFrame
+			local crossPos = apronCf.Position
+			local active = false
+			for _, tPos in trainPositions do
+				local dx = tPos.X - crossPos.X
+				local dz = tPos.Z - crossPos.Z
+				if (dx * dx + dz * dz) <= (approachDist * approachDist) then
+					active = true
+					break
+				end
+			end
+			local prev = crossingGateProgress[child] or 0
+			local nextProg = if active then math.min(1, prev + dt * 0.85) else math.max(0, prev - dt * 0.65)
+			crossingGateProgress[child] = if nextProg <= 1e-4 and not active then nil else nextProg
+			local lampsActive = nextProg > 0.02
+			local lampLeftOn, lampRightOn = RailSimulationRules.crossingLampPhase(simClock, lampsActive)
+			local gateRad = RailSimulationRules.crossingGateAngle(nextProg)
+			local moved = math.abs(nextProg - prev) > 1e-4 or lampsActive
+			if moved then
+				for _, desc in child:GetDescendants() do
+					if desc:IsA("BasePart") then
+						local side = desc:GetAttribute("CrossingSide")
+						if typeof(side) == "number" then
+							if desc.Name == "StopLamp" then
+								local lit = if side < 0 then lampLeftOn else lampRightOn
+								desc.Color = if lit then lampOn else lampOff
+								desc.Material = if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic
+							elseif desc.Name == "GateArm" or desc.Name == "GateTip" or desc.Name == "PedGate" then
+								local px = desc:GetAttribute("PivotX")
+								local py = desc:GetAttribute("PivotY")
+								local pz = desc:GetAttribute("PivotZ")
+								local basePos = desc:GetAttribute("BaseLocalPos")
+								if
+									typeof(px) == "number"
+									and typeof(py) == "number"
+									and typeof(pz) == "number"
+									and typeof(basePos) == "Vector3"
+								then
+									local pivot = Vector3.new(px, py, pz)
+									local offset = basePos - pivot
+									desc.CFrame = apronCf
+										* CFrame.new(pivot)
+										* CFrame.Angles(0, 0, side * gateRad)
+										* CFrame.new(offset)
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 local function refreshExternalStationBoards()
 	local cityFolder = Workspace:FindFirstChild(Config.FOLDER_CITY)
 	local railFolder = if cityFolder then cityFolder:FindFirstChild("Rail") else nil
@@ -1791,6 +2020,7 @@ local function ensureSimLoop()
 		RailSimulationService.step(dt, false)
 		positionAllConsists()
 		updateStationHomeDoors(math.clamp(dt, 0, 0.25))
+		updateLevelCrossings(math.clamp(dt, 0, 0.25))
 		boardSyncAccum += dt
 		if boardSyncAccum >= 0.5 then
 			boardSyncAccum = 0
@@ -2673,6 +2903,306 @@ function RailSimulationService.toggleJunction(player: Player): Types.ActionResul
 	return { ok = true, message = "Switch set to " .. label }
 end
 
+function RailSimulationService.coupleTrain(player: Player): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	local occ = occupants[player]
+	local consist = if occ then consists[occ.trainId] else nil
+	local runtime = if consist then trains[consist.id] else nil
+	if not consist or not runtime or consist.driver ~= player then
+		return { ok = false, message = "Only the active driver can couple trains" }
+	end
+	local other, gap = findNearbyCouplableConsist(consist)
+	if not other then
+		return { ok = false, message = "No nearby train in coupling range" }
+	end
+	if other.driver ~= nil then
+		return { ok = false, message = "Other train has an active driver" }
+	end
+	local otherRuntime = trains[other.id]
+	if not otherRuntime then
+		return { ok = false, message = "Other train is not available" }
+	end
+	local okCouple, reason = RailSimulationRules.canCoupleTrains(
+		runtime.trainType,
+		#consist.cars,
+		runtime.speed,
+		otherRuntime.trainType,
+		#other.cars,
+		otherRuntime.speed,
+		gap,
+		consist.poly.length
+	)
+	if not okCouple then
+		return { ok = false, message = reason }
+	end
+
+	-- Transfer passengers from the absorbed unit into the primary consist
+	for p, pOcc in occupants do
+		if pOcc.trainId == other.id then
+			pOcc.trainId = consist.id
+			p:SetAttribute("RidingTrainId", consist.id)
+		end
+	end
+
+	-- Insert visible Scharfenberg coupler drawbar between the two units
+	local link = RailModelKit.buildCouplerLink(consist.folder)
+	table.insert(consist.gangways, link)
+	for _, gw in other.gangways do
+		gw.Parent = consist.folder
+		table.insert(consist.gangways, gw)
+	end
+	for _, car in other.cars do
+		car:SetAttribute("TrainId", consist.id)
+		car.Parent = consist.folder
+		table.insert(consist.cars, car)
+		table.insert(consist.allModels, car)
+	end
+	for idx, car in consist.cars do
+		car:SetAttribute("ConsistIndex", idx)
+		car:SetAttribute("ConsistSize", #consist.cars)
+	end
+	for _, b in other.boards do
+		table.insert(consist.boards, b)
+	end
+	for _, pp in other.prompts do
+		table.insert(consist.prompts, pp)
+	end
+	for _, u in other.coupledUnits do
+		table.insert(consist.coupledUnits, u)
+	end
+
+	runtime.carCount = #consist.cars
+	runtime.profile = RailSimulationRules.coupledProfile(runtime.profile, otherRuntime.profile)
+	consist.lastLampDir = 0
+	consist.lastLampLights = nil
+
+	RailSimulationRules.releaseBlocks(blockLocks, other.id, nil)
+	consists[other.id] = nil
+	trains[other.id] = nil
+	other.folder:Destroy()
+	syncFreightBonus()
+
+	positionConsist(consist)
+	local label = coupledFormationLabel(consist.coupledUnits, runtime.carCount)
+	return { ok = true, message = string.format("Coupled %s", label) }
+end
+
+function RailSimulationService.uncoupleTrain(player: Player): Types.ActionResult
+	if not ReleaseConfig.ENABLE_TRAINS then
+		return { ok = false, message = "Trains are disabled in this version" }
+	end
+	local occ = occupants[player]
+	local consist = if occ then consists[occ.trainId] else nil
+	local runtime = if consist then trains[consist.id] else nil
+	if not consist or not runtime or consist.driver ~= player then
+		return { ok = false, message = "Only the active driver can uncouple trains" }
+	end
+	local okSplit, reason = RailSimulationRules.canUncoupleConsist(#consist.coupledUnits, runtime.speed)
+	if not okSplit then
+		return { ok = false, message = reason }
+	end
+
+	local rearMeta = table.remove(consist.coupledUnits) :: CoupledUnitMeta
+	local frontCarCount = #consist.cars - rearMeta.carCount
+	if frontCarCount < 1 then
+		table.insert(consist.coupledUnits, rearMeta)
+		return { ok = false, message = "Cannot split front unit" }
+	end
+
+	-- Remove & destroy the coupling drawbar at the unit boundary
+	local boundaryGw = consist.gangways[frontCarCount]
+	if boundaryGw then
+		boundaryGw:Destroy()
+	end
+	local frontCars: { Model } = {}
+	local rearCars: { Model } = {}
+	for i, car in consist.cars do
+		if i <= frontCarCount then
+			table.insert(frontCars, car)
+		else
+			table.insert(rearCars, car)
+		end
+	end
+	local frontGws: { BasePart } = {}
+	local rearGws: { BasePart } = {}
+	for i, gw in consist.gangways do
+		if i < frontCarCount then
+			table.insert(frontGws, gw)
+		elseif i > frontCarCount then
+			table.insert(rearGws, gw)
+		end
+	end
+
+	-- Recompute front consist profile from remaining coupled units
+	local frontProfile = consist.coupledUnits[1].profile
+	for i = 2, #consist.coupledUnits do
+		frontProfile = RailSimulationRules.coupledProfile(frontProfile, consist.coupledUnits[i].profile)
+	end
+
+	-- Spawn autonomous rear unit reusing existing Models
+	nextTrainSeq += 1
+	local rearId = "train_" .. tostring(nextTrainSeq)
+	local rearFolder = Instance.new("Folder")
+	rearFolder.Name = rearId
+	rearFolder:SetAttribute("TrainId", rearId)
+	rearFolder.Parent = ensureTrainsFolder()
+
+	local rearAllModels: { Instance } = {}
+	local rearBoards: { BasePart } = {}
+	local rearPrompts: { ProximityPrompt } = {}
+	local frontBoards: { BasePart } = {}
+	local frontPrompts: { ProximityPrompt } = {}
+	for idx, car in frontCars do
+		car:SetAttribute("ConsistIndex", idx)
+		car:SetAttribute("ConsistSize", #frontCars)
+	end
+	for idx, car in rearCars do
+		car.Parent = rearFolder
+		car:SetAttribute("TrainId", rearId)
+		car:SetAttribute("ConsistIndex", idx)
+		car:SetAttribute("ConsistSize", #rearCars)
+		table.insert(rearAllModels, car)
+	end
+	for _, gw in rearGws do
+		gw.Parent = rearFolder
+	end
+	for _, b in consist.boards do
+		local inRear = false
+		for _, rc in rearCars do
+			if b:IsDescendantOf(rc) then
+				inRear = true
+				break
+			end
+		end
+		if inRear then
+			table.insert(rearBoards, b)
+		else
+			table.insert(frontBoards, b)
+		end
+	end
+	for _, pp in consist.prompts do
+		local inRear = false
+		for _, rc in rearCars do
+			if pp:IsDescendantOf(rc) then
+				inRear = true
+				break
+			end
+		end
+		if inRear then
+			table.insert(rearPrompts, pp)
+		else
+			table.insert(frontPrompts, pp)
+		end
+	end
+
+	local rearLeadDist = math.max(
+		RailSimulationRules.TRAILER_HALF_WHEELBASE,
+		runtime.distance - frontCarCount * RailSimulationRules.CAR_SPACING
+	)
+	local rearDists = RailSimulationRules.consistCarDistances(rearLeadDist, consist.poly.length, #rearCars)
+	local rearBlocks: { string } = {}
+	local blockSeen: { [string]: boolean } = {}
+	for _, d in rearDists do
+		local pt = samplePolyPoint3(consist.poly, d)
+		local bId = RailSimulationRules.spatialBlockId(pt.x, pt.y, pt.z)
+		if not blockSeen[bId] then
+			blockSeen[bId] = true
+			table.insert(rearBlocks, bId)
+		end
+	end
+	trains[rearId] = {
+		id = rearId,
+		lineId = rearMeta.sourceLineId or runtime.lineId,
+		trainType = rearMeta.trainType,
+		trainModelId = rearMeta.trainModelId,
+		profile = rearMeta.profile,
+		carCount = #rearCars,
+		distance = rearLeadDist,
+		speed = 0,
+		direction = runtime.direction,
+		routeLength = runtime.routeLength,
+		dwellSeconds = runtime.dwellSeconds,
+		dwellTimer = runtime.dwellSeconds,
+		boardDuration = runtime.boardDuration,
+		dwellPhase = "Boarding",
+		dwellStatus = "Boarding",
+		scheduleStatus = "On Time",
+		scheduledDeparture = simClock + runtime.dwellSeconds + RailSimulationRules.DEPART_CONFIRM_TIME,
+		lastDeparture = nil,
+		servicePattern = runtime.servicePattern,
+		state = "Dwelling",
+		doorsOpen = true,
+		ticketPrice = rearMeta.ticketPrice,
+		passengersOnboard = 0,
+	}
+	consists[rearId] = {
+		id = rearId,
+		folder = rearFolder,
+		poly = consist.poly,
+		escapePos = consist.escapePos,
+		startLabel = consist.startLabel,
+		endLabel = consist.endLabel,
+		cars = rearCars,
+		gangways = rearGws,
+		allModels = rearAllModels,
+		boards = rearBoards,
+		prompts = rearPrompts,
+		junctionWorldPoints = consist.junctionWorldPoints,
+		junctionAhead = false,
+		junctionPreferBranch = consist.junctionPreferBranch,
+		activePlatformSide = consist.activePlatformSide,
+		doorProgress = consist.doorProgress,
+		currentCurveLimit = rearMeta.profile.cruiseSpeed,
+		signalAspect = "CLEAR",
+		blockAspect = "GREEN",
+		signalKey = nil,
+		distToObstacle = consist.poly.length,
+		heldSeconds = 0,
+		lastLampDir = 0,
+		lastLampLights = nil,
+		sourceLineId = rearMeta.sourceLineId,
+		isPlayerSpawned = true,
+		routeSegmentKeys = consist.routeSegmentKeys,
+		routeStationKeys = consist.routeStationKeys,
+		stationStops = consist.stationStops,
+		dwellingAtTerminus = false,
+		currentStationName = consist.currentStationName,
+		driver = nil,
+		lastDriverSeq = 0,
+		lastInputAt = 0,
+		lastHornAt = 0,
+		driverThrottle = 0,
+		driverBrake = 0,
+		driverLightsOn = true,
+		driverReverser = 1,
+		driverEmergencyRequested = false,
+		driverEmergencyLatched = false,
+		driverAtpActive = false,
+		driverDeadmanActive = false,
+		stopStreak = 0,
+		lastStopBonus = 0,
+		lastGradedStopKey = nil,
+		coupledUnits = { rearMeta },
+	}
+	RailSimulationRules.tryReserveBlocks(blockLocks, rearId, rearBlocks)
+
+	consist.cars = frontCars
+	consist.gangways = frontGws
+	consist.boards = frontBoards
+	consist.prompts = frontPrompts
+	runtime.carCount = #frontCars
+	runtime.profile = frontProfile
+	consist.lastLampDir = 0
+	consist.lastLampLights = nil
+	syncFreightBonus()
+
+	positionConsist(consist)
+	positionConsist(consists[rearId])
+	return { ok = true, message = "Uncoupled " .. rearMeta.displayName }
+end
+
 local function isSpawnPositionClear(poly: RailGraphRules.Polyline, leadDist: number, cars: number): boolean
 	local dists = RailSimulationRules.consistCarDistances(leadDist, poly.length, cars)
 	local candidatePts: { RailSimulationRules.Point3 } = table.create(#dists)
@@ -2914,6 +3444,20 @@ local function mountConsist(
 		driverEmergencyLatched = false,
 		driverAtpActive = false,
 		driverDeadmanActive = false,
+		stopStreak = 0,
+		lastStopBonus = 0,
+		lastGradedStopKey = nil,
+		coupledUnits = {
+			{
+				carCount = cars,
+				trainType = resolvedType,
+				trainModelId = modelId,
+				displayName = displayName,
+				profile = trains[id].profile,
+				ticketPrice = trains[id].ticketPrice,
+				sourceLineId = sourceLineId,
+			},
+		},
 	}
 
 	for carIdx = 2, #carList do

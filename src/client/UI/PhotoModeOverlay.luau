@@ -8,6 +8,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CameraPresetRules = require(ReplicatedStorage.Shared.CameraPresetRules)
+local CityDashboardRules = require(ReplicatedStorage.Shared.CityDashboardRules)
 local CityProgressionRules = require(ReplicatedStorage.Shared.CityProgressionRules)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 local Types = require(ReplicatedStorage.Shared.Types)
@@ -272,7 +273,12 @@ function PhotoModeOverlay.mount(gui: ScreenGui, callbacks: Callbacks): OverlayAp
 			seasonName,
 			if lastSnapshot then lastSnapshot.day else 1
 		)
-		postcardTitle.Text = info.title
+		if lastSnapshot and (lastSnapshot.population or 0) > 0 then
+			local card = CityDashboardRules.cityReportCard(lastSnapshot)
+			postcardTitle.Text = string.format("%s · Grade %s (%d)", info.title, card.grade, card.score)
+		else
+			postcardTitle.Text = info.title
+		end
 		postcardSubtitle.Text = info.subtitle
 	end
 

@@ -715,4 +715,93 @@ function CityDashboardRules.infoViewSummary(viewId: string, snap: any?): InfoVie
 	}
 end
 
+export type CityReportCard = {
+	score: number,
+	grade: "S" | "A" | "B" | "C" | "D",
+	tone: "success" | "accent" | "warning" | "danger",
+	topStrength: string,
+	topPriority: string,
+}
+
+local function utilityRatioPct(net: any): number
+	if typeof(net) ~= "table" then
+		return 100
+	end
+	local demand = cleanNum(net.demand, 0)
+	if demand <= 0 then
+		return 100
+	end
+	local supplied = cleanNum(net.supplied, 0)
+	return math.clamp(supplied / demand, 0, 1) * 100
+end
+
+--[[ Overall Mayor's City Report Card combining happiness, utilities, economy, flow & environment. ]]
+function CityDashboardRules.cityReportCard(snap: any?): CityReportCard
+	local happiness = math.clamp(cleanNum(snap and snap.happiness, 50), 0, 100)
+	local util = if snap and typeof(snap.utilities) == "table"
+		then (utilityRatioPct(snap.utilities.power) + utilityRatioPct(snap.utilities.water) + utilityRatioPct(
+			snap.utilities.sewage
+		)) / 3
+		else 100
+
+	local agg = if snap and typeof(snap.aggregates) == "table" then snap.aggregates else nil
+	local workers = cleanNum(agg and agg.availableWorkers, 0)
+	local empPct = if workers > 0
+		then math.clamp(cleanNum(agg and agg.totalJobsFilled, 0) / workers, 0, 1) * 100
+		else 75
+	local budget = if snap and typeof(snap.budget) == "table" then snap.budget else nil
+	local netIncome = cleanNum(budget and budget.net, 0)
+	local econBonus = if netIncome > 0 then 15 elseif netIncome < 0 then -15 else 0
+	local economy = math.clamp(empPct + econBonus, 0, 100)
+
+	local traffic = if snap and typeof(snap.traffic) == "table" then snap.traffic else nil
+	local flow = math.clamp(100 - cleanNum(traffic and traffic.avgCongestion, 15), 0, 100)
+
+	local services = if snap and typeof(snap.services) == "table" then snap.services else nil
+	local environment = math.clamp(cleanNum(services and services.cleanliness, 75), 0, 100)
+
+	local weighted = happiness * 0.30 + util * 0.25 + economy * 0.20 + flow * 0.15 + environment * 0.10
+	local score = math.clamp(math.floor(weighted + 0.5), 0, 100)
+
+	local grade: "S" | "A" | "B" | "C" | "D"
+	local tone: "success" | "accent" | "warning" | "danger"
+	if score >= 90 then
+		grade, tone = "S", "success"
+	elseif score >= 78 then
+		grade, tone = "A", "success"
+	elseif score >= 64 then
+		grade, tone = "B", "accent"
+	elseif score >= 48 then
+		grade, tone = "C", "warning"
+	else
+		grade, tone = "D", "danger"
+	end
+
+	local pillars: { { label: string, val: number, advice: string } } = {
+		{ label = "Happiness", val = happiness, advice = "Boost citizen happiness" },
+		{ label = "Utilities", val = util, advice = "Expand power, water & sewage" },
+		{ label = "Economy", val = economy, advice = "Grow jobs & balance budget" },
+		{ label = "Transit & Flow", val = flow, advice = "Ease traffic or add transit" },
+		{ label = "Environment", val = environment, advice = "Improve city cleanliness" },
+	}
+	local best = pillars[1]
+	local worst = pillars[1]
+	for i = 2, #pillars do
+		if pillars[i].val > best.val then
+			best = pillars[i]
+		end
+		if pillars[i].val < worst.val then
+			worst = pillars[i]
+		end
+	end
+
+	return {
+		score = score,
+		grade = grade,
+		tone = tone,
+		topStrength = best.label,
+		topPriority = worst.advice,
+	}
+end
+
 return table.freeze(CityDashboardRules)

@@ -31,6 +31,9 @@ RailSimulationRules.BLOCK_CELL_SIZE = 32
 RailSimulationRules.SIGNAL_BLOCK_LENGTH = 96
 RailSimulationRules.SAFE_HEADWAY_GAP = 42
 RailSimulationRules.MAX_CARS_PER_TRAIN = 4
+RailSimulationRules.MAX_COUPLED_CARS = 8
+RailSimulationRules.COUPLE_MAX_GAP_STUDS = 48
+RailSimulationRules.COUPLE_MAX_SPEED = 4.0
 RailSimulationRules.DOOR_SLIDE_DURATION = 0.6
 RailSimulationRules.FREIGHT_TRADE_BONUS_PER_TRAIN = 0.25
 RailSimulationRules.FREIGHT_TRUCK_RELIEF_MAX = 0.4
@@ -38,6 +41,8 @@ RailSimulationRules.DEFAULT_TICKET_PRICE = 4
 RailSimulationRules.MIN_TICKET_PRICE = 0
 RailSimulationRules.MAX_TICKET_PRICE = 20
 RailSimulationRules.TICKET_PRICE_PRESETS = { 0, 4, 8, 12 }
+RailSimulationRules.CROSSING_APPROACH_DIST = 78
+RailSimulationRules.CROSSING_GATE_OPEN_RAD = math.rad(78)
 
 export type WaitingTrain = {
 	trainId: string,
@@ -127,7 +132,7 @@ function RailSimulationRules.consistBounds(
 	leadHalfWheelbase: number?,
 	trailerHalfWheelbase: number?
 ): (number, number, boolean)
-	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_COUPLED_CARS)
 	local maxLen = math.max(0, routeLength)
 	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
 	local leadHWB = math.max(0, leadHalfWheelbase or RailSimulationRules.LEAD_HALF_WHEELBASE)
@@ -146,7 +151,7 @@ function RailSimulationRules.consistCarDistances(
 	leadHalfWheelbase: number?,
 	trailerHalfWheelbase: number?
 ): { number }
-	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_COUPLED_CARS)
 	local spacing = math.max(0, carSpacing or RailSimulationRules.CAR_SPACING)
 	local minLead, maxLead =
 		RailSimulationRules.consistBounds(routeLength, cars, spacing, leadHalfWheelbase, trailerHalfWheelbase)
@@ -550,7 +555,7 @@ function RailSimulationRules.computeStationBoarding(
 	priority: boolean?,
 	delaySeconds: number?
 ): (number, number)
-	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_CARS_PER_TRAIN)
+	local cars = math.clamp(math.floor(carCount or 2), 2, RailSimulationRules.MAX_COUPLED_CARS)
 	local service = math.clamp(budget or 1, 0.5, 1.5)
 	local capacity = math.floor(cars * 40 * math.min(service, 1))
 	local pop = if typeof(population) == "number" and population == population then math.max(0, population) else 0
@@ -1032,6 +1037,120 @@ function RailSimulationRules.blockAspectToSignalAspect(aspect: BlockAspect): Sig
 		return "CAUTION"
 	end
 	return "CLEAR"
+end
+
+--[[ Computes dynamic curve banking (superelevation) roll angle in radians. ]]
+function RailSimulationRules.computeCurveBankAngle(signedCurvature: number, speed: number, maxSpeed: number): number
+	if
+		typeof(signedCurvature) ~= "number"
+		or signedCurvature ~= signedCurvature
+		or math.abs(signedCurvature) >= math.huge
+		or typeof(speed) ~= "number"
+		or speed ~= speed
+		or speed <= 0
+		or typeof(maxSpeed) ~= "number"
+		or maxSpeed ~= maxSpeed
+		or maxSpeed <= 0
+	then
+		return 0
+	end
+	local speedFactor = math.clamp(speed / maxSpeed, 0, 1) ^ 2
+	return math.clamp(
+		signedCurvature * speedFactor * RailSimulationRules.MAX_BANK_RAD,
+		-RailSimulationRules.MAX_BANK_RAD,
+		RailSimulationRules.MAX_BANK_RAD
+	)
+end
+
+--[[ Smoothstep crossing barrier angle (0 = raised/open, 1 = lowered/closed). ]]
+function RailSimulationRules.crossingGateAngle(progress: number): number
+	if typeof(progress) ~= "number" or progress ~= progress then
+		return RailSimulationRules.CROSSING_GATE_OPEN_RAD
+	end
+	local p = math.clamp(progress, 0, 1)
+	local eased = p * p * (3 - 2 * p)
+	return (1 - eased) * RailSimulationRules.CROSSING_GATE_OPEN_RAD
+end
+
+--[[ Alternating 2 Hz red warning lamps for active level crossings. ]]
+function RailSimulationRules.crossingLampPhase(clockSec: number, active: boolean): (boolean, boolean)
+	if not active or typeof(clockSec) ~= "number" or clockSec ~= clockSec or math.abs(clockSec) >= math.huge then
+		return false, false
+	end
+	local even = math.floor(clockSec * 2) % 2 == 0
+	return even, not even
+end
+
+local function isFiniteNum(n: any): boolean
+	return typeof(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+--[[ Validates nose-to-nose multi-unit coupling (JR-style linked formation up to 8 cars). ]]
+function RailSimulationRules.canCoupleTrains(
+	aType: TrainType,
+	aCars: number,
+	aSpeed: number,
+	bType: TrainType,
+	bCars: number,
+	bSpeed: number,
+	gapStuds: number,
+	routeLength: number
+): (boolean, string)
+	if
+		not isFiniteNum(aCars)
+		or not isFiniteNum(aSpeed)
+		or not isFiniteNum(bCars)
+		or not isFiniteNum(bSpeed)
+		or not isFiniteNum(gapStuds)
+		or not isFiniteNum(routeLength)
+	then
+		return false, "Invalid coupling parameters"
+	end
+	if
+		math.abs(aSpeed) > RailSimulationRules.COUPLE_MAX_SPEED
+		or math.abs(bSpeed) > RailSimulationRules.COUPLE_MAX_SPEED
+	then
+		return false, "Slow down below 10 km/h to couple"
+	end
+	if gapStuds < 0 or gapStuds > RailSimulationRules.COUPLE_MAX_GAP_STUDS then
+		return false, "Move closer to the other train to couple"
+	end
+	if (aType == "Freight") ~= (bType == "Freight") then
+		return false, "Passenger and freight trains cannot couple"
+	end
+	local totalCars = math.floor(aCars) + math.floor(bCars)
+	if totalCars > RailSimulationRules.MAX_COUPLED_CARS then
+		return false, "Coupled formation cannot exceed 8 cars"
+	end
+	local _, _, fits = RailSimulationRules.consistBounds(routeLength, totalCars)
+	if not fits then
+		return false, "Track is too short for coupled formation"
+	end
+	return true, "Ready to couple"
+end
+
+--[[ Conservative performance profile for a coupled multi-unit formation. ]]
+function RailSimulationRules.coupledProfile(a: TrainProfile, b: TrainProfile): TrainProfile
+	return {
+		cruiseSpeed = math.min(a.cruiseSpeed, b.cruiseSpeed),
+		curveSpeed = math.min(a.curveSpeed, b.curveSpeed),
+		accel = math.min(a.accel, b.accel),
+		brake = math.min(a.brake, b.brake),
+	}
+end
+
+--[[ Validates splitting a coupled formation back into independent units. ]]
+function RailSimulationRules.canUncoupleConsist(unitCount: number, speed: number): (boolean, string)
+	if not isFiniteNum(unitCount) or not isFiniteNum(speed) then
+		return false, "Invalid uncoupling parameters"
+	end
+	if math.floor(unitCount) < 2 then
+		return false, "Train is not coupled"
+	end
+	if math.abs(speed) > 0.1 then
+		return false, "Stop completely to uncouple"
+	end
+	return true, "Ready to uncouple"
 end
 
 return RailSimulationRules

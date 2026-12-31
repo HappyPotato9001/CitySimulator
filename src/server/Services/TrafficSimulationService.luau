@@ -279,6 +279,22 @@ local function updateVisual(v: VehicleRecord, interpSeconds: number?, frameDt: n
 		v.visualWheelAngle = wheelAngle
 	end
 	v.model:PivotTo(cf)
+	local turnSignal = 0
+	if okKinRules and VehicleKinematicsRules and VehicleKinematicsRules.computeTurnSignal then
+		local prevKey = v.route[v.routeIndex - 1]
+		local afterKey = v.route[v.routeIndex + 2]
+		if prevKey and cur and nxt and renderProg < 0.5 then
+			local px, pz = GridUtil.parseKey(prevKey)
+			local cx, cz = GridUtil.parseKey(cur)
+			local nx, nz = GridUtil.parseKey(nxt)
+			turnSignal = VehicleKinematicsRules.computeTurnSignal(cx - px, cz - pz, nx - cx, nz - cz)
+		elseif cur and nxt and afterKey and renderProg >= 0.45 then
+			local cx, cz = GridUtil.parseKey(cur)
+			local nx, nz = GridUtil.parseKey(nxt)
+			local ax, az = GridUtil.parseKey(afterKey)
+			turnSignal = VehicleKinematicsRules.computeTurnSignal(nx - cx, nz - cz, ax - nx, az - nz)
+		end
+	end
 	if VehicleVisualKit.layoutAnchored then
 		VehicleVisualKit.layoutAnchored(
 			v.model,
@@ -288,7 +304,8 @@ local function updateVisual(v: VehicleRecord, interpSeconds: number?, frameDt: n
 			night,
 			wheelAngle,
 			steer,
-			os.clock()
+			os.clock(),
+			turnSignal
 		)
 	end
 end
@@ -685,7 +702,10 @@ local function stepVehicle(v: VehicleRecord, dt: number)
 		else TrafficConfig.DEFAULT_SPEED_LIMIT
 	local desiredSpeed = if m then m.avgSpeed else speedLimit
 	-- Smoothly decelerate into intersections / 90-degree corners
-	if isCornerTransition(approach, cur, nxt, v.route[v.routeIndex + 2]) then
+	local turningNow = isCornerTransition(approach, cur, nxt, v.route[v.routeIndex + 2])
+	if turningNow and okKinRules and VehicleKinematicsRules and VehicleKinematicsRules.turnSpeedLimit then
+		desiredSpeed = VehicleKinematicsRules.turnSpeedLimit(desiredSpeed, bodyStyle, true)
+	elseif turningNow then
 		desiredSpeed *= prof.cornerFactor
 	elseif RoadNetworkService.getDegree(cur) >= 3 or RoadNetworkService.getDegree(nxt) >= 3 then
 		desiredSpeed *= 0.72

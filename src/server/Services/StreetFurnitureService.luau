@@ -240,19 +240,20 @@ function StreetFurnitureService.rebuild()
 				Color3.fromRGB(54, 58, 64),
 				Enum.Material.Metal
 			)
-			local trunk = makePart(
+			local trunkH = PlayerScaleRules.TREE_TRUNK_HEIGHT
+			makePart(
 				f,
 				"Trunk",
-				Vector3.new(0.42, 4.6, 0.42),
-				treePos + Vector3.new(0, 2.3, 0),
+				Vector3.new(0.48, trunkH, 0.48),
+				treePos + Vector3.new(0, trunkH * 0.5, 0),
 				VisualConfig.TREE_TRUNK,
 				Enum.Material.Wood
 			)
-			local crownBase = trunk.Position + Vector3.new(0, 2.5, 0)
+			local crownBase = treePos + Vector3.new(0, trunkH + 0.6, 0)
 			makePart(
 				f,
 				"Foliage",
-				Vector3.new(2.9, 2.7, 2.9),
+				Vector3.new(4.0, 3.6, 4.0),
 				crownBase,
 				VisualConfig.TREE_FOLIAGE,
 				Enum.Material.Grass,
@@ -262,8 +263,8 @@ function StreetFurnitureService.rebuild()
 			makePart(
 				f,
 				"FoliageCrown",
-				Vector3.new(2.3, 2.2, 2.3),
-				crownBase + Vector3.new(0, 1.15, 0),
+				Vector3.new(3.1, 2.8, 3.1),
+				crownBase + Vector3.new(0, 1.45, 0),
 				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(115, 168, 92), 0.35),
 				Enum.Material.Grass,
 				false,
@@ -272,8 +273,8 @@ function StreetFurnitureService.rebuild()
 			makePart(
 				f,
 				"FoliageSide",
-				Vector3.new(2.2, 2.1, 2.2),
-				crownBase + outward * 0.45 + Vector3.new(0, 0.3, 0),
+				Vector3.new(2.9, 2.7, 2.9),
+				crownBase + outward * 0.55 + Vector3.new(0, 0.35, 0),
 				VisualConfig.TREE_FOLIAGE:Lerp(Color3.fromRGB(48, 96, 54), 0.3),
 				Enum.Material.Grass,
 				false,

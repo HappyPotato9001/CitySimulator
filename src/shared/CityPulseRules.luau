@@ -30,6 +30,7 @@ local TAG_TO_INFO_VIEW: { [string]: string } = {
 	["#Jobs"] = "Occupancy",
 	["#Safety"] = "Crime",
 	["#Growth"] = "Zoning",
+	["#MayorAward"] = "Happiness",
 }
 
 function CityPulseRules.infoViewForTag(tag: string): string?
@@ -286,6 +287,19 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 			"#DevTree",
 			"positive",
 			string.format("Modern city upgrades (%d unlocked) are keeping infrastructure sharp!", unlockedDevCount)
+		)
+	end
+	if happy >= 85 and pop >= 60 then
+		add(
+			highlights,
+			"mayor_award",
+			"@civic_council",
+			"#MayorAward",
+			"positive",
+			string.format(
+				"Civic Recognition! Residents rate city life %d/100 across our growing neighborhoods.",
+				math.floor(happy + 0.5)
+			)
 		)
 	end
 

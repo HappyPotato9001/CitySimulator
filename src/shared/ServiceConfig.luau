@@ -50,7 +50,7 @@ ServiceConfig.CIVIC = {
 		capacity = 2, -- simultaneous responses
 		staffRequired = 8,
 		color = Color3.fromRGB(200, 70, 60),
-		height = 8,
+		height = 10.5,
 	},
 	PoliceStation = {
 		kind = "PoliceStation",
@@ -63,7 +63,7 @@ ServiceConfig.CIVIC = {
 		capacity = 2,
 		staffRequired = 10,
 		color = Color3.fromRGB(60, 90, 180),
-		height = 8,
+		height = 11,
 	},
 	Clinic = {
 		kind = "Clinic",
@@ -76,7 +76,7 @@ ServiceConfig.CIVIC = {
 		capacity = 40, -- patient slots
 		staffRequired = 6,
 		color = Color3.fromRGB(80, 180, 160),
-		height = 7,
+		height = 8.5,
 	},
 	Hospital = {
 		kind = "Hospital",
@@ -89,7 +89,7 @@ ServiceConfig.CIVIC = {
 		capacity = 120,
 		staffRequired = 24,
 		color = Color3.fromRGB(100, 200, 190),
-		height = 14,
+		height = 22,
 	},
 	ElementarySchool = {
 		kind = "ElementarySchool",
@@ -102,7 +102,7 @@ ServiceConfig.CIVIC = {
 		capacity = 60,
 		staffRequired = 8,
 		color = Color3.fromRGB(220, 180, 70),
-		height = 7,
+		height = 10,
 	},
 	HighSchool = {
 		kind = "HighSchool",
@@ -115,7 +115,7 @@ ServiceConfig.CIVIC = {
 		capacity = 100,
 		staffRequired = 14,
 		color = Color3.fromRGB(200, 150, 50),
-		height = 10,
+		height = 15,
 	},
 	University = {
 		kind = "University",
@@ -128,7 +128,7 @@ ServiceConfig.CIVIC = {
 		capacity = 200,
 		staffRequired = 30,
 		color = Color3.fromRGB(160, 100, 200),
-		height = 16,
+		height = 24,
 	},
 	WasteDepot = {
 		kind = "WasteDepot",
@@ -141,7 +141,7 @@ ServiceConfig.CIVIC = {
 		capacity = 80, -- processing per tick
 		staffRequired = 6,
 		color = Color3.fromRGB(110, 120, 90),
-		height = 6,
+		height = 8,
 	},
 	RecyclingCenter = {
 		kind = "RecyclingCenter",
@@ -154,7 +154,7 @@ ServiceConfig.CIVIC = {
 		capacity = 60,
 		staffRequired = 8,
 		color = Color3.fromRGB(90, 150, 80),
-		height = 8,
+		height = 11,
 	},
 	WastePlant = {
 		kind = "WastePlant",
@@ -167,7 +167,7 @@ ServiceConfig.CIVIC = {
 		capacity = 200,
 		staffRequired = 16,
 		color = Color3.fromRGB(100, 110, 70),
-		height = 12,
+		height = 16,
 	},
 }
 

@@ -90,7 +90,7 @@ check(
 local roblox = require("@lune/roblox")
 local shared = {
 	PlayerScaleRules = require("../src/shared/PlayerScaleRules"),
-	Config = {},
+	Config = { GRID_SIZE = 16 },
 	EconomyConfig = {
 		RESOURCES = {
 			Raw = { color = roblox.Color3.fromRGB(168, 128, 72) },
@@ -135,7 +135,7 @@ end
 
 local categoryMinMax: { [string]: { min: number, max: number } } = {}
 local ids = {}
-check("twelve catalog designs", #Rules.TRAIN_MODELS == 12)
+check("fourteen catalog designs", #Rules.TRAIN_MODELS == 14)
 check(
 	"missing and unknown IDs default to E235",
 	Rules.getTrainModel(nil).id == "E235_Yamanote" and Rules.getTrainModel("typo").id == "E235_Yamanote"
@@ -412,7 +412,7 @@ end
 local allFleet = Rules.getFleetChoices("All")
 local nilFleet = Rules.getFleetChoices(nil)
 check(
-	"fleet choices include all 12 models plus Subway and Freight",
+	"fleet choices include all 14 models plus Subway and Freight",
 	#allFleet == #Rules.TRAIN_MODELS + 2 and #nilFleet == #allFleet
 )
 
@@ -433,7 +433,7 @@ for _, cat in { "Commuter", "Express", "Bullet", "Metro", "Freight" } do
 		partitionCount += 1
 	end
 end
-check("fleet category filters partition all 14 choices", partitionCount == #allFleet)
+check("fleet category filters partition all 16 choices", partitionCount == #allFleet)
 
 local hayabusa = Rules.getFleetChoice("E5_Hayabusa", "Express")
 local metro = Rules.getFleetChoice(nil, "Subway")
@@ -464,7 +464,7 @@ for _ in forwardIds do
 	countUnique += 1
 end
 check(
-	"forward cycle visits all 14 choices and returns to start",
+	"forward cycle visits all 16 choices and returns to start",
 	countUnique == #allFleet and cursor.id == curChoice.id
 )
 
@@ -556,6 +556,69 @@ do
 	halt:Destroy()
 	expTrailer:Destroy()
 	comTrailer:Destroy()
+
+	-- Flagship additions: Starlight 700 Night Sleeper & Apex 900 Mag-Aero
+	local sleeper = Rules.getTrainModel("Metro_NightSleeper")
+	local apex = Rules.getTrainModel("Shinkansen_Apex")
+	check(
+		"New flagship trains registered cleanly in TRAIN_MODELS (14 total)",
+		Rules.isTrainModelId("Metro_NightSleeper")
+			and Rules.isTrainModelId("Shinkansen_Apex")
+			and #Rules.TRAIN_MODELS == 14
+			and sleeper.destLabel == "SLEEPER"
+			and apex.maxSpeed == 134
+	)
+
+	-- Freight cargo variety stays within flatcar ceiling across all 4 variants & tiers
+	local seenCargo: { [string]: boolean } = {}
+	for seed = 0, 3 do
+		local variant = Rules.freightCargoVariant(seed)
+		seenCargo[variant] = true
+		for _, tier in Rules.TIERS do
+			local fc, fcCount = kit.buildContainerFlatcar(seed, tier, true)
+			check(
+				string.format("flatcar %s (%s) within ceiling", variant, tier),
+				fc:GetAttribute("FreightCargo") == variant and fcCount <= Rules.CEILINGS.flatcar[tier]
+			)
+			fc:Destroy()
+		end
+	end
+	check(
+		"freightCargoVariant produces all 4 distinct cargo variants",
+		seenCargo.Intermodal and seenCargo.Tanker and seenCargo.Timber and seenCargo.SteelCoil
+	)
+	check("freightCargoVariant guards NaN safely", Rules.freightCargoVariant(0 / 0) == "Intermodal")
+
+	-- Animated level crossing metadata stays within crossingKit ceiling
+	local xing, xingCount = kit.buildLevelCrossing("High")
+	local taggedArms = 0
+	local taggedLamps = 0
+	for _, desc in xing:GetDescendants() do
+		if desc:IsA("BasePart") then
+			if desc.Name == "GateArm" and typeof(desc:GetAttribute("CrossingSide")) == "number" then
+				taggedArms += 1
+				assert(typeof(desc:GetAttribute("BaseLocalPos")) == "Vector3", "GateArm missing BaseLocalPos")
+			elseif desc.Name == "StopLamp" and typeof(desc:GetAttribute("CrossingSide")) == "number" then
+				taggedLamps += 1
+			end
+		end
+	end
+	check(
+		"level crossing tags CrossingSide on both gates and lamps within ceiling",
+		taggedArms == 2 and taggedLamps == 2 and xingCount <= Rules.CEILINGS.crossingKit.High
+	)
+	xing:Destroy()
+
+	-- Scharfenberg coupler drawbar for JR-style linked formations
+	local couplerLink = kit.buildCouplerLink()
+	check(
+		"buildCouplerLink builds metallic drawbar with GangwayOffsetY and lock band SurfaceGui",
+		couplerLink ~= nil
+			and couplerLink.Name == "CouplerLink"
+			and typeof(couplerLink:GetAttribute("GangwayOffsetY")) == "number"
+			and couplerLink:FindFirstChildOfClass("SurfaceGui") ~= nil
+	)
+	couplerLink:Destroy()
 end
 
 print(string.format("RailModelRules: %d checks passed", checks))

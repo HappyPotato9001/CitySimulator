@@ -271,4 +271,86 @@ function RailDriverRules.canOpenDoors(speed: number, atBerth: boolean): boolean
 	return atBerth and isFinite(speed) and math.abs(speed) <= 0.05
 end
 
+export type ApproachBarState = {
+	progress: number,
+	zone: "CRUISE" | "BRAKE" | "FINAL" | "STOP",
+	label: string,
+}
+
+--[[ Automatic Train Operation cruise/approach notch controller (-7..4, never EB -8). ]]
+function RailDriverRules.computeAtoNotch(
+	speed: number,
+	speedLimit: number,
+	distToNextStop: number?,
+	brakeRate: number?
+): number
+	if not isFinite(speed) or not isFinite(speedLimit) then
+		return 0
+	end
+	local curSpeed = math.max(0, speed)
+	local target = math.max(0, speedLimit)
+	if isFinite(distToNextStop) and (distToNextStop :: number) > 0 and (distToNextStop :: number) < 160 then
+		local effBrake = if isFinite(brakeRate) and (brakeRate :: number) > 0
+			then (brakeRate :: number) * 0.65
+			else RailDriverRules.BRAKE * 0.65
+		local envSpeed = math.sqrt(math.max(0, 2 * effBrake * math.max(0, (distToNextStop :: number) - 2)))
+		target = math.min(target, envSpeed)
+	end
+	if curSpeed > target + 6 then
+		return -5
+	elseif curSpeed > target + 3 then
+		return -3
+	elseif curSpeed > target + 0.8 then
+		return -1
+	elseif curSpeed < target - 8 then
+		return 4
+	elseif curSpeed < target - 4 then
+		return 3
+	elseif curSpeed < target - 1.5 then
+		return 2
+	elseif curSpeed < target - 0.3 then
+		return 1
+	end
+	return 0
+end
+
+--[[ Computes station approach progress meter state and distance zone readout. ]]
+function RailDriverRules.approachBarState(distToStop: number, speed: number, brakeRate: number?): ApproachBarState
+	local d = if isFinite(distToStop) then math.max(0, distToStop) else 200
+	local s = if isFinite(speed) then math.max(0, speed) else 0
+	local effBrake = if isFinite(brakeRate) and (brakeRate :: number) > 0
+		then (brakeRate :: number) * 0.75
+		else RailDriverRules.BRAKE * 0.75
+	local stopDist = (s * s) / (2 * effBrake)
+	local progress = math.clamp(1 - (d / 200), 0, 1)
+	local zone: "CRUISE" | "BRAKE" | "FINAL" | "STOP" = if d <= 6
+		then "STOP"
+		elseif d <= 35 then "FINAL"
+		elseif d <= math.max(60, stopDist * 1.4) then "BRAKE"
+		else "CRUISE"
+	local label = if d <= 2
+		then "STOP"
+		elseif d < 25 then string.format("%.1fm", d)
+		else string.format("%dm", math.round(d))
+	return {
+		progress = progress,
+		zone = zone,
+		label = label,
+	}
+end
+
+--[[ Awards +25%..+50% fare bonus on consecutive Perfect station stops. ]]
+function RailDriverRules.precisionStopBonus(baseFare: number, stopGrade: string, streak: number): (number, number)
+	if not isFinite(baseFare) or baseFare <= 0 then
+		return 0, 0
+	end
+	if stopGrade ~= "Perfect" then
+		return 0, 0
+	end
+	local safeStreak = if isFinite(streak) then math.max(0, math.floor(streak)) else 0
+	local nextStreak = math.clamp(safeStreak + 1, 1, 10)
+	local bonusRate = 0.25 + math.min(0.25, (nextStreak - 1) * 0.05)
+	return math.floor(baseFare * bonusRate + 0.5), nextStreak
+end
+
 return RailDriverRules

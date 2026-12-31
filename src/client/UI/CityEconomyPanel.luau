@@ -88,10 +88,20 @@ function CityEconomyPanel.mount(
 	header.BackgroundTransparency = 1
 	header.Parent = panel
 
-	local headerTitle = Components.label(header, "Title", "City economy", UDim2.new(1, -68, 1, 0))
+	local headerTitle = Components.label(header, "Title", "City economy", UDim2.new(1, -184, 1, 0))
 	headerTitle.Font = Theme.Font.bold
 	headerTitle.TextSize = Theme.TextSize.lg
 	headerTitle.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local gradeBadge = Components.label(header, "GradeBadge", "Grade B · 64", UDim2.fromOffset(108, 28))
+	gradeBadge.Position = UDim2.new(1, -174, 0.5, -14)
+	gradeBadge.BackgroundColor3 = Theme.Colors.accent
+	gradeBadge.BackgroundTransparency = 0
+	gradeBadge.TextColor3 = Theme.Colors.bg
+	gradeBadge.Font = Theme.Font.bold
+	gradeBadge.TextSize = Theme.TextSize.xs
+	gradeBadge.TextXAlignment = Enum.TextXAlignment.Center
+	Theme.applyCorner(gradeBadge, Theme.Radius.pill)
 
 	local closeBtn = Components.button(header, "Close", "Close", UDim2.fromOffset(60, Theme.Target.minTouch))
 	closeBtn.Position = UDim2.new(1, -60, 0, 0)
@@ -909,6 +919,14 @@ function CityEconomyPanel.mount(
 		end
 		local a = state.aggregates
 		local b = state.budget
+		local card = CityDashboardRules.cityReportCard(state)
+		gradeBadge.Text = string.format("Grade %s · %d", card.grade, card.score)
+		gradeBadge.BackgroundColor3 = if card.tone == "success"
+			then Theme.Colors.success
+			elseif card.tone == "warning" then Theme.Colors.warning
+			elseif card.tone == "danger" then Theme.Colors.danger
+			else Theme.Colors.accent
+		gradeBadge.TextColor3 = Theme.Colors.bg
 		if not taxDirty and state.taxRates then
 			draftTaxes.residential = state.taxRates.residential
 			draftTaxes.commercial = state.taxRates.commercial

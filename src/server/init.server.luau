@@ -1777,6 +1777,10 @@ bindRF(
 			result = RailService.spawnTrainAt(x, z, autoMode, trainType, carCount, point, trainModelId, spawnHeading)
 		elseif action == "SwitchJunction" then
 			return RailSimulationService.toggleJunction(player)
+		elseif action == "CoupleTrain" then
+			return RailSimulationService.coupleTrain(player)
+		elseif action == "UncoupleTrain" then
+			return RailSimulationService.uncoupleTrain(player)
 		elseif action == "DespawnTrain" then
 			result = RailService.despawnTrains()
 		elseif action == "GetOverview" then

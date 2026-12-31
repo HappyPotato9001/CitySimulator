@@ -45,7 +45,9 @@ local holdPlus = false
 local holdMinus = false
 local holdAccum = 0
 local hornQueued = false
-local camMode: "Cab" | "Orbit" | "Chase" | "Window" = "Cab"
+local camMode: "Cab" | "Orbit" | "Chase" | "Window" | "Flyby" = "Cab"
+local flybyAnchor: Vector3? = nil
+local atoEnabled = false
 local camBound = false
 local BASE_FOV = 70
 local currentFov = BASE_FOV
@@ -382,7 +384,8 @@ local function updateCabOverlay(
 	revText: string,
 	nextStation: string,
 	modelShort: string,
-	accentCol: Color3?
+	accentCol: Color3?,
+	approachLabel: string?
 )
 	ensureCabOverlay(cam)
 	local baseCf = cam.CFrame
@@ -482,7 +485,9 @@ local function updateCabOverlay(
 		cabTimsDoorBar.TextColor3 = if doorsOpen then Theme.Colors.bg else Theme.Colors.text
 	end
 	if cabMonitorLabel then
-		cabMonitorLabel.Text = "NEXT: " .. string.upper(nextStation)
+		cabMonitorLabel.Text = if approachLabel and approachLabel ~= ""
+			then string.format("NEXT: %s (%s)", string.upper(nextStation), approachLabel)
+			else "NEXT: " .. string.upper(nextStation)
 	end
 	if cabMonitorSignalBar then
 		cabMonitorSignalBar.Text = signalAspect .. atpTxt
@@ -1115,6 +1120,19 @@ local function refreshTrainHud()
 	local passengerCount = if lead and typeof(lead:GetAttribute("TrainPassengers")) == "number"
 		then lead:GetAttribute("TrainPassengers") :: number
 		else 0
+	local stopStreak = if lead and typeof(lead:GetAttribute("TrainStopStreak")) == "number"
+		then lead:GetAttribute("TrainStopStreak") :: number
+		else 0
+	local brakingHard = if lead then lead:GetAttribute("TrainBrakingHard") == true else false
+	local coupled = if lead then lead:GetAttribute("TrainCoupled") == true else false
+	local coupledCount = if lead and typeof(lead:GetAttribute("TrainCoupledCount")) == "number"
+		then lead:GetAttribute("TrainCoupledCount") :: number
+		else 1
+	local canCouple = if lead then lead:GetAttribute("TrainCanCouple") == true else false
+	local coupledLabel = if lead and typeof(lead:GetAttribute("TrainCoupledLabel")) == "string"
+		then lead:GetAttribute("TrainCoupledLabel") :: string
+		else ""
+	local approach = RailDriverRules.approachBarState(nextDistance, spd)
 	local stopFractions: { number } = {}
 	local rawFracs = if lead then lead:GetAttribute("TrainStopFractions") else nil
 	if typeof(rawFracs) == "string" and rawFracs ~= "" then
@@ -1162,6 +1180,16 @@ local function refreshTrainHud()
 			junctionBranch = junctionBranch,
 			stopFractions = stopFractions,
 			passengers = passengerCount,
+			atoEnabled = atoEnabled,
+			approachProgress = approach.progress,
+			approachZone = approach.zone,
+			approachLabel = approach.label,
+			stopStreak = stopStreak,
+			brakingHard = brakingHard,
+			coupled = coupled,
+			coupledCount = coupledCount,
+			canCouple = canCouple,
+			coupledLabel = coupledLabel,
 		})
 		hudHandle.updatePassenger({
 			visible = false,
@@ -1313,6 +1341,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	end
 
 	local function stepNotch(delta: number, applyInvert: boolean?)
+		atoEnabled = false
 		notch = RailDriverRules.stepMascon(notch, delta, applyInvert == true and masconInverted)
 		local lead = findActiveTrains()
 		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
@@ -1323,12 +1352,22 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	end
 
 	local function coastNeutral()
+		atoEnabled = false
 		notch = 0
 		local lead = findActiveTrains()
 		local spd = if lead then (lead:GetAttribute("TrainSpeed") :: number?) or 0 else 0
 		if spd <= 0.05 then
 			emergencyRequested = false
 		end
+		refreshTrainHud()
+	end
+
+	local function toggleAto()
+		atoEnabled = not atoEnabled
+		Notify.push(
+			if atoEnabled then "ATO Cruise ON — tracking speed limits & station approach" else "ATO Cruise OFF",
+			"info"
+		)
 		refreshTrainHud()
 	end
 
@@ -1384,18 +1423,47 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		end)
 	end
 
+	local function toggleCouple()
+		local lead = findActiveTrains()
+		local canCouple = if lead then lead:GetAttribute("TrainCanCouple") == true else false
+		local coupledCount = if lead and typeof(lead:GetAttribute("TrainCoupledCount")) == "number"
+			then lead:GetAttribute("TrainCoupledCount") :: number
+			else 1
+		local action = if canCouple then "CoupleTrain" elseif coupledCount >= 2 then "UncoupleTrain" else nil
+		if not action then
+			Notify.push("Pull close to another stopped train to couple (K)", "info")
+			return
+		end
+		task.spawn(function()
+			local ok, res = pcall(function()
+				return remotes.PlaceRail:InvokeServer(action, 0, 0, 0, "None", 0)
+			end)
+			if ok and typeof(res) == "table" and res.message then
+				Notify.push(res.message, if res.ok then "success" else "warning")
+			end
+			refreshTrainHud()
+		end)
+	end
+
 	local function toggleView()
 		camMode = if camMode == "Cab"
 			then "Orbit"
 			elseif camMode == "Orbit" then "Chase"
 			elseif camMode == "Chase" then "Window"
+			elseif camMode == "Window" then "Flyby"
 			else "Cab"
 		if camMode ~= "Cab" then
 			destroyCabOverlay()
 			restoreHiddenCabModels()
 		end
+		if camMode ~= "Flyby" then
+			flybyAnchor = nil
+		end
 		if camMode == "Orbit" then
 			Notify.push("Orbit Cam — hold Right-Click + drag to rotate, scroll to zoom", "info")
+		elseif camMode == "Flyby" then
+			Notify.push("Trackside Flyby Cam", "info")
+			releaseOrbitDrag()
 		else
 			releaseOrbitDrag()
 		end
@@ -1405,6 +1473,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	local function exitTrain()
 		holdPlus = false
 		holdMinus = false
+		atoEnabled = false
+		flybyAnchor = nil
 		notch = 0
 		emergencyRequested = false
 		exitingTrain = true
@@ -1463,10 +1533,12 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			refreshTrainHud()
 		end,
 		onEmergencyStop = function()
+			atoEnabled = false
 			notch = RailDriverRules.MIN_NOTCH
 			emergencyRequested = true
 			refreshTrainHud()
 		end,
+		onToggleAto = toggleAto,
 		onToggleDoors = toggleDoors,
 		onHorn = function()
 			hornQueued = true
@@ -1476,6 +1548,7 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		onToggleView = toggleView,
 		onExitTrain = exitTrain,
 		onToggleJunction = toggleJunction,
+		onToggleCouple = toggleCouple,
 		onSelectTrainModel = function(choice: string)
 			applyTrainChoice(choice)
 		end,
@@ -1737,7 +1810,10 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				stepNotch(-1, true)
 			elseif input.KeyCode == Enum.KeyCode.N then
 				coastNeutral()
+			elseif input.KeyCode == Enum.KeyCode.C then
+				toggleAto()
 			elseif input.KeyCode == Enum.KeyCode.Space then
+				atoEnabled = false
 				notch = RailDriverRules.MIN_NOTCH
 				emergencyRequested = true
 				refreshTrainHud()
@@ -1747,6 +1823,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				toggleLights()
 			elseif input.KeyCode == Enum.KeyCode.Q then
 				toggleJunction()
+			elseif input.KeyCode == Enum.KeyCode.K then
+				toggleCouple()
 			elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.E then
 				toggleDoors()
 			elseif input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.H then
@@ -1870,7 +1948,23 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				local nextStn = if typeof(lead:GetAttribute("TrainNextStation")) == "string"
 					then lead:GetAttribute("TrainNextStation") :: string
 					else "TERMINUS"
-				updateCabOverlay(cam, spd, spdLim, sig, atp, doorsAreOpen, revTxt, nextStn, modelShort, accentCol)
+				local nextDistAttr = lead:GetAttribute("TrainNextDistance")
+				local cabApproachLabel = if typeof(nextDistAttr) == "number" and nextDistAttr < 250
+					then RailDriverRules.approachBarState(nextDistAttr, spd).label
+					else nil
+				updateCabOverlay(
+					cam,
+					spd,
+					spdLim,
+					sig,
+					atp,
+					doorsAreOpen,
+					revTxt,
+					nextStn,
+					modelShort,
+					accentCol,
+					cabApproachLabel
+				)
 			elseif camMode == "Orbit" then
 				destroyCabOverlay()
 				restoreHiddenCabModels()
@@ -1892,6 +1986,26 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				restoreHiddenCabModels()
 				setCharacterHidden(true)
 				cam.CFrame = cabFwd * CFrame.new(5.1, 1.35, -2.0) * CFrame.Angles(-math.rad(2), math.rad(-10), 0)
+			elseif camMode == "Flyby" then
+				destroyCabOverlay()
+				restoreHiddenCabModels()
+				setCharacterHidden(false)
+				local leadPos = leadCf.Position
+				local travelDir = cabFwd.LookVector
+				local needAnchor = flybyAnchor == nil
+				if flybyAnchor then
+					local toTrain = leadPos - flybyAnchor
+					local behind = toTrain:Dot(travelDir)
+					if toTrain.Magnitude > 140 or behind > 45 then
+						needAnchor = true
+					end
+				end
+				if needAnchor then
+					local sideVec = cabFwd.RightVector
+					flybyAnchor = leadPos + travelDir * 65 + sideVec * 18 + Vector3.new(0, 6, 0)
+				end
+				local anchor = flybyAnchor :: Vector3
+				cam.CFrame = CFrame.lookAt(anchor, leadPos + Vector3.new(0, 2.5, 0))
 			else
 				destroyCabOverlay()
 				restoreHiddenCabModels()
@@ -1920,6 +2034,8 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			camMode = if driving then "Cab" else "Chase"
 			bindCabCamera()
 		else
+			atoEnabled = false
+			flybyAnchor = nil
 			notch = 0
 			emergencyRequested = false
 			holdPlus = false
@@ -2197,8 +2313,23 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				holdAccum = 0
 			end
 			if not focused and UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				atoEnabled = false
 				notch = RailDriverRules.MIN_NOTCH
 				emergencyRequested = true
+			end
+			if atoEnabled and not emergencyRequested then
+				local lead = findActiveTrains()
+				if lead and lead:GetAttribute("TrainDoorsOpen") ~= true then
+					local curSpd = (lead:GetAttribute("TrainSpeed") :: number?) or 0
+					local curLim = (lead:GetAttribute("TrainSpeedLimit") :: number?) or RailDriverRules.CRUISE_SPEED
+					local curDist = lead:GetAttribute("TrainNextDistance")
+					notch = RailDriverRules.computeAtoNotch(
+						curSpd,
+						curLim,
+						if typeof(curDist) == "number" then curDist else nil,
+						nil
+					)
+				end
 			end
 		end
 

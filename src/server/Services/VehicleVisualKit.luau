@@ -747,6 +747,60 @@ function VehicleVisualKit.assembleAnchored(model: Model, category: string, color
 		-1
 	)
 
+	-- Amber turn signals (rear corners), 3rd high-mount brake lamp (CHMSL), license plates, and exhaust pipe
+	local turnDim = Color3.fromRGB(110, 74, 22)
+	for _, side in { -1, 1 } do
+		local sig = addRel(
+			model,
+			if side < 0 then "TurnSignalL" else "TurnSignalR",
+			Vector3.new(size.X * 0.14, 0.15, 0.10),
+			Vector3.new(side * size.X * 0.43, -size.Y * 0.05, size.Z * 0.495),
+			turnDim,
+			Enum.Material.SmoothPlastic,
+			{ detailTier = true, transparency = 0.45 }
+		)
+		sig:SetAttribute("TurnSignal", side)
+	end
+	local chmsl = addRel(
+		model,
+		"CHMSL",
+		Vector3.new(size.X * 0.30, 0.09, 0.10),
+		Vector3.new(0, size.Y * 0.44, size.Z * 0.495),
+		BRAKE_IDLE,
+		Enum.Material.SmoothPlastic,
+		{ detailTier = true, transparency = 0.55 }
+	)
+	chmsl:SetAttribute("BrakeLamp", true)
+
+	local plateCol = Color3.fromRGB(238, 240, 244)
+	addRel(
+		model,
+		"LicensePlateF",
+		Vector3.new(size.X * 0.26, 0.18, 0.06),
+		Vector3.new(0, -size.Y * 0.32, -size.Z * 0.505),
+		plateCol,
+		Enum.Material.SmoothPlastic,
+		{ detailTier = true }
+	)
+	addRel(
+		model,
+		"LicensePlateR",
+		Vector3.new(size.X * 0.26, 0.18, 0.06),
+		Vector3.new(0, -size.Y * 0.32, size.Z * 0.505),
+		plateCol,
+		Enum.Material.SmoothPlastic,
+		{ detailTier = true }
+	)
+	addRel(
+		model,
+		"ExhaustPipe",
+		Vector3.new(0.45, 0.16, 0.16),
+		Vector3.new(size.X * 0.28, -size.Y * 0.44, size.Z * 0.49),
+		CHROME,
+		Enum.Material.Metal,
+		{ detailTier = true, rotDeg = Vector3.new(0, 90, 0) }
+	)
+
 	model.PrimaryPart = body
 	return body
 end
@@ -814,7 +868,8 @@ function VehicleVisualKit.layoutAnchored(
 	night: boolean?,
 	wheelAngle: number?,
 	steerAngle: number?,
-	flashPhase: number?
+	flashPhase: number?,
+	turnSignal: number?
 )
 	local body = model.PrimaryPart
 	if not body then
@@ -822,7 +877,14 @@ function VehicleVisualKit.layoutAnchored(
 	end
 	local spin = if lowDetail or waiting == true then 0 else (os.clock() * 4) % (math.pi * 2)
 	local frontSteer = steerAngle or 0
-	local phaseTick = math.floor((flashPhase or os.clock()) * 5) % 2 == 0
+	local clockNow = flashPhase or os.clock()
+	local phaseTick = math.floor(clockNow * 5) % 2 == 0
+	local sigDir = turnSignal or 0
+	local blinkOn = sigDir ~= 0 and math.floor(clockNow * 3.2) % 2 == 0
+	local blinkLeft = sigDir < 0 and blinkOn
+	local blinkRight = sigDir > 0 and blinkOn
+	local turnOnCol = Color3.fromRGB(255, 178, 28)
+	local turnOffCol = Color3.fromRGB(110, 74, 22)
 
 	for _, child in model:GetChildren() do
 		if not child:IsA("BasePart") or child == body then
@@ -858,6 +920,17 @@ function VehicleVisualKit.layoutAnchored(
 				if typeof(onColor) == "Color3" then
 					child.Color = if activeNow then onColor else SIREN_OFF
 				end
+			elseif typeof(child:GetAttribute("TurnSignal")) == "number" then
+				local tSide = child:GetAttribute("TurnSignal") :: number
+				local activeNow = if tSide < 0 then blinkLeft else blinkRight
+				child.Color = if activeNow then turnOnCol else turnOffCol
+				child.Material = if activeNow then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				child.Transparency = if activeNow then 0.04 else 0.52
+			elseif child:GetAttribute("BrakeLamp") == true then
+				local brakingNow = waiting == true
+				child.Color = if brakingNow then BRAKE_ON else BRAKE_IDLE
+				child.Material = if brakingNow then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				child.Transparency = if brakingNow then 0.04 else 0.55
 			end
 		elseif child:GetAttribute("Driver") then
 			local category = model:GetAttribute("Category")

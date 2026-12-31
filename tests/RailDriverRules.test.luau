@@ -168,4 +168,36 @@ check(
 	deadmanFlag and ebHeldDeadman and not ebClearedActive
 )
 
+-- ATO Cruise Control notch selection
+check("computeAtoNotch accelerates when well below limit", Rules.computeAtoNotch(0, 40, 200) == 4)
+check("computeAtoNotch coasts when matching speed limit", Rules.computeAtoNotch(40, 40, 200) == 0)
+check("computeAtoNotch brakes when above speed limit without EB", Rules.computeAtoNotch(52, 40, 200) == -5)
+check("computeAtoNotch decelerates approaching a station stop", Rules.computeAtoNotch(35, 56, 25) < 0)
+check("computeAtoNotch guards NaN safely", Rules.computeAtoNotch(0 / 0, 40, 100) == 0)
+
+-- Approach bar zones & labels
+local appCruise = Rules.approachBarState(180, 30)
+local appBrake = Rules.approachBarState(70, 35)
+local appFinal = Rules.approachBarState(18.4, 10)
+local appStop = Rules.approachBarState(1.2, 0)
+check(
+	"approachBarState classifies CRUISE, BRAKE, FINAL, and STOP zones accurately",
+	appCruise.zone == "CRUISE"
+		and appBrake.zone == "BRAKE"
+		and appFinal.zone == "FINAL"
+		and appFinal.label == "18.4m"
+		and appStop.zone == "STOP"
+		and appStop.label == "STOP"
+)
+
+-- Precision stop bonus & streak scaling
+local b1, s1 = Rules.precisionStopBonus(100, "Perfect", 0)
+local b2, s2 = Rules.precisionStopBonus(100, "Perfect", s1)
+local bCap, sCap = Rules.precisionStopBonus(100, "Perfect", 8)
+local bReset, sReset = Rules.precisionStopBonus(100, "Aligned", sCap)
+check(
+	"precisionStopBonus grants +25% up to +50% on consecutive Perfect stops and resets otherwise",
+	b1 == 125 - 100 and s1 == 1 and b2 == 30 and s2 == 2 and bCap == 50 and sCap == 9 and bReset == 0 and sReset == 0
+)
+
 print(string.format("RailDriverRules: %d checks passed", checks))

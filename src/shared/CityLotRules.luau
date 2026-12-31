@@ -3,9 +3,9 @@
 local CityLotRules = {}
 
 local STOREYS: { [string]: { number } } = {
-	Residential = { 1, 2, 4, 6, 8 },
-	Commercial = { 1, 2, 3, 6, 8 },
-	Industrial = { 1, 1, 2, 2, 3 },
+	Residential = { 1, 2, 4, 7, 10 },
+	Commercial = { 1, 2, 4, 7, 10 },
+	Industrial = { 1, 2, 2, 3, 4 },
 }
 
 local FLOOR_HEIGHTS: { [string]: number } = {

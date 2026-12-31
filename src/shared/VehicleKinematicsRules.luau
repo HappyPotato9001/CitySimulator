@@ -113,14 +113,18 @@ function VehicleKinematicsRules.playableCarStep(
 			nextSpeed = math.min(0, curSpeed + hbRate * safeDt)
 		end
 	elseif math.abs(clampedThrottle) < 0.05 then
-		local coastRate = 14
+		local coastRate = 14 + 0.0028 * curSpeed * math.abs(curSpeed)
 		if curSpeed > 0 then
 			nextSpeed = math.max(0, curSpeed - coastRate * safeDt)
 		elseif curSpeed < 0 then
 			nextSpeed = math.min(0, curSpeed + coastRate * safeDt)
 		end
 	else
-		local rate = if brakingInput then 86 elseif math.abs(target) > math.abs(curSpeed) then 52 else 56
+		local speedFrac = if maxSpeed > 0 then math.clamp(math.abs(curSpeed) / maxSpeed, 0, 1) else 0
+		local torqueMult = if not brakingInput and clampedThrottle > 0
+			then math.clamp(1.18 - 0.42 * speedFrac, 0.72, 1.18)
+			else 1
+		local rate = if brakingInput then 86 elseif math.abs(target) > math.abs(curSpeed) then 52 * torqueMult else 56
 		if curSpeed < target then
 			nextSpeed = math.min(target, curSpeed + rate * safeDt)
 		elseif curSpeed > target then
@@ -281,10 +285,72 @@ function VehicleKinematicsRules.planeStep(
 
 		if onGround and nextPitch < 0 then
 			nextPitch = 0
+		elseif not onGround then
+			nextSpeed = math.clamp(nextSpeed - math.sin(nextPitch) * 18 * safeDt, 0, maxSpeed * 1.15)
 		end
 	end
 
 	return nextSpeed, nextThrottle, nextPitch, nextYaw, nextRoll, isStalling
+end
+
+--[[ Returns -1 (left), 1 (right), or 0 (straight) from incoming/outgoing segment vectors. ]]
+function VehicleKinematicsRules.computeTurnSignal(inDx: number, inDz: number, outDx: number, outDz: number): number
+	local cross = inDx * outDz - inDz * outDx
+	if cross > 0.1 then
+		return 1
+	elseif cross < -0.1 then
+		return -1
+	end
+	return 0
+end
+
+--[[ Realistic ~1.6 Hz turn-signal blinker state for left and right amber lamps. ]]
+function VehicleKinematicsRules.blinkerPhase(clockSec: number, signalDir: number): (boolean, boolean)
+	if signalDir == 0 or typeof(clockSec) ~= "number" or clockSec ~= clockSec or math.abs(clockSec) >= math.huge then
+		return false, false
+	end
+	local on = math.floor(clockSec * 3.2) % 2 == 0
+	return (signalDir < 0 and on), (signalDir > 0 and on)
+end
+
+--[[ Caps desired speed by vehicle category cornering factor during turns. ]]
+function VehicleKinematicsRules.turnSpeedLimit(baseSpeed: number, category: string, isTurning: boolean): number
+	local safeBase = math.max(0, baseSpeed)
+	if not isTurning then
+		return safeBase
+	end
+	return safeBase * VehicleKinematicsRules.profileFor(category).cornerFactor
+end
+
+--[[ Computes realistic engine RPM sweep (750 idle, 1100..6400 across gears). ]]
+function VehicleKinematicsRules.computeEngineRpm(speed: number, maxSpeed: number, gearLabel: string): number
+	if
+		typeof(speed) ~= "number"
+		or speed ~= speed
+		or typeof(maxSpeed) ~= "number"
+		or maxSpeed ~= maxSpeed
+		or maxSpeed <= 0
+		or gearLabel == "N"
+	then
+		return 750
+	end
+	local frac = math.clamp(math.abs(speed) / maxSpeed, 0, 1)
+	local bandLow, bandHigh = 0, 0.20
+	if gearLabel == "R" then
+		bandLow, bandHigh = 0, 0.30
+	elseif gearLabel == "D1" then
+		bandLow, bandHigh = 0, 0.20
+	elseif gearLabel == "D2" then
+		bandLow, bandHigh = 0.20, 0.42
+	elseif gearLabel == "D3" then
+		bandLow, bandHigh = 0.42, 0.65
+	elseif gearLabel == "D4" then
+		bandLow, bandHigh = 0.65, 0.85
+	elseif gearLabel == "D5" then
+		bandLow, bandHigh = 0.85, 1.0
+	end
+	local t = math.clamp((frac - bandLow) / math.max(0.05, bandHigh - bandLow), 0, 1)
+	return math.floor(1100 + t * 5300 + 0.5)
 end
 
 return VehicleKinematicsRules

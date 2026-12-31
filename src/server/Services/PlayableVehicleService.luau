@@ -2020,21 +2020,34 @@ function PlayableVehicleService.init()
 				steerVel.AngularVelocity = Vector3.new(0, yawRate, 0)
 				model:SetAttribute("SpeedKmh", math.floor(math.abs(nextSpd) * 1.65 + 0.5))
 				model:SetAttribute("Gear", gearLabel)
+				model:SetAttribute("EngineRpm", VehicleKinematicsRules.computeEngineRpm(nextSpd, maxSpd, gearLabel))
 
-				local flashA = math.floor(os.clock() * 5) % 2 == 0
+				local nowClock = os.clock()
+				local flashA = math.floor(nowClock * 5) % 2 == 0
+				local blinkA = math.floor(nowClock * 3.2) % 2 == 0
 				local turnLeft = seat.SteerFloat < -0.15
 				local turnRight = seat.SteerFloat > 0.15
+				local nightOn = false
+				local okEnv, envSvc = pcall(function()
+					return require(script.Parent.EnvironmentService)
+				end)
+				if okEnv and envSvc and envSvc.isNight then
+					nightOn = envSvc.isNight() == true
+				end
 				for _, child in model:GetChildren() do
 					if child:IsA("BasePart") then
 						if child.Name == "TailL" or child.Name == "TailR" then
 							child.Color = if isBraking then Color3.fromRGB(255, 42, 42) else Color3.fromRGB(180, 36, 36)
-							child.Transparency = if isBraking then 0.04 else 0.42
+							child.Transparency = if isBraking then 0.04 elseif nightOn then 0.24 else 0.42
+						elseif child.Name == "HeadL" or child.Name == "HeadR" then
+							child.Material = if nightOn then Enum.Material.Neon else Enum.Material.SmoothPlastic
+							child.Transparency = if nightOn then 0.04 else 0.35
 						elseif child.Name == "ReverseL" or child.Name == "ReverseR" then
 							child.Transparency = if isReversing then 0.04 else 0.68
 						elseif child.Name == "TurnL" then
-							child.Transparency = if turnLeft and flashA then 0.04 else 0.72
+							child.Transparency = if turnLeft and blinkA then 0.04 else 0.72
 						elseif child.Name == "TurnR" then
-							child.Transparency = if turnRight and flashA then 0.04 else 0.72
+							child.Transparency = if turnRight and blinkA then 0.04 else 0.72
 						elseif child:GetAttribute("FlashGroup") == "A" then
 							child.Transparency = if flashA then 0.04 else 0.55
 						elseif child:GetAttribute("FlashGroup") == "B" then

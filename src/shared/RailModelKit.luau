@@ -2664,9 +2664,11 @@ function RailModelKit.buildContainerFlatcar(
 	local c1 = EconomyConfig.RESOURCES[cargoKeys[(norm % #cargoKeys) + 1]].color
 	local c2 = EconomyConfig.RESOURCES[cargoKeys[((norm + 2) % #cargoKeys) + 1]].color
 
+	local cargoKind = RailModelRules.freightCargoVariant(seed)
 	local model = Instance.new("Model")
 	model.Name = "RailTrailerCar"
 	model:SetAttribute("TrainStyle", "Freight")
+	model:SetAttribute("FreightCargo", cargoKind)
 	local count = 0
 	local function add(
 		name: string,
@@ -2688,9 +2690,62 @@ function RailModelKit.buildContainerFlatcar(
 	local cargoCodes = { "RAW", "MAT", "GDS", "FOD", "CON" }
 	local code1 = cargoCodes[(norm % #cargoKeys) + 1]
 	local code2 = cargoCodes[((norm + 2) % #cargoKeys) + 1]
-	local cont1 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, -5.6), c1, Enum.Material.Metal)
+	local cont1: BasePart
+	local cont2: BasePart
+	if cargoKind == "Tanker" then
+		cont1 = add(
+			"CargoContainer",
+			Vector3.new(10.4, 4.9, 4.9),
+			CFrame.new(0, -1.1, -5.6) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.fromRGB(214, 220, 226),
+			Enum.Material.Metal,
+			"Cylinder"
+		)
+		cont2 = add(
+			"CargoContainer",
+			Vector3.new(10.4, 4.9, 4.9),
+			CFrame.new(0, -1.1, 5.6) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.fromRGB(198, 206, 214),
+			Enum.Material.Metal,
+			"Cylinder"
+		)
+	elseif cargoKind == "Timber" then
+		cont1 = add(
+			"CargoContainer",
+			Vector3.new(7.4, 4.4, 10.6),
+			CFrame.new(0, -1.4, -5.6),
+			Color3.fromRGB(146, 102, 62),
+			Enum.Material.WoodPlanks
+		)
+		cont2 = add(
+			"CargoContainer",
+			Vector3.new(7.4, 4.4, 10.6),
+			CFrame.new(0, -1.4, 5.6),
+			Color3.fromRGB(132, 88, 52),
+			Enum.Material.WoodPlanks
+		)
+	elseif cargoKind == "SteelCoil" then
+		cont1 = add(
+			"CargoContainer",
+			Vector3.new(4.6, 5.0, 5.0),
+			CFrame.new(0, -1.15, -5.4) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.fromRGB(118, 128, 138),
+			Enum.Material.Metal,
+			"Cylinder"
+		)
+		cont2 = add(
+			"CargoContainer",
+			Vector3.new(4.6, 5.0, 5.0),
+			CFrame.new(0, -1.15, 5.4) * CFrame.Angles(0, math.pi / 2, 0),
+			Color3.fromRGB(102, 112, 124),
+			Enum.Material.Metal,
+			"Cylinder"
+		)
+	else
+		cont1 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, -5.6), c1, Enum.Material.Metal)
+		cont2 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, 5.6), c2, Enum.Material.Metal)
+	end
 	cont1.Transparency = if isLoaded then 0 else 1
-	local cont2 = add("CargoContainer", Vector3.new(7.4, 5.2, 10.6), CFrame.new(0, -1.0, 5.6), c2, Enum.Material.Metal)
 	cont2.Transparency = if isLoaded then 0 else 1
 
 	if isLoaded and (t == "Medium" or t == "High") then
@@ -2698,23 +2753,35 @@ function RailModelKit.buildContainerFlatcar(
 			local code = if idx == 1 then code1 else code2
 			for _, side in { -1, 1 } do
 				local gui = sideCanvas(container, side)
-				local shadow = container.Color:Lerp(DARK_METAL, 0.28)
-				paintRect(gui, 0, 0, 1, 0.06, shadow)
-				paintRect(gui, 0, 0.94, 1, 0.06, shadow)
-				for rib = 1, 10 do
-					paintRect(gui, rib / 11, 0.08, 0.016, 0.84, shadow)
+				if cargoKind == "Tanker" then
+					paintRect(gui, 0.42, 0, 0.16, 1, Color3.fromRGB(224, 152, 28))
+					paintRect(gui, 0.46, 0, 0.08, 1, Color3.fromRGB(192, 46, 42))
+				elseif cargoKind == "Timber" then
+					for strap = 1, 3 do
+						paintRect(gui, strap / 4 - 0.025, 0, 0.05, 1, DARK_METAL)
+					end
+				elseif cargoKind == "SteelCoil" then
+					paintRect(gui, 0.18, 0, 0.08, 1, Color3.fromRGB(226, 168, 36))
+					paintRect(gui, 0.74, 0, 0.08, 1, Color3.fromRGB(226, 168, 36))
+				else
+					local shadow = container.Color:Lerp(DARK_METAL, 0.28)
+					paintRect(gui, 0, 0, 1, 0.06, shadow)
+					paintRect(gui, 0, 0.94, 1, 0.06, shadow)
+					for rib = 1, 10 do
+						paintRect(gui, rib / 11, 0.08, 0.016, 0.84, shadow)
+					end
+					local badge = Instance.new("TextLabel")
+					badge.Size = UDim2.fromScale(0.38, 0.36)
+					badge.Position = UDim2.fromScale(0.06, 0.14)
+					badge.BackgroundColor3 = DARK_METAL
+					badge.BackgroundTransparency = 0.16
+					badge.BorderSizePixel = 0
+					badge.Font = Enum.Font.GothamBold
+					badge.TextScaled = true
+					badge.TextColor3 = WARM_LAMP
+					badge.Text = "FREIGHT · " .. code
+					badge.Parent = gui
 				end
-				local badge = Instance.new("TextLabel")
-				badge.Size = UDim2.fromScale(0.38, 0.36)
-				badge.Position = UDim2.fromScale(0.06, 0.14)
-				badge.BackgroundColor3 = DARK_METAL
-				badge.BackgroundTransparency = 0.16
-				badge.BorderSizePixel = 0
-				badge.Font = Enum.Font.GothamBold
-				badge.TextScaled = true
-				badge.TextColor3 = WARM_LAMP
-				badge.Text = "FREIGHT · " .. code
-				badge.Parent = gui
 			end
 		end
 	end
@@ -3258,27 +3325,38 @@ function RailModelKit.buildLevelCrossing(tier: RailModelRules.QualityTier?): (Mo
 	for _, side in { -1, 1 } do
 		add("Post", Vector3.new(0.4, 5.2, 0.4), CFrame.new(side * 5.2, 2.6, side * 4.5), STEEL, Enum.Material.Metal)
 		if t == "Medium" or t == "High" then
-			add(
+			local lamp = add(
 				"StopLamp",
 				Vector3.new(0.5, 0.5, 0.3),
 				CFrame.new(side * 5.2, 4.4, side * 4.2),
 				TAIL_LAMP,
 				Enum.Material.Neon
 			)
-			add(
+			lamp:SetAttribute("CrossingSide", side)
+			local arm = add(
 				"GateArm",
 				Vector3.new(5.4, 0.2, 0.2),
 				CFrame.new(side * 2.5, 2.2, side * 4.5),
 				Color3.fromRGB(235, 235, 235),
 				Enum.Material.SmoothPlastic
 			)
-			add(
+			arm:SetAttribute("CrossingSide", side)
+			arm:SetAttribute("PivotX", side * 5.2)
+			arm:SetAttribute("PivotY", 2.2)
+			arm:SetAttribute("PivotZ", side * 4.5)
+			arm:SetAttribute("BaseLocalPos", Vector3.new(side * 2.5, 2.2, side * 4.5))
+			local tip = add(
 				"GateTip",
 				Vector3.new(1.4, 0.22, 0.22),
 				CFrame.new(side * 0.4, 2.2, side * 4.5),
 				TAIL_LAMP,
 				Enum.Material.SmoothPlastic
 			)
+			tip:SetAttribute("CrossingSide", side)
+			tip:SetAttribute("PivotX", side * 5.2)
+			tip:SetAttribute("PivotY", 2.2)
+			tip:SetAttribute("PivotZ", side * 4.5)
+			tip:SetAttribute("BaseLocalPos", Vector3.new(side * 0.4, 2.2, side * 4.5))
 		end
 		if t == "High" then
 			add(
@@ -3288,13 +3366,18 @@ function RailModelKit.buildLevelCrossing(tier: RailModelRules.QualityTier?): (Mo
 				WARM_LAMP,
 				Enum.Material.SmoothPlastic
 			)
-			add(
+			local pedGate = add(
 				"PedGate",
 				Vector3.new(1.8, 0.16, 0.16),
 				CFrame.new(side * 4.2, 1.8, side * 4.5),
 				AMBER_LED,
 				Enum.Material.SmoothPlastic
 			)
+			pedGate:SetAttribute("CrossingSide", side)
+			pedGate:SetAttribute("PivotX", side * 5.2)
+			pedGate:SetAttribute("PivotY", 2.2)
+			pedGate:SetAttribute("PivotZ", side * 4.5)
+			pedGate:SetAttribute("BaseLocalPos", Vector3.new(side * 4.2, 1.8, side * 4.5))
 			add(
 				"ControlBox",
 				Vector3.new(1.2, 2.0, 1.0),
@@ -3435,6 +3518,31 @@ function RailModelKit.buildSignalHead(initialAspect: string?): Model
 	)
 	RailModelKit.setSignalAspect(model, initialAspect or "GREEN")
 	return model
+end
+
+--[[ Builds a metallic Scharfenberg coupler drawbar linking two coupled train units. ]]
+function RailModelKit.buildCouplerLink(parent: Instance?): BasePart
+	local link = Instance.new("Part")
+	link.Name = "CouplerLink"
+	link.Size = Vector3.new(1.3, 0.75, 4.4)
+	link.Color = STEEL
+	link.Material = Enum.Material.Metal
+	link.Anchored = true
+	link.CanCollide = false
+	link.TopSurface = Enum.SurfaceType.Smooth
+	link.BottomSurface = Enum.SurfaceType.Smooth
+	link:SetAttribute("GangwayOffsetY", -4.15)
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "CouplerLockBand"
+	gui.Face = Enum.NormalId.Top
+	gui.CanvasSize = Vector2.new(64, 128)
+	gui.MaxDistance = 90
+	gui.Parent = link
+	paintRect(gui, 0, 0.42, 1, 0.16, AMBER_LED)
+	if parent then
+		link.Parent = parent
+	end
+	return link
 end
 
 return RailModelKit

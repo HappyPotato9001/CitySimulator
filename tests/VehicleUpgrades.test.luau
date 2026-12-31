@@ -297,4 +297,60 @@ do
 	)
 end
 
+-- 5. Turn signals, cornering speed limits, engine RPM, plane gravity exchange, and exterior lamp details
+do
+	check(
+		"computeTurnSignal distinguishes left (-1), right (1), and straight (0)",
+		Kin.computeTurnSignal(1, 0, 0, 1) == 1
+			and Kin.computeTurnSignal(1, 0, 0, -1) == -1
+			and Kin.computeTurnSignal(1, 0, 1, 0) == 0
+	)
+	local bOffL, bOffR = Kin.blinkerPhase(0.0, 0)
+	local bOnL, bOnR = Kin.blinkerPhase(0.0, -1)
+	local bDimL, bDimR = Kin.blinkerPhase(0.35, -1)
+	check(
+		"blinkerPhase flashes requested side at ~1.6 Hz and stays dark when inactive",
+		not bOffL and not bOffR and bOnL and not bOnR and not bDimL and not bDimR
+	)
+	check(
+		"turnSpeedLimit slows heavy trucks more than police cruisers on turns",
+		Kin.turnSpeedLimit(30, "Truck", true) < Kin.turnSpeedLimit(30, "Police", true)
+			and Kin.turnSpeedLimit(30, "Truck", false) == 30
+	)
+	local rpmIdle = Kin.computeEngineRpm(0, 80, "N")
+	local rpmLow = Kin.computeEngineRpm(8, 80, "D1")
+	local rpmHigh = Kin.computeEngineRpm(78, 80, "D5")
+	check(
+		"computeEngineRpm sweeps from 750 idle across gears and guards NaN",
+		rpmIdle == 750 and rpmLow > 1100 and rpmHigh > 5500 and Kin.computeEngineRpm(0 / 0, 80, "D3") == 750
+	)
+	local climbSpd = Kin.planeStep(80, 0.6, 0.4, 0, 0, 0, 0, 0, 0, 80, 2, 155, 24, 1.15, 0.9, 1.25, 0.25, 0)
+	local diveSpd = Kin.planeStep(80, 0.6, -0.4, 0, 0, 0, 0, 0, 0, 80, 2, 155, 24, 1.15, 0.9, 1.25, 0.25, 0)
+	check("planeStep gains airspeed in dives relative to climbs", diveSpd > climbSpd)
+
+	local car = roblox.Instance.new("Model")
+	car:SetAttribute("BodyStyle", "Sedan")
+	kit.assembleAnchored(car, "Car", roblox.Color3.fromRGB(60, 120, 200))
+	local cf = roblox.CFrame.new(0, 2, 0)
+	kit.layoutAnchored(car, cf, true, false, false, nil, 0, 0.0, -1)
+	local sigL = car:FindFirstChild("TurnSignalL")
+	local sigR = car:FindFirstChild("TurnSignalR")
+	local chmsl = car:FindFirstChild("CHMSL")
+	check(
+		"VehicleVisualKit builds TurnSignalL/R, CHMSL, plates, and exhaust",
+		sigL ~= nil
+			and sigR ~= nil
+			and chmsl ~= nil
+			and car:FindFirstChild("LicensePlateF") ~= nil
+			and car:FindFirstChild("LicensePlateR") ~= nil
+			and car:FindFirstChild("ExhaustPipe") ~= nil
+	)
+	check(
+		"layoutAnchored lights active left turn signal and CHMSL brake lamp",
+		sigL.Material == roblox.Enum.Material.Neon
+			and sigR.Material == roblox.Enum.Material.SmoothPlastic
+			and chmsl.Material == roblox.Enum.Material.Neon
+	)
+end
+
 print(string.format("VehicleUpgrades: %d checks passed", checks))

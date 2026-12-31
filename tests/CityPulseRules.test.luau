@@ -146,4 +146,20 @@ for _, post in springFeed do
 end
 check("Spring season emits dedicated #Spring chatter", sawSpring)
 
+local awardFeed = Rules.generateFeed({
+	population = 120,
+	happiness = 90,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	cleanliness = 90,
+}, 8)
+local sawAward = false
+for _, post in awardFeed do
+	if post.id == "mayor_award" and post.tag == "#MayorAward" and post.infoViewId == "Happiness" then
+		sawAward = true
+	end
+end
+check("High happiness & population emits #MayorAward mapped to Happiness Info View", sawAward)
+
 print(string.format("CityPulseRules: %d checks passed", checks))

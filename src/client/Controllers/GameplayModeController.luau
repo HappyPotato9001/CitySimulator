@@ -49,6 +49,8 @@ local promptLabel: TextLabel? = nil
 local vehicleHud: Frame? = nil
 local speedLabel: TextLabel? = nil
 local flightLabel: TextLabel? = nil
+local rpmTrack: Frame? = nil
+local rpmFill: Frame? = nil
 local garagePanel: Frame? = nil
 local citizenPanel: Frame? = nil
 local citizenBody: TextLabel? = nil
@@ -545,6 +547,22 @@ local function buildModeHud()
 	flightLabel.TextXAlignment = Enum.TextXAlignment.Left
 	flightLabel.Text = ""
 	flightLabel.Parent = vehicleHud
+	rpmTrack = Instance.new("Frame")
+	rpmTrack.Name = "RpmTrack"
+	rpmTrack.Size = UDim2.new(1, -12, 0, 8)
+	rpmTrack.Position = UDim2.fromOffset(6, 40)
+	rpmTrack.BackgroundColor3 = Theme.Colors.bgAlt
+	rpmTrack.BorderSizePixel = 0
+	rpmTrack.Visible = false
+	Theme.applyCorner(rpmTrack, Theme.Radius.pill)
+	rpmTrack.Parent = vehicleHud
+	rpmFill = Instance.new("Frame")
+	rpmFill.Name = "RpmFill"
+	rpmFill.Size = UDim2.fromScale(0, 1)
+	rpmFill.BackgroundColor3 = Theme.Colors.accent
+	rpmFill.BorderSizePixel = 0
+	Theme.applyCorner(rpmFill, Theme.Radius.pill)
+	rpmFill.Parent = rpmTrack
 
 	-- Garage panel
 	garagePanel = Instance.new("Frame")
@@ -1034,11 +1052,24 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 			if kind == "Car" then
 				local gearAttr = seatModel:GetAttribute("Gear")
 				local gear = if typeof(gearAttr) == "string" then gearAttr else "N"
-				speedLabel.Text = string.format("%d km/h · %s", kmh, gear)
+				local rpmAttr = seatModel:GetAttribute("EngineRpm")
+				local rpm = if typeof(rpmAttr) == "number" then math.clamp(math.floor(rpmAttr + 0.5), 0, 6500) else 750
+				speedLabel.Text = string.format("%d km/h · %s · %d RPM", kmh, gear, rpm)
+				if rpmTrack and rpmFill then
+					rpmTrack.Visible = true
+					rpmFill.Size = UDim2.fromScale(math.clamp(rpm / 6500, 0, 1), 1)
+					rpmFill.BackgroundColor3 = if rpm >= 5500
+						then Theme.Colors.danger
+						elseif rpm >= 4200 then Theme.Colors.warning
+						else Theme.Colors.accent
+				end
 				if flightLabel then
 					flightLabel.Text = ""
 				end
 			else
+				if rpmTrack then
+					rpmTrack.Visible = false
+				end
 				speedLabel.Text = string.format("%d km/h", kmh)
 				if flightLabel then
 					local readout = seatModel:GetAttribute("AircraftReadout")
@@ -1046,6 +1077,9 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 				end
 			end
 			return
+		end
+		if rpmTrack then
+			rpmTrack.Visible = false
 		end
 		local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
 		if hrp and hrp:IsA("BasePart") then

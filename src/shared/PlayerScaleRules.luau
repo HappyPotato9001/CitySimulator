@@ -19,6 +19,17 @@ PlayerScaleRules.PLAYER_CHARACTER_SCALE = 0.61
 PlayerScaleRules.PLAYER_WALK_SPEED = 11.2
 PlayerScaleRules.PLAYER_SPRINT_SPEED = 19.0
 PlayerScaleRules.PLAYER_JUMP_POWER = 39
+PlayerScaleRules.STUDS_PER_METER = (PlayerScaleRules.R15_STANDARD_HEIGHT * PlayerScaleRules.PLAYER_CHARACTER_SCALE)
+	/ 1.75
+PlayerScaleRules.TREE_TRUNK_HEIGHT = 5.8
+PlayerScaleRules.TREE_CANOPY_CLEARANCE = 4.6
+
+function PlayerScaleRules.metersToStuds(meters: number): number
+	if typeof(meters) ~= "number" or meters ~= meters or math.abs(meters) >= math.huge then
+		return 0
+	end
+	return meters * PlayerScaleRules.STUDS_PER_METER
+end
 
 PlayerScaleRules.DOOR_HEIGHT = 4.8
 PlayerScaleRules.DOOR_WIDTH = 3.0

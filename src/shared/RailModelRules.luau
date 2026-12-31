@@ -401,6 +401,34 @@ RailModelRules.TRAIN_MODELS = {
 		maskColor = { 18, 26, 40 },
 		destLabel = "PANORAMA",
 	},
+	{
+		id = "Metro_NightSleeper",
+		displayName = "Starlight 700 · Night Sleeper",
+		category = "LimitedExpress",
+		noseStyle = "ExpressCab",
+		maxSpeed = 86,
+		accel = 20.0,
+		bodyColor = { 20, 30, 56 },
+		lowerColor = { 24, 34, 62 },
+		stripePrimary = { 226, 186, 86 },
+		stripeSecondary = { 246, 220, 138 },
+		maskColor = { 14, 20, 36 },
+		destLabel = "SLEEPER",
+	},
+	{
+		id = "Shinkansen_Apex",
+		displayName = "Apex 900 · Mag-Aero",
+		category = "Shinkansen",
+		noseStyle = "LongNeedleNose",
+		maxSpeed = 134,
+		accel = 28.0,
+		bodyColor = { 240, 246, 252 },
+		lowerColor = { 226, 234, 242 },
+		stripePrimary = { 0, 194, 214 },
+		stripeSecondary = { 82, 226, 240 },
+		maskColor = { 18, 28, 42 },
+		destLabel = "SUPER EXPRESS",
+	},
 } :: { TrainModel }
 
 local byId: { [string]: TrainModel } = {}
@@ -562,7 +590,20 @@ for idx, choice in FLEET_CHOICES do
 	fleetIndexById[choice.id] = idx
 end
 
---[[ Returns fleet choices filtered by category, or all 14 choices when omitted / "All". ]]
+export type FreightCargoKind = "Intermodal" | "Tanker" | "Timber" | "SteelCoil"
+
+local FREIGHT_CARGO_VARIANTS: { FreightCargoKind } = { "Intermodal", "Tanker", "Timber", "SteelCoil" }
+
+--[[ Deterministically selects freight flatcar cargo variety without adding extra Parts. ]]
+function RailModelRules.freightCargoVariant(seed: number): FreightCargoKind
+	if typeof(seed) ~= "number" or seed ~= seed or math.abs(seed) >= math.huge then
+		return "Intermodal"
+	end
+	local norm = math.abs(math.floor(seed))
+	return FREIGHT_CARGO_VARIANTS[(norm % #FREIGHT_CARGO_VARIANTS) + 1]
+end
+
+--[[ Returns fleet choices filtered by category, or all 16 choices when omitted / "All". ]]
 function RailModelRules.getFleetChoices(category: FleetCategory?): { FleetChoice }
 	local out: { FleetChoice } = {}
 	local wantAll = category == nil or category == "All"

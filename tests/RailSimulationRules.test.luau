@@ -618,4 +618,87 @@ check(
 	math.abs(expPassSmall - 68.4) < 1e-4 and expPassHub == 114 and locPassSmall == 56
 )
 
+-- Dynamic curve banking (superelevation)
+check(
+	"curve banking is zero when stopped or straight",
+	Rules.computeCurveBankAngle(1, 0, 56) == 0 and Rules.computeCurveBankAngle(0, 40, 56) == 0
+)
+check(
+	"curve banking guards NaN and Inf safely",
+	Rules.computeCurveBankAngle(0 / 0, 40, 56) == 0 and Rules.computeCurveBankAngle(1, 40, 0) == 0
+)
+local bankSlow = Rules.computeCurveBankAngle(1, 28, 56)
+local bankFast = Rules.computeCurveBankAngle(1, 56, 56)
+local bankNeg = Rules.computeCurveBankAngle(-2, 120, 56)
+check(
+	"curve banking scales with speed squared and clamps to +-MAX_BANK_RAD",
+	bankSlow > 0
+		and math.abs(bankSlow - Rules.MAX_BANK_RAD * 0.25) < 1e-5
+		and math.abs(bankFast - Rules.MAX_BANK_RAD) < 1e-5
+		and math.abs(bankNeg + Rules.MAX_BANK_RAD) < 1e-5
+)
+
+-- Animated level crossing barrier & lamps
+local openRad = Rules.crossingGateAngle(0)
+local midRad = Rules.crossingGateAngle(0.5)
+local closedRad = Rules.crossingGateAngle(1)
+check(
+	"crossingGateAngle smoothly lowers from 78 deg open to 0 deg closed and guards NaN",
+	math.abs(openRad - Rules.CROSSING_GATE_OPEN_RAD) < 1e-5
+		and midRad > 0
+		and midRad < openRad
+		and math.abs(closedRad) < 1e-5
+		and math.abs(Rules.crossingGateAngle(0 / 0) - Rules.CROSSING_GATE_OPEN_RAD) < 1e-5
+)
+local lOff, rOff = Rules.crossingLampPhase(0.1, false)
+local lA, rA = Rules.crossingLampPhase(0.1, true)
+local lB, rB = Rules.crossingLampPhase(0.6, true)
+check(
+	"crossingLampPhase turns off when inactive and alternates at 2 Hz when active",
+	not lOff and not rOff and lA ~= rA and lB ~= rB and lA ~= lB
+)
+
+-- JR-style multi-unit coupling & uncoupling
+local okC, msgC = Rules.canCoupleTrains("Express", 2, 0, "Express", 2, 0, 22, 400)
+local okFast = Rules.canCoupleTrains("Express", 2, 8, "Express", 2, 0, 22, 400)
+local okFar = Rules.canCoupleTrains("Express", 2, 0, "Express", 2, 0, 60, 400)
+local okMix = Rules.canCoupleTrains("Express", 2, 0, "Freight", 2, 0, 22, 400)
+local okCap = Rules.canCoupleTrains("Commuter", 4, 0, "Commuter", 5, 0, 22, 600)
+local okShort = Rules.canCoupleTrains("Commuter", 4, 0, "Commuter", 4, 0, 22, 120)
+local okNan = Rules.canCoupleTrains("Commuter", 2, 0 / 0, "Commuter", 2, 0, 22, 400)
+check(
+	"canCoupleTrains enforces compatibility, speed, gap, 8-car limit, route length, and NaN safety",
+	okC
+		and msgC == "Ready to couple"
+		and not okFast
+		and not okFar
+		and not okMix
+		and not okCap
+		and not okShort
+		and not okNan
+)
+
+local profA = { cruiseSpeed = 128, curveSpeed = 76, accel = 27, brake = 36 }
+local profB = { cruiseSpeed = 120, curveSpeed = 72, accel = 25.5, brake = 34 }
+local coupled = Rules.coupledProfile(profA, profB)
+check(
+	"coupledProfile takes conservative minimum of both units",
+	coupled.cruiseSpeed == 120 and coupled.curveSpeed == 72 and coupled.accel == 25.5 and coupled.brake == 34
+)
+
+local okUnc, msgUnc = Rules.canUncoupleConsist(2, 0)
+local okSingle = Rules.canUncoupleConsist(1, 0)
+local okMoving = Rules.canUncoupleConsist(2, 2.5)
+check(
+	"canUncoupleConsist requires >= 2 units and full stop",
+	okUnc and msgUnc == "Ready to uncouple" and not okSingle and not okMoving
+)
+
+local min8, max8, fits8 = Rules.consistBounds(400, 8)
+local dists8 = Rules.consistCarDistances(max8, 400, 8)
+check(
+	"consistBounds and consistCarDistances support 8-car coupled formations",
+	fits8 and max8 > min8 and #dists8 == 8 and dists8[1] > dists8[8]
+)
+
 print(string.format("RailSimulationRules: %d checks passed", checks))

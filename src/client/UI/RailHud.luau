@@ -49,6 +49,16 @@ export type DriverState = {
 	junctionBranch: string,
 	stopFractions: { number }?,
 	passengers: number?,
+	atoEnabled: boolean?,
+	approachProgress: number?,
+	approachZone: string?,
+	approachLabel: string?,
+	stopStreak: number?,
+	brakingHard: boolean?,
+	coupled: boolean?,
+	coupledCount: number?,
+	canCouple: boolean?,
+	coupledLabel: string?,
 }
 
 export type PassengerState = {
@@ -156,6 +166,8 @@ export type Callbacks = {
 	onToggleView: () -> (),
 	onExitTrain: () -> (),
 	onToggleJunction: () -> (),
+	onToggleAto: (() -> ())?,
+	onToggleCouple: (() -> ())?,
 	onSelectTrainModel: (string) -> (),
 	onSelectCarCount: (number) -> (),
 	onBoardTrain: () -> (),
@@ -984,9 +996,51 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	berthPill.Text = "BERTH"
 	berthPill.Visible = false
 
+	local streakPill = makePill(rightStack, "StreakPill", 164, 18, Theme.Colors.overlayHigh)
+	streakPill.LayoutOrder = 2
+	streakPill.Size = UDim2.new(1, 0, 0, 18)
+	streakPill.Font = Theme.Font.mono
+	streakPill.TextSize = Theme.TextSize.caption
+	streakPill.Text = "★ 1x PERFECT"
+	streakPill.Visible = false
+
+	local linkedPill = makePill(rightStack, "LinkedPill", 164, 18, Theme.Colors.accent)
+	linkedPill.LayoutOrder = 2
+	linkedPill.Size = UDim2.new(1, 0, 0, 18)
+	linkedPill.Font = Theme.Font.mono
+	linkedPill.TextSize = Theme.TextSize.caption
+	linkedPill.Text = "LINKED"
+	linkedPill.Visible = false
+
+	local approachWrap = Instance.new("Frame")
+	approachWrap.Name = "ApproachBarWrap"
+	approachWrap.LayoutOrder = 3
+	approachWrap.Size = UDim2.new(1, 0, 0, 22)
+	approachWrap.BackgroundColor3 = Theme.Colors.bgAlt
+	approachWrap.BorderSizePixel = 0
+	Theme.applyCorner(approachWrap, Theme.Radius.pill)
+	Theme.applyStroke(approachWrap, Theme.Colors.stroke, Theme.Stroke.hairline)
+	approachWrap.Parent = rightStack
+
+	local approachFill = Instance.new("Frame")
+	approachFill.Name = "ApproachFill"
+	approachFill.Size = UDim2.fromScale(0, 1)
+	approachFill.BackgroundColor3 = Theme.Colors.accent
+	approachFill.BorderSizePixel = 0
+	Theme.applyCorner(approachFill, Theme.Radius.pill)
+	approachFill.Parent = approachWrap
+
+	local approachLbl =
+		Components.label(approachWrap, "ApproachLabel", "CRUISE", UDim2.new(1, -12, 1, 0), UDim2.fromOffset(6, 0))
+	approachLbl.Font = Theme.Font.mono
+	approachLbl.TextSize = Theme.TextSize.caption
+	approachLbl.TextColor3 = Theme.Colors.text
+	approachLbl.TextXAlignment = Enum.TextXAlignment.Center
+	approachLbl.ZIndex = 2
+
 	local stationInfo =
 		Components.label(rightStack, "NextStation", "Next: Terminus", UDim2.new(1, 0, 0, 30), UDim2.new())
-	stationInfo.LayoutOrder = 3
+	stationInfo.LayoutOrder = 4
 	stationInfo.Font = Theme.Font.medium
 	stationInfo.TextSize = Theme.TextSize.xs
 	stationInfo.TextColor3 = Theme.Colors.text
@@ -994,11 +1048,11 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	stationInfo.TextTruncate = Enum.TextTruncate.AtEnd
 
 	local doorsBtn = Components.button(rightStack, "Doors", "Doors: Open", UDim2.new(1, 0, 0, 44))
-	doorsBtn.LayoutOrder = 4
+	doorsBtn.LayoutOrder = 5
 
 	local sysRow = Instance.new("Frame")
 	sysRow.Name = "SystemsRow"
-	sysRow.LayoutOrder = 5
+	sysRow.LayoutOrder = 6
 	sysRow.Size = UDim2.new(1, 0, 0, 44)
 	sysRow.BackgroundTransparency = 1
 	sysRow.Parent = rightStack
@@ -1010,13 +1064,20 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	hornBtn.Position = UDim2.new(0.5, 3, 0, 0)
 	hornBtn.TextSize = Theme.TextSize.xs
 
+	local atoBtn = Components.button(rightStack, "Ato", "ATO (C)", UDim2.new(1, 0, 0, 44))
+	atoBtn.LayoutOrder = 7
+
 	local switchBtn = Components.button(rightStack, "Switch", "Switch: Str (Q)", UDim2.new(1, 0, 0, 44))
-	switchBtn.LayoutOrder = 6
+	switchBtn.LayoutOrder = 8
 	switchBtn.Visible = false
+
+	local coupleBtn = Components.button(rightStack, "Couple", "Couple Train (K)", UDim2.new(1, 0, 0, 44))
+	coupleBtn.LayoutOrder = 8
+	coupleBtn.Visible = false
 
 	local viewExitRow = Instance.new("Frame")
 	viewExitRow.Name = "ViewExitRow"
-	viewExitRow.LayoutOrder = 7
+	viewExitRow.LayoutOrder = 9
 	viewExitRow.Size = UDim2.new(1, 0, 0, 44)
 	viewExitRow.BackgroundTransparency = 1
 	viewExitRow.Parent = rightStack
@@ -1295,7 +1356,11 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 		local sideW = if compact then 134 else 156
 		local rightW = if compact then 148 else 176
 		leftPanel.Size = UDim2.fromOffset(sideW, 280)
-		local rightH = if switchBtn.Visible then 306 else 256
+		local rightH = 326
+			+ (if streakPill.Visible then 23 else 0)
+			+ (if linkedPill.Visible then 23 else 0)
+			+ (if switchBtn.Visible then 49 else 0)
+			+ (if coupleBtn.Visible then 49 else 0)
 		rightPanel.Size = UDim2.fromOffset(rightW, rightH)
 		driverPanel.Size = UDim2.new(1, -(sideW + rightW + 32), 0, 76)
 		if compact then
@@ -1343,7 +1408,17 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 	doorsBtn.Activated:Connect(cb.onToggleDoors)
 	hornBtn.Activated:Connect(cb.onHorn)
 	lightsBtn.Activated:Connect(cb.onToggleLights)
+	atoBtn.Activated:Connect(function()
+		if cb.onToggleAto then
+			cb.onToggleAto()
+		end
+	end)
 	switchBtn.Activated:Connect(cb.onToggleJunction)
+	coupleBtn.Activated:Connect(function()
+		if cb.onToggleCouple then
+			cb.onToggleCouple()
+		end
+	end)
 	viewBtn.Activated:Connect(cb.onToggleView)
 	exitBtn.Activated:Connect(cb.onExitTrain)
 
@@ -2063,9 +2138,46 @@ function RailHud.mount(cityHud: Instance, cb: Callbacks): RailHudHandle
 			Components.setSelected(doorsBtn, st.doorsOpen)
 			lightsBtn.Text = if st.lightsOn then "Lights: On" else "Lights: Off"
 			Components.setSelected(lightsBtn, st.lightsOn)
+			local atoOn = st.atoEnabled == true
+			atoBtn.Text = if atoOn then "ATO: ON" else "ATO (C)"
+			Components.setSelected(atoBtn, atoOn)
+			local streak = st.stopStreak or 0
+			streakPill.Visible = streak >= 1
+			if streak >= 1 then
+				streakPill.Text = string.format("★ %dx PERFECT", streak)
+			end
+			local appZone = st.approachZone or "CRUISE"
+			local appLabel = st.approachLabel or ""
+			local appProg = math.clamp(st.approachProgress or 0, 0, 1)
+			approachFill.Size = UDim2.fromScale(appProg, 1)
+			approachFill.BackgroundColor3 = if st.brakingHard
+				then Theme.Colors.danger
+				elseif appZone == "STOP" then Theme.Colors.overlayHigh
+				elseif appZone == "FINAL" then Theme.Colors.overlayMid
+				elseif appZone == "BRAKE" then Theme.Colors.warning
+				else Theme.Colors.accent
+			approachLbl.Text = if st.brakingHard
+				then "BRAKE PRESSURE HIGH"
+				elseif appLabel ~= "" then string.format("%s · %s", appLabel, appZone)
+				else appZone
 			switchBtn.Visible = st.junctionAhead
 			switchBtn.Text = "Switch: " .. st.junctionBranch .. " (Q)"
 			Components.setSelected(switchBtn, st.junctionBranch == "Branch")
+			local isCoupled = st.coupled == true
+			local coupledLabel = st.coupledLabel or ""
+			linkedPill.Visible = isCoupled
+			if isCoupled then
+				linkedPill.Text = if coupledLabel ~= "" then ("LINKED · " .. coupledLabel) else "LINKED"
+			end
+			local canCoupleNow = st.canCouple == true
+			coupleBtn.Visible = canCoupleNow or ((st.coupledCount or 1) >= 2)
+			if canCoupleNow then
+				coupleBtn.Text = "Couple Train (K)"
+				Components.setSelected(coupleBtn, true)
+			elseif (st.coupledCount or 1) >= 2 then
+				coupleBtn.Text = "Uncouple (K)"
+				Components.setSelected(coupleBtn, false)
+			end
 			syncDriverResponsive()
 			typePill.Text = if st.trainModelId
 				then string.split(st.trainModelId, "_")[1]

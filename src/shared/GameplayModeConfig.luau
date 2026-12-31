@@ -45,7 +45,7 @@ GameplayModeConfig.CAR = {
 	maxSpeed = 76,
 	torque = 12000,
 	turnSpeed = 2.9,
-	size = Vector3.new(3.3, 1.85, 8.2),
+	size = Vector3.new(3.3, 2.0, 8.2),
 	colors = {
 		Color3.fromRGB(210, 70, 70),
 		Color3.fromRGB(55, 100, 180),

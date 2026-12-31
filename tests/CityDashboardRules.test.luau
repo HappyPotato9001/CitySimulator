@@ -177,6 +177,39 @@ do
 	assert(not compact and identity and weather and speeds)
 end
 
+-- Mayor's City Report Card
+do
+	local emptyCard = Rules.cityReportCard(nil)
+	assert(emptyCard.score >= 0 and emptyCard.score <= 100 and emptyCard.grade ~= "", "nil fallback report card")
+	local sCard = Rules.cityReportCard({
+		happiness = 95,
+		utilities = {
+			power = { demand = 100, supplied = 100 },
+			water = { demand = 100, supplied = 100 },
+			sewage = { demand = 100, supplied = 100 },
+		},
+		aggregates = { availableWorkers = 100, totalJobsFilled = 98 },
+		budget = { net = 500 },
+		traffic = { avgCongestion = 5 },
+		services = { cleanliness = 96 },
+	})
+	assert(sCard.grade == "S" and sCard.tone == "success" and sCard.score >= 90, "thriving city earns Grade S")
+	local dCard = Rules.cityReportCard({
+		happiness = 15,
+		utilities = {
+			power = { demand = 100, supplied = 10 },
+			water = { demand = 100, supplied = 10 },
+			sewage = { demand = 100, supplied = 10 },
+		},
+		aggregates = { availableWorkers = 100, totalJobsFilled = 20 },
+		budget = { net = -400 },
+		traffic = { avgCongestion = 85 },
+		services = { cleanliness = 25 },
+	})
+	assert(dCard.grade == "D" and dCard.tone == "danger" and dCard.score < 48, "struggling city earns Grade D")
+	assert(dCard.topPriority ~= "" and sCard.topStrength ~= "", "report card provides strength and priority")
+end
+
 print(
-	"CityDashboardRules: responsive HUD, tax sentiment, steppers, cashflow shares, factors, and 20 info views passed."
+	"CityDashboardRules: responsive HUD, tax sentiment, steppers, cashflow shares, factors, 20 info views, and report card passed."
 )
