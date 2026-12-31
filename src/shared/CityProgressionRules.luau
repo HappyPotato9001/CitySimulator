@@ -20,6 +20,8 @@ export type CityXpInput = {
 	happiness: number,
 	activeTrains: number?,
 	unlockedMilestones: number?,
+	totalRidership: number?,
+	driverStops: number?,
 }
 
 export type CityLevelState = {
@@ -60,8 +62,17 @@ function CityProgressionRules.computeXp(input: CityXpInput): number
 	local happiness = cleanNum(input.happiness)
 	local trains = cleanNum(input.activeTrains)
 	local milestones = cleanNum(input.unlockedMilestones)
+	local ridership = cleanNum(input.totalRidership)
+	local driverStops = cleanNum(input.driverStops)
 	return math.floor(
-		pop * 3 + roads * 6 + buildings * 14 + math.max(0, happiness - 40) * 4 + trains * 65 + milestones * 80
+		pop * 3
+			+ roads * 6
+			+ buildings * 14
+			+ math.max(0, happiness - 40) * 4
+			+ trains * 65
+			+ milestones * 80
+			+ ridership * 0.6
+			+ driverStops * 15
 	)
 end
 

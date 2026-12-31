@@ -95,6 +95,7 @@ local TransitService = safeRequire("TransitService") :: any
 local SaveDataService = safeRequire("SaveDataService") :: any
 local TextFilteringService = safeRequire("TextFilteringService") :: any
 local ProgressionService = safeRequire("ProgressionService") :: any
+local ContractService = safeRequire("ContractService") :: any
 local PublicServiceService = safeRequire("PublicServiceService") :: any
 local DistrictService = safeRequire("DistrictService") :: any
 local LocalEconomyService = safeRequire("LocalEconomyService") :: any
@@ -264,6 +265,11 @@ end)
 safeInit("Progression", function()
 	ProgressionService.init(remotes)
 end)
+if ContractService and ContractService.init then
+	safeInit("Contract", function()
+		ContractService.init(remotes)
+	end)
+end
 safeInit("SaveData", function()
 	SaveDataService.init(remotes, ProgressionService)
 end)
@@ -591,9 +597,15 @@ local function bindRF(remote: RemoteFunction, name: string, handler: (Player, ..
 			if SaveDataService.isLobbyHost and SaveDataService.isLobbyHost(player) then
 				return { ok = false, message = "Choose a city slot before using city controls" }
 			end
-			-- Only this read action shares PlaceRail with host-controlled construction.
-			local railOverview = name == "PlaceRail" and select(1, ...) == "GetOverview"
-			local playerLocal = GUEST_READ_ONLY[name] == true or GUEST_PLAYER_ACTIONS[name] == true or railOverview
+			-- Read overview and active-driver actions share PlaceRail with host-controlled construction.
+			local railAction = if name == "PlaceRail" then select(1, ...) else nil
+			local railOverview = railAction == "GetOverview"
+			local railDriverAction = player:GetAttribute("IsTrainDriver") == true
+				and (railAction == "SwitchJunction" or railAction == "CoupleTrain" or railAction == "UncoupleTrain")
+			local playerLocal = GUEST_READ_ONLY[name] == true
+				or GUEST_PLAYER_ACTIONS[name] == true
+				or railOverview
+				or railDriverAction
 			local guestBuild = GUEST_BUILD_ACTIONS[name] == true
 			if not playerLocal and not (guestBuild and SaveDataService.areGuestsAllowedToBuild()) then
 				return {
@@ -714,8 +726,16 @@ bindRF(remotes.ModifyTerrain, "ModifyTerrain", function(player, mode, x, z, radi
 	if mode ~= "Raise" and mode ~= "Lower" and mode ~= "Flatten" and mode ~= "Level" and mode ~= "Smooth" then
 		return { ok = false, message = "Invalid terrain mode" }
 	end
-	local r = if typeof(radius) == "number" then radius else 2
-	local s = if typeof(strength) == "number" then strength else 1
+	local r = if typeof(radius) == "number"
+			and radius == radius
+			and math.abs(radius) < math.huge
+		then math.clamp(math.floor(radius), 1, 6)
+		else 2
+	local s = if typeof(strength) == "number"
+			and strength == strength
+			and math.abs(strength) < math.huge
+		then math.clamp(strength, 0.1, 4.0)
+		else 1
 	local result = TerrainService.modify(player, mode, x, z, r, s)
 	if result and result.ok then
 		afterMutate()
@@ -734,6 +754,7 @@ bindRF(remotes.PlaceZone, "PlaceZone", function(player, minX, minZ, maxX, maxZ, 
 		or typeof(maxX) ~= "number"
 		or typeof(maxZ) ~= "number"
 		or typeof(zoneType) ~= "string"
+		or (density ~= nil and density ~= "Detached" and density ~= "Apartments")
 		or (roadsideOnly ~= nil and typeof(roadsideOnly) ~= "boolean")
 	then
 		return { ok = false, message = "Invalid zone arguments" }
@@ -1053,12 +1074,48 @@ bindRF(remotes.SetGuestBuildPermission, "SetGuestBuildPermission", function(play
 		return { ok = false, message = "Invalid guest permission" }
 	end
 	local ok = SaveDataService.setGuestBuildPermission(player, allowed)
+	for _, p in game:GetService("Players"):GetPlayers() do
+		if p:GetAttribute("IsTrainDriver") == true then
+			p:SetAttribute("CityRole", "Train Engineer")
+		elseif SaveDataService.isOwner(p) then
+			p:SetAttribute("CityRole", "Mayor")
+		elseif allowed then
+			p:SetAttribute("CityRole", "Planner")
+		else
+			p:SetAttribute("CityRole", "Passenger")
+		end
+	end
 	return {
 		ok = ok,
 		message = if ok
 			then (if allowed then "Guests can build in this city" else "Guests can view this city")
 			else "Could not update guest permission",
 		guestBuildAllowed = SaveDataService.areGuestsAllowedToBuild(),
+	}
+end)
+
+bindRF(remotes.ToggleSandboxMode, "ToggleSandboxMode", function(player, enabled)
+	if not SaveDataService.isOwner(player) then
+		return { ok = false, message = "Only the city host can toggle Sandbox Mode" }
+	end
+	if typeof(enabled) ~= "boolean" then
+		return { ok = false, message = "Invalid Sandbox Mode flag" }
+	end
+	EconomyService.setSandboxMode(enabled)
+	SaveDataService.setSandboxMode(enabled)
+	if remotes and remotes.Notify then
+		remotes.Notify:FireAllClients(
+			if enabled
+				then "Sandbox Mode ON — all tiers unlocked & unlimited funds"
+				else "Sandbox Mode OFF — normal economy & progression active",
+			"info"
+		)
+	end
+	afterMutate()
+	return {
+		ok = true,
+		sandboxMode = enabled,
+		message = if enabled then "Sandbox Mode enabled" else "Sandbox Mode disabled",
 	}
 end)
 
@@ -1690,6 +1747,12 @@ bindRF(
 	function(player, action, x, z, heading, kindOrShape, elevation, hitX, hitZ, trainModelId, servicePattern, stopList)
 		if not ReleaseConfig.ENABLE_TRAINS or not RailService then
 			return { ok = false, message = "Trains are disabled in this version" }
+		end
+		if action ~= "GetOverview" then
+			local gate = worldGate()
+			if gate then
+				return gate
+			end
 		end
 		if
 			typeof(action) ~= "string"

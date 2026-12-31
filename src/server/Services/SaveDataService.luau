@@ -93,6 +93,9 @@ local sessionStartedAt = 0
 local createdAt = 0
 local unlockedMilestones: { string } = {}
 local claimedGoals: { string } = {}
+local highestTier = 1
+local totalRidership = 0
+local savedSandboxMode = false
 local tutorialStep = 0
 local tutorialComplete = false
 local tutorialSkipped = false
@@ -376,6 +379,41 @@ function SaveDataService.hasClaimedGoal(id: string): boolean
 	return false
 end
 
+function SaveDataService.getHighestTier(): number
+	return highestTier
+end
+
+function SaveDataService.setHighestTier(tier: number)
+	local clamped = math.clamp(math.floor(tier), 1, 5)
+	if clamped > highestTier then
+		highestTier = clamped
+		SaveDataService.markDirty("milestone_tier")
+	end
+end
+
+function SaveDataService.getTotalRidership(): number
+	return totalRidership
+end
+
+function SaveDataService.addTotalRidership(delta: number)
+	if typeof(delta) ~= "number" or delta ~= delta or delta <= 0 then
+		return
+	end
+	totalRidership = math.min(100_000_000, totalRidership + math.floor(delta))
+end
+
+function SaveDataService.isSandboxMode(): boolean
+	return savedSandboxMode
+end
+
+function SaveDataService.setSandboxMode(enabled: boolean)
+	local flag = enabled == true
+	if savedSandboxMode ~= flag then
+		savedSandboxMode = flag
+		SaveDataService.markDirty("sandbox")
+	end
+end
+
 local function captureBlob(): Types.SaveBlobV1
 	local stopC, routeC = TransitService.getCounters()
 	local util = UtilityService.exportState()
@@ -416,14 +454,27 @@ local function captureBlob(): Types.SaveBlobV1
 			end
 			return economy
 		end)(),
-		progression = {
-			unlockedMilestones = table.clone(unlockedMilestones),
-			tutorialStep = tutorialStep,
-			tutorialComplete = tutorialComplete,
-			tutorialSkipped = tutorialSkipped,
-			settings = table.clone(playerSettings),
-			claimedGoals = table.clone(claimedGoals),
-		},
+		progression = (function()
+			local prog: any = {
+				unlockedMilestones = table.clone(unlockedMilestones),
+				tutorialStep = tutorialStep,
+				tutorialComplete = tutorialComplete,
+				tutorialSkipped = tutorialSkipped,
+				settings = table.clone(playerSettings),
+				claimedGoals = table.clone(claimedGoals),
+			}
+			-- Additive optional fields: keep ordinary saves byte-identical when default.
+			if highestTier > 1 then
+				prog.highestTier = highestTier
+			end
+			if totalRidership > 0 then
+				prog.totalRidership = totalRidership
+			end
+			if savedSandboxMode then
+				prog.sandboxMode = true
+			end
+			return prog
+		end)(),
 		roads = RoadService.exportRoads(),
 		zones = ZoningService.exportZones(),
 		utilities = util,
@@ -498,6 +549,10 @@ local function clearWorld()
 	LandscapingService.clearAll()
 	RailService.clearAll()
 	ConstructionHistoryService.clear()
+	highestTier = 1
+	totalRidership = 0
+	savedSandboxMode = false
+	EconomyService.setSandboxMode(false)
 	SupplyChainService.init()
 	EconomicPolicyService.init(remotes)
 	RoadNetworkService.init()
@@ -513,6 +568,14 @@ local function applyBlob(blob: Types.SaveBlobV1)
 	claimedGoals = if typeof(blob.progression.claimedGoals) == "table"
 		then table.clone(blob.progression.claimedGoals)
 		else {}
+	highestTier = if typeof(blob.progression.highestTier) == "number"
+		then math.clamp(math.floor(blob.progression.highestTier), 1, 5)
+		else 1
+	totalRidership = if typeof(blob.progression.totalRidership) == "number"
+		then math.max(0, math.floor(blob.progression.totalRidership))
+		else 0
+	savedSandboxMode = blob.progression.sandboxMode == true
+	EconomyService.setSandboxMode(savedSandboxMode)
 	tutorialStep = blob.progression.tutorialStep
 	tutorialComplete = blob.progression.tutorialComplete
 	tutorialSkipped = blob.progression.tutorialSkipped
@@ -1691,17 +1754,30 @@ function SaveDataService.init(remoteMap: any, progression: any?)
 		end
 	end)
 
-	local dsOk, store = pcall(function()
-		return DataStoreService:GetDataStore(SaveConfig.DATASTORE_NAME)
-	end)
+	local dsOk = false
+	local store: any = nil
+	for attempt = 1, 3 do
+		dsOk, store = pcall(function()
+			return DataStoreService:GetDataStore(SaveConfig.DATASTORE_NAME)
+		end)
+		if dsOk then
+			break
+		end
+		if attempt < 3 then
+			task.wait(0.5)
+		end
+	end
 	if dsOk then
 		cityStore = store
 	else
 		warn("[SaveDataService] City DataStore unavailable:", store)
-		if not SaveConfig.ALLOW_MEMORY_FALLBACK then
-			error("DataStore required")
+		if IS_STUDIO and SaveConfig.ALLOW_MEMORY_FALLBACK then
+			Log.debug("[SaveDataService] Using Studio in-memory fallback (enable API Services for real saves)")
+		else
+			cityStore = nil
+			lastMessage = "Save service unavailable — changes may not persist right now."
+			broadcastStatus(nil)
 		end
-		Log.debug("[SaveDataService] Using in-memory fallback (enable API Services for real saves)")
 	end
 
 	local lockOk, lstore = pcall(function()

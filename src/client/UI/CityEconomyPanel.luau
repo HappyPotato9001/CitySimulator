@@ -358,6 +358,14 @@ function CityEconomyPanel.mount(
 	for index, item in CityDashboardRules.cashflow({}, Config.DAYS_PER_TICK) do
 		ledger[index] = ledgerRow(index, item.label)
 	end
+	local railBreakdownLbl = Components.label(barCard, "RailFareBreakdown", "", UDim2.fromScale(1, 0))
+	railBreakdownLbl.AutomaticSize = Enum.AutomaticSize.Y
+	railBreakdownLbl.TextWrapped = true
+	railBreakdownLbl.Font = Theme.Font.mono
+	railBreakdownLbl.TextSize = Theme.TextSize.xs
+	railBreakdownLbl.TextColor3 = Theme.Colors.accent
+	railBreakdownLbl.LayoutOrder = 29
+	railBreakdownLbl.Visible = false
 	local bondHint = Components.label(barCard, "BondTerms", "", UDim2.fromScale(1, 0))
 	bondHint.TextSize = Theme.TextSize.xs
 	bondHint.TextWrapped = true
@@ -962,6 +970,15 @@ function CityEconomyPanel.mount(
 					then Theme.Colors.danger
 					elseif item.net > 0 then Theme.Colors.success
 					else Theme.Colors.textMuted
+			end
+			local railFares = b.railTicketRevenue or 0
+			local drvBonuses = b.driverBonusRevenue or 0
+			if railFares > 0 or drvBonuses > 0 then
+				railBreakdownLbl.Visible = true
+				railBreakdownLbl.Text =
+					string.format("Rail breakdown: Fares +$%.0f · Driver bonuses +$%.0f", railFares, drvBonuses)
+			else
+				railBreakdownLbl.Visible = false
 			end
 			local debt = EmergencyBondRules.normalize(b.bondRemaining, b.bondsTaken)
 			local eligible, reason = EmergencyBondRules.canIssue(debt, state.money, b.totalIncome)

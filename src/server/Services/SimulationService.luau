@@ -108,12 +108,21 @@ local function countActiveTrains(): number
 end
 
 local function computeCityLevel(population: number, roadCount: number, buildingCount: number, happiness: number)
+	local railProgress = { totalRidership = 0, totalDriverStops = 0, maxWaitingCommuters = 0, hasFreight = false }
+	local okRail, RailSimulationService = pcall(function()
+		return require(script.Parent.RailSimulationService)
+	end)
+	if okRail and RailSimulationService and RailSimulationService.getProgressionStats then
+		railProgress = RailSimulationService.getProgressionStats()
+	end
 	local xp = CityProgressionRules.computeXp({
 		population = population,
 		roadCount = roadCount,
 		buildingCount = buildingCount,
 		happiness = happiness,
 		activeTrains = countActiveTrains(),
+		totalRidership = railProgress.totalRidership,
+		driverStops = railProgress.totalDriverStops,
 	})
 	return CityProgressionRules.resolveLevel(xp)
 end
@@ -208,11 +217,35 @@ local function buildSnapshot(): Types.CityStateSnapshot
 		snapshot.goals = GoalService.getSnapshot()
 		snapshot.cityStage = GoalService.getCityStage()
 	end
+	snapshot.sandboxMode = EconomyService.isSandboxMode()
+	local okProg, ProgressionServiceS = pcall(function()
+		return require(script.Parent.ProgressionService)
+	end)
+	if okProg and ProgressionServiceS and ProgressionServiceS.getHighestTier then
+		snapshot.milestoneTier = ProgressionServiceS.getHighestTier()
+	end
+	local okContracts, ContractServiceS = pcall(function()
+		return require(script.Parent.ContractService)
+	end)
+	if okContracts and ContractServiceS and ContractServiceS.getActiveContracts then
+		snapshot.activeContracts = ContractServiceS.getActiveContracts()
+	end
+	local okRailMod, ContractRules = pcall(function()
+		return require(ReplicatedStorage.Shared.ContractRules)
+	end)
 	local okEnvS, EnvironmentServiceS = pcall(function()
 		return require(script.Parent.EnvironmentService)
 	end)
 	if okEnvS and EnvironmentServiceS then
 		snapshot.environment = EnvironmentServiceS.getSnapshot()
+		if okRailMod and ContractRules and snapshot.environment then
+			local mods = ContractRules.computeDynamicModifiers(
+				(snapshot.environment.dayPhase or 0.5) * 24,
+				snapshot.environment.weatherId,
+				snapshot.activeDisaster
+			)
+			snapshot.rushHourActive = mods.rushHourActive
+		end
 	end
 	snapshot.eventCenter = CityEventService.buildEventCenter(snapshot)
 
@@ -587,6 +620,28 @@ function SimulationService.runTick()
 		})
 
 		-- 4. Demand from current city state
+		local railStationsCount = 0
+		local railFareTick, railBonusTick = 0, 0
+		local railStats = { totalRidership = 0, totalDriverStops = 0, maxWaitingCommuters = 0, hasFreight = false }
+		if ReleaseConfig.ENABLE_TRAINS then
+			local okR, RailServiceR = pcall(function()
+				return require(script.Parent.RailService)
+			end)
+			if okR and RailServiceR and RailServiceR.getStations then
+				railStationsCount = #RailServiceR.getStations()
+			end
+			local okRS, RailSimR = pcall(function()
+				return require(script.Parent.RailSimulationService)
+			end)
+			if okRS and RailSimR then
+				if RailSimR.drainTickRevenue then
+					railFareTick, railBonusTick = RailSimR.drainTickRevenue()
+				end
+				if RailSimR.getProgressionStats then
+					railStats = RailSimR.getProgressionStats()
+				end
+			end
+		end
 		local taxRates = EconomyService.getTaxRates()
 		demand = DemandService.compute(agg, happiness, taxRates, {
 			congestion = trafficStats.overallCongestion,
@@ -603,6 +658,9 @@ function SimulationService.runTick()
 			policyDemandCom = devEffects.demandComBonus,
 			avgLandValue = LandValueService.getAverage(),
 			activeTransitRoutes = activeRoutes,
+			railStationsCount = railStationsCount,
+			railRidershipRecent = railStats.totalRidership,
+			hasFreightRail = railStats.hasFreight,
 		})
 
 		-- 5. Happiness (includes utility / traffic / transit / services)
@@ -681,6 +739,8 @@ function SimulationService.runTick()
 				comTaxMult = ecoMods.comTaxMult,
 				shortageSeverity = shortage,
 				attractiveness = TourismService.getAttractiveness(),
+				railTicketRevenue = railFareTick,
+				driverBonusRevenue = railBonusTick,
 			}
 		)
 
@@ -731,6 +791,23 @@ function SimulationService.runTick()
 		end)
 		if okGoals and GoalService and GoalService.simulationTick then
 			GoalService.simulationTick()
+		end
+
+		-- 9e. Active rotating contracts
+		local okContracts, ContractService = pcall(function()
+			return require(script.Parent.ContractService)
+		end)
+		if okContracts and ContractService and ContractService.simulationTick then
+			ContractService.simulationTick({
+				population = finalAgg.population,
+				happiness = happiness,
+				stationsBuilt = railStationsCount,
+				districtsConnectedByRail = math.min(
+					railStationsCount,
+					if countActiveTrains() > 0 then railStationsCount else 0
+				),
+				passengersCarried = railStats.totalRidership,
+			})
 		end
 
 		-- 10. Day + environment weather + snapshot + events + history

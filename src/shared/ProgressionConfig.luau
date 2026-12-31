@@ -149,6 +149,16 @@ ProgressionConfig.TUTORIAL_STEPS = {
 		description = "Add bus stops and connect them with a route when your town is ready.",
 	},
 	{
+		id = "rail_track",
+		title = "Build a railway · optional",
+		description = "Open Rail, lay connected tracks between two stations, and spawn a train.",
+	},
+	{
+		id = "drive_train",
+		title = "Drive a train · optional",
+		description = "Press M to walk, board a train with F, and use W/S to drive and stop at berths.",
+	},
+	{
 		id = "save",
 		title = "Saving · optional",
 		description = "Your city autosaves. The status in the top bar shows whether your latest changes are saved.",

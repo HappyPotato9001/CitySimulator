@@ -903,6 +903,15 @@ function PublicServiceService.placeCivic(_player: Player, kind: string, x: numbe
 	if lock then
 		return { ok = false, message = lock }
 	end
+	local okProg, ProgressionService = pcall(function()
+		return require(script.Parent.ProgressionService)
+	end)
+	if okProg and ProgressionService and ProgressionService.checkUnlock then
+		local tierLock = ProgressionService.checkUnlock("Service", kind)
+		if tierLock then
+			return { ok = false, message = tierLock }
+		end
+	end
 	local def = ServiceConfig.CIVIC[kind]
 	if not def then
 		return { ok = false, message = "Unknown civic building" }

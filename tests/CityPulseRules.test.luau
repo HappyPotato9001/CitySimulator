@@ -162,4 +162,45 @@ for _, post in awardFeed do
 end
 check("High happiness & population emits #MayorAward mapped to Happiness Info View", sawAward)
 
+-- Rail bottleneck, deficit, and rush-hour diagnostics
+local crowdedFeed = Rules.generateFeed({
+	population = 120,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	maxWaitingCommuters = 35,
+	railUpkeep = 100,
+	railTicketRevenue = 20,
+}, 4)
+check(
+	"crowded platforms emit #Rail warning and deficit emits #Budget warning",
+	crowdedFeed[1].id == "rail_crowded"
+		and crowdedFeed[1].mood == "warning"
+		and crowdedFeed[1].tag == "#Rail"
+		and crowdedFeed[2].id == "rail_deficit"
+		and crowdedFeed[2].mood == "warning"
+		and crowdedFeed[2].tag == "#Budget"
+)
+
+local rushFeed = Rules.generateFeed({
+	population = 150,
+	happiness = 72,
+	powerServed = 100,
+	waterServed = 100,
+	sewageServed = 100,
+	activeTrains = 2,
+	rushHourActive = true,
+	railTicketRevenue = 240,
+}, 6)
+local sawRush = false
+local sawRev = false
+for _, post in rushFeed do
+	if post.id == "rush_hour_boom" then
+		sawRush = true
+	elseif post.id == "rail_revenue_boom" then
+		sawRev = true
+	end
+end
+check("rush hour and high rail fare revenue emit positive highlights", sawRush and sawRev)
+
 print(string.format("CityPulseRules: %d checks passed", checks))

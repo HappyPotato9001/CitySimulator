@@ -38,7 +38,8 @@ function Components.responsiveScale(target: GuiObject): UIScale
 			return
 		end
 		if UserInputService.TouchEnabled then
-			scale.Scale = 1
+			local fit = math.min(camera.ViewportSize.X / 840, camera.ViewportSize.Y / 480)
+			scale.Scale = math.clamp(fit, 0.72, 1)
 		else
 			local fit = math.min(camera.ViewportSize.X / 960, camera.ViewportSize.Y / 600)
 			scale.Scale = math.clamp(fit, 0.85, 1)

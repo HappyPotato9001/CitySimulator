@@ -34,6 +34,9 @@ local ReleaseConfig = {
 	ENABLE_PUBLIC_LOBBY = true,
 	ENABLE_STUDIO_LOBBY_PREVIEW = false,
 	ENABLE_NIGHT_LIGHT_POOL = false,
+	ENABLE_PROGRESSION_GATING = false,
+	ENABLE_CONTRACTS_AND_RUSH_HOUR = false,
+	ENABLE_DRIVER_SCORECARD = false,
 }
 
 return table.freeze(ReleaseConfig)

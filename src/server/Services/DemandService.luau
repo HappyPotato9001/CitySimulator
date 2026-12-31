@@ -132,6 +132,9 @@ function DemandService.compute(
 		policyDemandCom: number?,
 		avgLandValue: number?,
 		activeTransitRoutes: number?,
+		railStationsCount: number?,
+		railRidershipRecent: number?,
+		hasFreightRail: boolean?,
 	}?
 ): Types.DemandValues
 	local congestion = if extras and extras.congestion then extras.congestion else 0
@@ -154,6 +157,12 @@ function DemandService.compute(
 	local polCom = if extras and extras.policyDemandCom then extras.policyDemandCom else 0
 	local avgLandValue = if extras and extras.avgLandValue then extras.avgLandValue else 50
 	local activeTransit = if extras and extras.activeTransitRoutes then math.max(0, extras.activeTransitRoutes) else 0
+	local railStations = if extras and extras.railStationsCount then math.max(0, extras.railStationsCount) else 0
+	local railRidership = if extras and extras.railRidershipRecent then math.max(0, extras.railRidershipRecent) else 0
+	local hasFreight = extras ~= nil and extras.hasFreightRail == true
+	local railConnectRes = math.min(10, railStations * 2.5 + railRidership * 0.04)
+	local railConnectCom = math.min(12, railStations * 3.0 + railRidership * 0.05)
+	local freightIndBonus = if hasFreight then 8 else 0
 	local landValueDeltaRes = math.clamp((avgLandValue - 45) / 55, -0.5, 1) * 5
 	local landValueDeltaCom = math.clamp((avgLandValue - 45) / 55, -0.5, 1) * 6
 	local transitBonusRes = math.min(4, activeTransit * 1.0)
@@ -193,6 +202,7 @@ function DemandService.compute(
 		+ polRes
 		+ landValueDeltaRes
 		+ transitBonusRes
+		+ railConnectRes
 
 	local resFactors: { Types.DemandFactor } = {}
 	pushFactor(resFactors, "Housing pressure", housingPressure)
@@ -205,6 +215,7 @@ function DemandService.compute(
 	pushFactor(resFactors, "Crime", -crimePenalty)
 	pushFactor(resFactors, "Land value", landValueDeltaRes)
 	pushFactor(resFactors, "Public transit", transitBonusRes)
+	pushFactor(resFactors, "Rail connectivity", railConnectRes)
 	pushFactor(resFactors, "Specialization", specRes)
 	pushFactor(resFactors, "City policies & tech", polRes)
 	factors.residential = resFactors
@@ -251,6 +262,7 @@ function DemandService.compute(
 		+ polCom
 		+ landValueDeltaCom
 		+ transitBonusCom
+		+ railConnectCom
 
 	local comFactors: { Types.DemandFactor } = {}
 	pushFactor(comFactors, "Customer pressure", popPressure)
@@ -263,6 +275,7 @@ function DemandService.compute(
 	pushFactor(comFactors, "Tourism", tourBonusCom)
 	pushFactor(comFactors, "Land value", landValueDeltaCom)
 	pushFactor(comFactors, "Public transit", transitBonusCom)
+	pushFactor(comFactors, "Rail connectivity", railConnectCom)
 	pushFactor(comFactors, "Specialization", specCom)
 	pushFactor(comFactors, "City policies & tech", polCom)
 	factors.commercial = comFactors
@@ -309,6 +322,7 @@ function DemandService.compute(
 		- cleanPenalty * 0.4
 		+ specInd
 		+ transitBonusInd
+		+ freightIndBonus
 
 	local indFactors: { Types.DemandFactor } = {}
 	pushFactor(indFactors, "Job need", jobNeedScore)
@@ -318,6 +332,7 @@ function DemandService.compute(
 	pushFactor(indFactors, "Road access", -roadPenalty * 0.5)
 	pushFactor(indFactors, "Education", eduBonusInd)
 	pushFactor(indFactors, "Public transit", transitBonusInd)
+	pushFactor(indFactors, "Freight rail", freightIndBonus)
 	pushFactor(indFactors, "Specialization", specInd)
 	factors.industrial = indFactors
 

@@ -353,4 +353,81 @@ function RailDriverRules.precisionStopBonus(baseFare: number, stopGrade: string,
 	return math.floor(baseFare * bonusRate + 0.5), nextStreak
 end
 
+export type ArrivalGradeInput = {
+	berthErrorStuds: number,
+	berthGrade: string,
+	hardBrakeUsed: boolean,
+	emergencyUsed: boolean,
+	onTime: boolean,
+	hazardousWeather: boolean,
+	weatherBonusMult: number?,
+	baseFare: number,
+	streak: number,
+}
+
+export type ArrivalScorecard = {
+	berthErrorStuds: number,
+	berthGrade: string,
+	smoothBraking: boolean,
+	onTime: boolean,
+	weatherBonus: boolean,
+	cashBonus: number,
+	cityShareBonus: number,
+	driverXp: number,
+	nextStreak: number,
+}
+
+function RailDriverRules.driverRankForXp(xp: number): string
+	local clean = if isFinite(xp) then math.max(0, xp) else 0
+	if clean >= 1200 then
+		return "Master Shinkansen Driver"
+	elseif clean >= 500 then
+		return "Express Engineer"
+	elseif clean >= 150 then
+		return "Conductor"
+	end
+	return "Trainee"
+end
+
+function RailDriverRules.gradeStationArrival(input: ArrivalGradeInput): ArrivalScorecard
+	local smooth = not input.hardBrakeUsed and not input.emergencyUsed
+	local baseBonus, nextStreak = RailDriverRules.precisionStopBonus(input.baseFare, input.berthGrade, input.streak)
+	local bonus = baseBonus
+	local driverXp = 10
+	if input.berthGrade == "Perfect" then
+		driverXp += 25
+	elseif input.berthGrade == "Good" then
+		driverXp += 12
+		bonus += math.floor(math.max(0, input.baseFare) * 0.1 + 0.5)
+	end
+	if smooth then
+		driverXp += 10
+		bonus += 15
+	end
+	if input.onTime then
+		driverXp += 15
+		bonus += 20
+	end
+	local wMult = if input.hazardousWeather and isFinite(input.weatherBonusMult)
+		then math.max(1, input.weatherBonusMult :: number)
+		else 1
+	local weatherBonus = input.hazardousWeather and smooth and input.onTime
+	if weatherBonus then
+		bonus = math.floor(bonus * wMult + 0.5)
+		driverXp = math.floor(driverXp * wMult + 0.5)
+	end
+	local cityShareBonus = math.floor(bonus * 0.8 + 0.5)
+	return {
+		berthErrorStuds = if isFinite(input.berthErrorStuds) then math.abs(input.berthErrorStuds) else 0,
+		berthGrade = input.berthGrade,
+		smoothBraking = smooth,
+		onTime = input.onTime,
+		weatherBonus = weatherBonus,
+		cashBonus = bonus,
+		cityShareBonus = cityShareBonus,
+		driverXp = driverXp,
+		nextStreak = nextStreak,
+	}
+end
+
 return RailDriverRules

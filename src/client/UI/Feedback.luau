@@ -91,6 +91,18 @@ function Feedback.milestone()
 	playSound(Sounds.milestone, 0.2)
 end
 
+function Feedback.cashTick()
+	playSound(Sounds.cashTick, 0.14)
+end
+
+function Feedback.contractComplete()
+	playSound(Sounds.contractComplete, 0.22)
+end
+
+function Feedback.stationScore()
+	playSound(Sounds.stationScore, 0.2)
+end
+
 function Feedback.setVolume(value: number)
 	masterVolume = math.clamp(value, 0, 1)
 end

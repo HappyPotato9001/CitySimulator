@@ -60,6 +60,10 @@ export type PulseSnapshot = {
 	unlockedDevCount: number?,
 	devPointsAvailable: number?,
 	activeEvent: string?,
+	railTicketRevenue: number?,
+	railUpkeep: number?,
+	maxWaitingCommuters: number?,
+	rushHourActive: boolean?,
 }
 
 local function finiteNum(n: number?, fallback: number): number
@@ -92,6 +96,10 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 	local freeTransit = snap.freeTransit == true
 	local unlockedDevCount = math.max(0, math.floor(finiteNum(snap.unlockedDevCount, 0)))
 	local devPointsAvailable = math.max(0, math.floor(finiteNum(snap.devPointsAvailable, 0)))
+	local railTicketRev = math.max(0, finiteNum(snap.railTicketRevenue, 0))
+	local railUpkeep = math.max(0, finiteNum(snap.railUpkeep, 0))
+	local maxWaiting = math.max(0, math.floor(finiteNum(snap.maxWaitingCommuters, 0)))
+	local rushHourActive = snap.rushHourActive == true
 
 	local warnings: { PulsePost } = {}
 	local highlights: { PulsePost } = {}
@@ -198,8 +206,51 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 			string.format("%s is active — check utilities, transit, and civic services.", activeEvent)
 		)
 	end
+	if maxWaiting >= 25 then
+		add(
+			warnings,
+			"rail_crowded",
+			"@platform_ops",
+			"#Rail",
+			"warning",
+			string.format("Platforms are packed (%d waiting)! Add a train or run an express bypass.", maxWaiting)
+		)
+	end
+	if railUpkeep > 0 and railTicketRev < railUpkeep * 0.5 then
+		add(
+			warnings,
+			"rail_deficit",
+			"@transit_audit",
+			"#Budget",
+			"warning",
+			"Rail upkeep is outpacing fares — raise ticket prices or connect higher-demand stations."
+		)
+	end
 
 	-- 2. Positive highlights
+	if rushHourActive and trains > 0 then
+		add(
+			highlights,
+			"rush_hour_boom",
+			"@commuter_mio",
+			"#Rail",
+			"positive",
+			"Rush hour is surging! Packed trains mean bonus fares across every active line."
+		)
+	end
+	if railTicketRev >= 150 then
+		add(
+			highlights,
+			"rail_revenue_boom",
+			"@city_treasury",
+			"#Rail",
+			"positive",
+			string.format(
+				"Rail fare revenue hit $%d this cycle — transit is powering city growth!",
+				math.floor(railTicketRev)
+			)
+		)
+	end
 	if activeEvent and isPositiveEvent then
 		add(
 			highlights,

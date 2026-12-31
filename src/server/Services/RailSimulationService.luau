@@ -13,6 +13,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local ContractRules = require(ReplicatedStorage.Shared.ContractRules)
 local GridUtil = require(ReplicatedStorage.Shared.GridUtil)
 local RailDriverRules = require(ReplicatedStorage.Shared.RailDriverRules)
 local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
@@ -162,6 +163,80 @@ local lineStats: { [string]: { ridership: number, revenue: number } } = {}
 local stationLastServed: { [string]: number } = {}
 local stationRidership: { [string]: number } = {}
 local passengerBoardings = 0
+local tickRailFareRevenue = 0
+local tickDriverBonusRevenue = 0
+local totalRidershipLifetime = 0
+local totalDriverStopsLifetime = 0
+local cachedRemotesFolder: Instance? = nil
+
+local function fireRailRemote(name: string, target: Player?, payload: any)
+	if not cachedRemotesFolder then
+		local okFind, found = pcall(function()
+			return ReplicatedStorage:FindFirstChild("CityRemotes")
+		end)
+		cachedRemotesFolder = if okFind then found else nil
+	end
+	if not cachedRemotesFolder then
+		return
+	end
+	local ev = cachedRemotesFolder:FindFirstChild(name)
+	if ev and ev:IsA("RemoteEvent") then
+		if target then
+			ev:FireClient(target, payload)
+		else
+			ev:FireAllClients(payload)
+		end
+	end
+end
+
+local function computeDynamicRailModifiers(): ContractRules.DynamicModifiers
+	if not ReleaseConfig.ENABLE_CONTRACTS_AND_RUSH_HOUR then
+		return {
+			rushHourActive = false,
+			rushHourLabel = nil,
+			boardingMult = 1.0,
+			fareMult = 1.0,
+			brakeGripMult = 1.0,
+			weatherBonusMult = 1.0,
+			hazardousWeather = false,
+		}
+	end
+	local hour = 12
+	local weatherId = "Clear"
+	local activeEventId: string? = nil
+	pcall(function()
+		local EnvironmentService = require(script.Parent.EnvironmentService)
+		if EnvironmentService and EnvironmentService.getSnapshot then
+			local snap = EnvironmentService.getSnapshot()
+			hour = (snap.dayPhase or 0.5) * 24
+			weatherId = snap.weatherId or "Clear"
+		end
+	end)
+	pcall(function()
+		local DisasterService = require(script.Parent.DisasterService)
+		if DisasterService and DisasterService.getActive then
+			activeEventId = DisasterService.getActive()
+		end
+	end)
+	return ContractRules.computeDynamicModifiers(hour, weatherId, activeEventId)
+end
+
+local function updatePlayerCityRole(player: Player, isDriving: boolean)
+	if isDriving then
+		player:SetAttribute("CityRole", "Train Engineer")
+		return
+	end
+	local role = "Passenger"
+	pcall(function()
+		local SaveDataService = require(script.Parent.SaveDataService)
+		if SaveDataService.isOwner(player) then
+			role = "Mayor"
+		elseif SaveDataService.areGuestsAllowedToBuild() then
+			role = "Planner"
+		end
+	end)
+	player:SetAttribute("CityRole", role)
+end
 local turnoutStands: { [string]: { model: Model, center: Vector3 } } = {}
 local trackAspects: { [Model]: RailSimulationRules.BlockAspect } = {}
 local blockSignallingHeads: {
@@ -320,6 +395,7 @@ local function awardStationFare(train: TrainRuntime, stop: RailSimulationRules.S
 			or EconomicPolicyService.isPolicyActive("free_public_transit") == true
 	end)
 	local _, delaySec = RailSimulationRules.scheduleStatus(simClock, train.scheduledDeparture)
+	local dynMods = computeDynamicRailModifiers()
 	local riders, revenue = RailSimulationRules.computeStationBoarding(
 		pop,
 		train.carCount,
@@ -330,9 +406,20 @@ local function awardStationFare(train: TrainRuntime, stop: RailSimulationRules.S
 		priority,
 		delaySec
 	)
+	riders = math.floor(riders * dynMods.boardingMult + 0.5)
+	if not freeTransit then
+		revenue = math.floor(revenue * dynMods.fareMult + 0.5)
+	end
 	stationLastServed[stop.key] = simClock
 	stationRidership[stop.key] = (stationRidership[stop.key] or 0) + riders
 	passengerBoardings += riders
+	totalRidershipLifetime += riders
+	pcall(function()
+		local SaveDataService = require(script.Parent.SaveDataService)
+		if SaveDataService and SaveDataService.addTotalRidership then
+			SaveDataService.addTotalRidership(riders)
+		end
+	end)
 	train.passengersOnboard = riders
 	local rec = lineStats[train.lineId]
 	if not rec then
@@ -342,12 +429,19 @@ local function awardStationFare(train: TrainRuntime, stop: RailSimulationRules.S
 	rec.ridership += riders
 	rec.revenue += revenue
 	if revenue > 0 then
+		tickRailFareRevenue += revenue
 		local okEcon, EconomyService = pcall(function()
 			return require(script.Parent.EconomyService)
 		end)
 		if okEcon and EconomyService and EconomyService.addMoney then
 			EconomyService.addMoney(revenue, "Rail ticket fares")
 		end
+		fireRailRemote("FloatingPayout", nil, {
+			amount = revenue,
+			riders = riders,
+			stationName = stop.name,
+			kind = "RailFare",
+		})
 	end
 end
 
@@ -372,9 +466,17 @@ local function resetConsistDriverState(consist: TrainConsist)
 	consist.driverEmergencyLatched = false
 	consist.driverAtpActive = false
 	consist.driverDeadmanActive = false
+	consist.heldSeconds = 0
 	consist.stopStreak = 0
 	consist.lastStopBonus = 0
 	consist.lastGradedStopKey = nil
+	local rt = trains[consist.id]
+	if rt then
+		rt.doorsOpen = false
+		if rt.state == "Stopped" or rt.state == "Held" then
+			rt.state = "Running"
+		end
+	end
 end
 
 local function clearOccupantState(player: Player)
@@ -386,6 +488,7 @@ local function clearOccupantState(player: Player)
 	player:SetAttribute("RidingTrainId", nil)
 	player:SetAttribute("DrivingTrain", nil)
 	player:SetAttribute("IsTrainDriver", nil)
+	updatePlayerCityRole(player, false)
 	local char = player.Character
 	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
 	if hrp and hrp:IsA("BasePart") then
@@ -878,6 +981,10 @@ function RailSimulationService.clearAll()
 	table.clear(stationLastServed)
 	table.clear(stationRidership)
 	passengerBoardings = 0
+	tickRailFareRevenue = 0
+	tickDriverBonusRevenue = 0
+	totalRidershipLifetime = 0
+	totalDriverStopsLifetime = 0
 	for _, stand in turnoutStands do
 		stand.model:Destroy()
 	end
@@ -927,6 +1034,14 @@ function RailSimulationService.getActiveCount(): number
 		count += 1
 	end
 	return count
+end
+
+function RailSimulationService.drainTickRevenue(): (number, number)
+	local fares = tickRailFareRevenue
+	local bonuses = tickDriverBonusRevenue
+	tickRailFareRevenue = 0
+	tickDriverBonusRevenue = 0
+	return fares, bonuses
 end
 
 function RailSimulationService.getLineTrainCount(lineId: string): number
@@ -1017,6 +1132,41 @@ function RailSimulationService.getStationWaiting(anchorX: number, anchorZ: numbe
 		pop = math.max(0, math.floor(agg.population or 0))
 	end
 	return stationWaiting(key, pop)
+end
+
+function RailSimulationService.getProgressionStats(): {
+	totalRidership: number,
+	totalDriverStops: number,
+	maxWaitingCommuters: number,
+	hasFreight: boolean,
+}
+	local hasFreight = false
+	for _, rt in trains do
+		if rt.trainType == "Freight" then
+			hasFreight = true
+			break
+		end
+	end
+	local maxWaiting = 0
+	local pop = 0
+	pcall(function()
+		local BuildingService = require(script.Parent.BuildingService)
+		if BuildingService and BuildingService.computeAggregates then
+			pop = math.max(0, math.floor(BuildingService.computeAggregates().population or 0))
+		end
+	end)
+	for stnKey in stationLastServed do
+		local w = stationWaiting(stnKey, pop)
+		if w > maxWaiting then
+			maxWaiting = w
+		end
+	end
+	return {
+		totalRidership = totalRidershipLifetime,
+		totalDriverStops = totalDriverStopsLifetime,
+		maxWaitingCommuters = maxWaiting,
+		hasFreight = hasFreight,
+	}
 end
 
 -- Publish a city-tick snapshot and update world overlays from the same set of stops.
@@ -1498,17 +1648,60 @@ local function positionConsist(consist: TrainConsist)
 			consist.lastGradedStopKey = nil
 		elseif nearStop and runtime.speed <= 0.05 and consist.lastGradedStopKey ~= nearStop.key then
 			consist.lastGradedStopKey = nearStop.key
+			totalDriverStopsLifetime += 1
 			local baseFare = math.max(8, runtime.carCount * math.max(4, runtime.ticketPrice) * 3)
-			local bonus, nextStreak = RailDriverRules.precisionStopBonus(baseFare, stopGrade, consist.stopStreak)
-			consist.stopStreak = nextStreak
-			consist.lastStopBonus = bonus
-			if bonus > 0 then
+			local dynMods = computeDynamicRailModifiers()
+			local onTime = runtime.scheduleStatus ~= "LATE"
+			local hardBrake = consist.driverBrake >= 0.65
+			local scorecard = RailDriverRules.gradeStationArrival({
+				berthErrorStuds = signedBerthOff,
+				berthGrade = stopGrade,
+				hardBrakeUsed = hardBrake,
+				emergencyUsed = consist.driverEmergencyLatched,
+				onTime = onTime,
+				hazardousWeather = dynMods.hazardousWeather,
+				weatherBonusMult = dynMods.weatherBonusMult,
+				baseFare = baseFare,
+				streak = consist.stopStreak,
+			})
+			consist.stopStreak = scorecard.nextStreak
+			consist.lastStopBonus = scorecard.cityShareBonus
+			if scorecard.cityShareBonus > 0 then
+				tickDriverBonusRevenue += scorecard.cityShareBonus
 				local okEcon, EconomyService = pcall(function()
 					return require(script.Parent.EconomyService)
 				end)
 				if okEcon and EconomyService and EconomyService.addMoney then
-					EconomyService.addMoney(bonus, "Precision stop bonus")
+					EconomyService.addMoney(scorecard.cityShareBonus, "Driver stop bonus (80% city share)")
 				end
+			end
+			local driver = consist.driver
+			local driverXpTotal = 0
+			pcall(function()
+				local ContractService = require(script.Parent.ContractService)
+				if ContractService then
+					if driver and ContractService.awardDriverXp then
+						ContractService.awardDriverXp(driver, scorecard.driverXp)
+						driverXpTotal = ContractService.getDriverXp(driver)
+					end
+					if ContractService.recordDriverStop then
+						ContractService.recordDriverStop(driver, scorecard, dynMods.hazardousWeather)
+					end
+				end
+			end)
+			if ReleaseConfig.ENABLE_DRIVER_SCORECARD and driver then
+				fireRailRemote("DriverScorecard", driver, {
+					stationName = nearStop.name,
+					berthErrorStuds = scorecard.berthErrorStuds,
+					berthGrade = scorecard.berthGrade,
+					smoothBraking = scorecard.smoothBraking,
+					onTime = scorecard.onTime,
+					weatherBonus = scorecard.weatherBonus,
+					cashBonus = scorecard.cityShareBonus,
+					driverXp = scorecard.driverXp,
+					driverRankTitle = RailDriverRules.driverRankForXp(driverXpTotal),
+					streak = scorecard.nextStreak,
+				})
 			end
 		end
 	end
@@ -2430,6 +2623,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 
 			if consist.driver then
 				local age = os.clock() - consist.lastInputAt
+				local gripMult = computeDynamicRailModifiers().brakeGripMult
 				local nextSpd, ebLatched, atpAct, deadmanAct = RailDriverRules.stepTrainPhysics(
 					train.speed,
 					consist.driverThrottle,
@@ -2438,7 +2632,7 @@ function RailSimulationService.step(dt: number, simPaused: boolean)
 					{
 						speedLimit = curveLim,
 						accel = profile.accel,
-						brake = profile.brake,
+						brake = profile.brake * gripMult,
 						gradeSlope = g * dirSign,
 						signalAspect = sigAspect,
 						distToRed = effectiveObstacle,
@@ -2922,9 +3116,11 @@ function RailSimulationService.boardPlayer(
 		hrp.AssemblyAngularVelocity = Vector3.zero
 		player:SetAttribute("DrivingTrain", true)
 		player:SetAttribute("IsTrainDriver", true)
+		updatePlayerCityRole(player, true)
 		return { ok = true, message = "Driving train — W/S notches, R swap cab, V view, F exit" }
 	end
 	player:SetAttribute("IsTrainDriver", false)
+	updatePlayerCityRole(player, false)
 	if hum then
 		for idx = 2, #chosenConsist.cars do
 			local seated = false

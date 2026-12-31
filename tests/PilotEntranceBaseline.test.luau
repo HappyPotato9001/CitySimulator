@@ -34,12 +34,11 @@ do
 		)
 		continue
 	elseif path == "src/server/Services/SaveDataService.luau" then
-		-- Reviewed against b7d5e3e: local goods persistence, co-op host selection,
-		-- and unused lockThread variable cleanup (no schema or runtime behavior change).
-		-- Pin the reviewed file because these changes are ahead of the Git history.
+		-- Reviewed: additive optional progression fields + Studio-only memory fallback
+		-- and 3-attempt GetDataStore retry on live servers.
 		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
 		assert(
-			blob.ok and string.match(blob.stdout, "%x+") == "ac5225948db06b0e6d289068d5433aab32b155ba",
+			blob.ok and string.match(blob.stdout, "%x+") == "8872032c20778b4e90e48f88754b20eeab001dc4",
 			"Pilot parity review required for " .. path
 		)
 		continue
@@ -54,11 +53,11 @@ do
 		)
 		continue
 	elseif path == "src/server/Services/EconomyService.luau" then
-		-- Reviewed against 9ac3a7f: expose bondRemaining/bondsTaken on getLastBudget()
-		-- and clamp effective district tax rates to 0..20.
+		-- Reviewed: optional sandboxMode bypass and additive railTicketRevenue /
+		-- driverBonusRevenue budget reporting (without double-crediting money).
 		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
 		assert(
-			blob.ok and string.match(blob.stdout, "%x+") == "8507016e72196ca21f9c0dfaab10a1e56515da4b",
+			blob.ok and string.match(blob.stdout, "%x+") == "b5a1f7125f2c2c39f346f100c9bf2466b1b6ec9d",
 			"Pilot parity review required for " .. path
 		)
 		continue

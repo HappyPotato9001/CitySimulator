@@ -860,10 +860,19 @@ function PublicLobbyService.start()
 		partyLastAction[player.UserId] = now
 		local changed = false
 		if payload.kind == "host" then
+			if payload.open ~= nil and typeof(payload.open) ~= "boolean" then
+				return
+			end
 			changed = LobbyQueue.setPartyOpen(queue, player.UserId, payload.open ~= false, now)
 		elseif payload.kind == "join" then
 			local hid = payload.hostId
-			if typeof(hid) == "number" and hid == hid and math.abs(hid) < math.huge and math.floor(hid) == hid then
+			if
+				typeof(hid) == "number"
+				and hid == hid
+				and math.abs(hid) < math.huge
+				and math.floor(hid) == hid
+				and hid > 0
+			then
 				changed = LobbyQueue.joinParty(queue, player.UserId, hid, now)
 			end
 		elseif payload.kind == "leave" then

@@ -95,6 +95,12 @@ export type RemoteMap = {
 	ToggleCityPolicy: RemoteFunction,
 	UnlockDevelopmentNode: RemoteFunction,
 	ReturnToLobby: RemoteFunction,
+	-- Progression & Gameplay Loop upgrade
+	ToggleSandboxMode: RemoteFunction,
+	MilestoneTierUnlocked: RemoteEvent,
+	ContractUpdated: RemoteEvent,
+	DriverScorecard: RemoteEvent,
+	FloatingPayout: RemoteEvent,
 }
 
 local function ensureFolder(): Folder
@@ -223,6 +229,11 @@ function Remotes.initServer(): RemoteMap
 		ToggleCityPolicy = ensureRemoteFunction(folder, "ToggleCityPolicy"),
 		UnlockDevelopmentNode = ensureRemoteFunction(folder, "UnlockDevelopmentNode"),
 		ReturnToLobby = ensureRemoteFunction(folder, "ReturnToLobby"),
+		ToggleSandboxMode = ensureRemoteFunction(folder, "ToggleSandboxMode"),
+		MilestoneTierUnlocked = ensureRemoteEvent(folder, "MilestoneTierUnlocked"),
+		ContractUpdated = ensureRemoteEvent(folder, "ContractUpdated"),
+		DriverScorecard = ensureRemoteEvent(folder, "DriverScorecard"),
+		FloatingPayout = ensureRemoteEvent(folder, "FloatingPayout"),
 	}
 end
 
@@ -307,6 +318,11 @@ function Remotes.getClient(): RemoteMap
 		ToggleCityPolicy = waitForRemote(folder, "ToggleCityPolicy", "RemoteFunction") :: RemoteFunction,
 		UnlockDevelopmentNode = waitForRemote(folder, "UnlockDevelopmentNode", "RemoteFunction") :: RemoteFunction,
 		ReturnToLobby = waitForRemote(folder, "ReturnToLobby", "RemoteFunction") :: RemoteFunction,
+		ToggleSandboxMode = waitForRemote(folder, "ToggleSandboxMode", "RemoteFunction") :: RemoteFunction,
+		MilestoneTierUnlocked = waitForRemote(folder, "MilestoneTierUnlocked", "RemoteEvent") :: RemoteEvent,
+		ContractUpdated = waitForRemote(folder, "ContractUpdated", "RemoteEvent") :: RemoteEvent,
+		DriverScorecard = waitForRemote(folder, "DriverScorecard", "RemoteEvent") :: RemoteEvent,
+		FloatingPayout = waitForRemote(folder, "FloatingPayout", "RemoteEvent") :: RemoteEvent,
 	}
 end
 

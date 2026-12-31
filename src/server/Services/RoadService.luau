@@ -1005,6 +1005,15 @@ function RoadService.placeRoad(
 	then
 		return { ok = false, message = "Invalid road endpoints or type" }
 	end
+	local okProg, ProgressionService = pcall(function()
+		return require(script.Parent.ProgressionService)
+	end)
+	if okProg and ProgressionService and ProgressionService.checkUnlock then
+		local lockReason = ProgressionService.checkUnlock("Road", roadType or "Standard")
+		if lockReason then
+			return { ok = false, message = lockReason }
+		end
+	end
 
 	local path: { Types.GridCoord }
 	if waypoints then

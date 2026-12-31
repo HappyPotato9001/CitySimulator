@@ -10,4 +10,7 @@ return {
 	railCouple = "",
 	crossingBell = "",
 	rankUp = "",
+	cashTick = "",
+	contractComplete = "",
+	stationScore = "",
 }

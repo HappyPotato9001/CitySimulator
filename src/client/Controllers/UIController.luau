@@ -391,6 +391,8 @@ local loadingOverlay: Frame
 local loadingLabel: TextLabel
 local settingsPanel: Frame
 local guestBuildPermissionButton: TextButton? = nil
+local sandboxModeActive = false
+local sandboxToggleButton: TextButton? = nil
 local isCityOwner = false
 local guestBuildAllowed = false
 local mobileQualityChecked = false
@@ -1500,6 +1502,14 @@ end
 function UIController.updateCityState(state: Types.CityStateSnapshot)
 	PlacementController.setZoneDemand(state.demand)
 	lastState = state
+	if state.sandboxMode ~= nil then
+		sandboxModeActive = state.sandboxMode == true
+		if sandboxToggleButton then
+			sandboxToggleButton.Text = if sandboxModeActive
+				then "Sandbox mode: ON (free build)"
+				else "Sandbox mode: off"
+		end
+	end
 	if districtDashboard then
 		districtDashboard.update(state)
 	end
@@ -1755,6 +1765,10 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 		unlockedDevCount = unlockedDevCount,
 		devPointsAvailable = if state.economyPolicy then state.economyPolicy.devPointsAvailable else nil,
 		activeEvent = state.activeDisaster,
+		railTicketRevenue = if state.budget then state.budget.railTicketRevenue else nil,
+		railUpkeep = if state.budget then state.budget.transitMaintenance else nil,
+		maxWaitingCommuters = if state.traffic then state.traffic.railWaiting else nil,
+		rushHourActive = state.rushHourActive == true,
 	}, 5)
 	local warnCount = 0
 	for _, post in feed do
@@ -3015,7 +3029,7 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	gui = Instance.new("ScreenGui")
 	gui.Name = "CityHUD"
 	gui.ResetOnSpawn = false
-	gui.Enabled = true
+	gui.Enabled = false
 	gui.IgnoreGuiInset = false
 	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -4035,6 +4049,54 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	Theme.applyPadding(overlayHover, 6)
 	local lastHoverKey = ""
 	local hoverAccum = 0
+	local boundBuildingsFolder: Instance? = nil
+	local buildingByCellKey: { [string]: Instance } = {}
+	local bldAddedConn: RBXScriptConnection? = nil
+	local bldRemovedConn: RBXScriptConnection? = nil
+
+	local function indexBuilding(inst: Instance)
+		local gx = inst:GetAttribute("GridX")
+		local gz = inst:GetAttribute("GridZ")
+		if typeof(gx) == "number" and typeof(gz) == "number" then
+			buildingByCellKey[string.format("%d,%d", gx, gz)] = inst
+		end
+	end
+
+	local function unindexBuilding(inst: Instance)
+		local gx = inst:GetAttribute("GridX")
+		local gz = inst:GetAttribute("GridZ")
+		if typeof(gx) == "number" and typeof(gz) == "number" then
+			local ck = string.format("%d,%d", gx, gz)
+			if buildingByCellKey[ck] == inst then
+				buildingByCellKey[ck] = nil
+			end
+		end
+	end
+
+	local function ensureBuildingIndex(buildings: Instance?)
+		if buildings == boundBuildingsFolder then
+			return
+		end
+		if bldAddedConn then
+			bldAddedConn:Disconnect()
+			bldAddedConn = nil
+		end
+		if bldRemovedConn then
+			bldRemovedConn:Disconnect()
+			bldRemovedConn = nil
+		end
+		table.clear(buildingByCellKey)
+		boundBuildingsFolder = buildings
+		if not buildings then
+			return
+		end
+		for _, child in buildings:GetChildren() do
+			indexBuilding(child)
+		end
+		bldAddedConn = buildings.ChildAdded:Connect(indexBuilding)
+		bldRemovedConn = buildings.ChildRemoved:Connect(unindexBuilding)
+	end
+
 	RunService.RenderStepped:Connect(function(dt)
 		if not cityView and not overlayKind and not trafficOverlayOn then
 			if overlayHover.Visible then
@@ -4058,24 +4120,23 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		local text = string.format("(%d, %d)", hx, hz)
 		local city = Workspace:FindFirstChild(Config.FOLDER_CITY)
 		local buildings = city and city:FindFirstChild(Config.FOLDER_BUILDINGS)
+		ensureBuildingIndex(buildings)
 		if buildings and cityView then
-			for _, model in buildings:GetChildren() do
-				if model:GetAttribute("GridX") == hx and model:GetAttribute("GridZ") == hz then
-					local name = model:GetAttribute("DisplayName") or model.Name
-					local status = model:GetAttribute("Status")
-					local lv = model:GetAttribute("LandValue")
-					local occ = model:GetAttribute("Occupied")
-					local cap = model:GetAttribute("Capacity")
-					if cityView == "LandValue" and typeof(lv) == "number" then
-						text = string.format("%s · Land %d", tostring(name), lv)
-					elseif cityView == "Occupancy" and typeof(occ) == "number" and typeof(cap) == "number" then
-						text = string.format("%s · %d/%d", tostring(name), occ, cap)
-					elseif cityView == "Status" and status then
-						text = string.format("%s · %s", tostring(name), tostring(status))
-					else
-						text = tostring(name)
-					end
-					break
+			local model = buildingByCellKey[string.format("%d,%d", hx, hz)]
+			if model and model.Parent == buildings then
+				local name = model:GetAttribute("DisplayName") or model.Name
+				local status = model:GetAttribute("Status")
+				local lv = model:GetAttribute("LandValue")
+				local occ = model:GetAttribute("Occupied")
+				local cap = model:GetAttribute("Capacity")
+				if cityView == "LandValue" and typeof(lv) == "number" then
+					text = string.format("%s · Land %d", tostring(name), lv)
+				elseif cityView == "Occupancy" and typeof(occ) == "number" and typeof(cap) == "number" then
+					text = string.format("%s · %d/%d", tostring(name), occ, cap)
+				elseif cityView == "Status" and status then
+					text = string.format("%s · %s", tostring(name), tostring(status))
+				else
+					text = tostring(name)
 				end
 			end
 		elseif overlayKind then
@@ -5521,6 +5582,36 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 	end)
 	guestBuildPermissionButton.Visible = true
 
+	sandboxToggleButton = settingsRow("SandboxModeToggle", 576, "Sandbox mode: off", function()
+		if not isCityOwner then
+			Notify.push("Only the city host can toggle Sandbox Mode", "warning")
+			return
+		end
+		local desired = not sandboxModeActive
+		task.spawn(function()
+			local ok, result = pcall(function()
+				return remotes.ToggleSandboxMode:InvokeServer(desired)
+			end)
+			if ok and result and result.ok then
+				sandboxModeActive = result.sandboxMode == true
+				if sandboxToggleButton then
+					sandboxToggleButton.Text = if sandboxModeActive
+						then "Sandbox mode: ON (free build)"
+						else "Sandbox mode: off"
+				end
+				Notify.push(result.message or "Sandbox Mode updated", "success")
+			else
+				Notify.push(
+					if ok and result and result.message then result.message else "Could not toggle Sandbox Mode",
+					"error"
+				)
+			end
+		end)
+	end)
+	if sandboxToggleButton then
+		sandboxToggleButton.Visible = true
+	end
+
 	local closeSet = button(settingsPanel, "Close", "Close", UDim2.fromOffset(76, Theme.Target.minTouch))
 	closeSet.Position = UDim2.new(1, -76, 1, -46)
 	closeSet.MouseButton1Click:Connect(function()
@@ -5683,7 +5774,11 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 		Notify.push(tostring(message), kind)
 	end)
 	local function updateSaveStatus(status: Types.SaveStatusSnapshot)
-		CameraController.setCityReady(status.ready and not status.loading)
+		local ready = status.ready and not status.loading
+		if gui then
+			gui.Enabled = ready
+		end
+		CameraController.setCityReady(ready)
 		applySaveStatus(status)
 		updateTutorialStatus(status)
 	end
@@ -5696,6 +5791,28 @@ function UIController.init(remoteMap: Remotes.RemoteMap)
 				else "City milestone achieved!"
 			local rewardNum = if typeof(payload.rewardMoney) == "number" then payload.rewardMoney else nil
 			showCelebration("MILESTONE UNLOCKED", tostring(payload.title), descText, rewardNum, Theme.Colors.warning)
+		end
+	end)
+	remotes.MilestoneTierUnlocked.OnClientEvent:Connect(function(payload)
+		if typeof(payload) == "table" and payload.title then
+			Feedback.rankUp()
+			local tierNum = if typeof(payload.tier) == "number" then payload.tier else 2
+			local unlocks = if typeof(payload.unlocksSummary) == "string"
+				then payload.unlocksSummary
+				else "New roads, services, and trains unlocked!"
+			local grantNum = if typeof(payload.grantMoney) == "number" then payload.grantMoney else nil
+			showCelebration(
+				string.format("TIER %d UNLOCKED", tierNum),
+				tostring(payload.title),
+				unlocks,
+				grantNum,
+				Theme.Colors.success
+			)
+		end
+	end)
+	remotes.ContractUpdated.OnClientEvent:Connect(function(payload)
+		if typeof(payload) == "table" and typeof(payload.completedTitle) == "string" then
+			Feedback.contractComplete()
 		end
 	end)
 

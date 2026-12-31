@@ -58,6 +58,7 @@ function LandValueService.computeForCell(
 	getBuildingAt: (number, number) -> Types.BuildingData?,
 	extras: {
 		hasTransitNear: boolean?,
+		railStationBonus: number?,
 		localCongestion: number?,
 		attractionBonus: number?,
 		pollutionHint: number?,
@@ -117,6 +118,9 @@ function LandValueService.computeForCell(
 	if extras and extras.hasTransitNear then
 		value += SimulationConfig.LAND_VALUE_TRANSIT_BONUS
 	end
+	if extras and extras.railStationBonus and extras.railStationBonus > 0 then
+		value += extras.railStationBonus
+	end
 	if extras and extras.localCongestion then
 		value -= math.clamp(extras.localCongestion / 100, 0, 1) * SimulationConfig.LAND_VALUE_CONGESTION_PENALTY
 	end
@@ -140,6 +144,21 @@ function LandValueService.updateAll(
 	local okL, LandscapingService = pcall(function()
 		return require(script.Parent.LandscapingService)
 	end)
+	local railAnchors: { { x: number, z: number, radius: number, bonus: number } } = {}
+	local okRail, RailService = pcall(function()
+		return require(script.Parent.RailService)
+	end)
+	if okRail and RailService and RailService.getStations then
+		for _, stn in RailService.getStations() do
+			local r, bonus = 4, 8
+			if stn.kind == "Terminal" or stn.kind == "RailTerminal" then
+				r, bonus = 8, 16
+			elseif stn.kind == "Station" or stn.kind == "ThroughStation" or stn.kind == "RailThroughStation" then
+				r, bonus = 6, 12
+			end
+			table.insert(railAnchors, { x = stn.anchorX, z = stn.anchorZ, radius = r, bonus = bonus })
+		end
+	end
 	local congCity = overallCongestion or 0
 	local pollutionHint = EconomicPolicyService.getModifiers().pollutionHint
 
@@ -194,8 +213,17 @@ function LandValueService.updateAll(
 			end
 		end
 
+		local railBonus = 0
+		for _, anchor in railAnchors do
+			local dist = math.max(math.abs(data.x - anchor.x), math.abs(data.z - anchor.z))
+			if dist <= anchor.radius and anchor.bonus > railBonus then
+				railBonus = anchor.bonus
+			end
+		end
+
 		data.landValue = LandValueService.computeForCell(data.x, data.z, data.zoneType, happiness, getBuildingAt, {
 			hasTransitNear = nearTransit,
+			railStationBonus = railBonus,
 			localCongestion = localCong,
 			attractionBonus = attractionBonus,
 			pollutionHint = localPollution,

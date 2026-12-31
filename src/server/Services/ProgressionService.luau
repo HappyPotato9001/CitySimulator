@@ -16,6 +16,7 @@ end
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local ProgressionConfig = require(ReplicatedStorage.Shared.ProgressionConfig)
+local MilestoneTierRules = require(ReplicatedStorage.Shared.MilestoneTierRules)
 local ReleaseConfig = require(ReplicatedStorage.Shared.ReleaseConfig)
 local Types = require(ReplicatedStorage.Shared.Types)
 
@@ -127,9 +128,87 @@ function ProgressionService.getMilestoneSnapshot(): { Types.MilestoneProgress }
 	return list
 end
 
+local function getTierInput(): MilestoneTierRules.TierInput
+	local agg = BuildingService.computeAggregates()
+	local activeRoutes = select(1, TransitService.getStatsExtras())
+	local activeTrains = 0
+	local riders = SaveDataService.getTotalRidership()
+	if ReleaseConfig.ENABLE_TRAINS then
+		local okSim, RailSimulationService = pcall(function()
+			return require(script.Parent.RailSimulationService)
+		end)
+		if okSim and RailSimulationService then
+			if RailSimulationService.getActiveCount then
+				activeTrains = RailSimulationService.getActiveCount()
+			end
+			if RailSimulationService.getProgressionStats then
+				riders = math.max(riders, RailSimulationService.getProgressionStats().totalRidership)
+			end
+		end
+	end
+	return {
+		population = agg.population,
+		happiness = HappinessService.get(),
+		totalRidership = riders,
+		hasActiveTransit = activeRoutes > 0 or activeTrains > 0,
+	}
+end
+
+function ProgressionService.getHighestTier(): number
+	return SaveDataService.getHighestTier()
+end
+
+function ProgressionService.checkUnlock(category: string, key: string?, extra: string?): string?
+	local req = 1
+	if category == "Road" then
+		req = MilestoneTierRules.requiredTierForRoad(key)
+	elseif category == "Station" then
+		req = MilestoneTierRules.requiredTierForStation(key)
+	elseif category == "Train" then
+		req = MilestoneTierRules.requiredTierForTrain(key, extra)
+	elseif category == "Service" then
+		req = MilestoneTierRules.requiredTierForService(key)
+	elseif category == "Attraction" then
+		req = MilestoneTierRules.requiredTierForAttraction(key)
+	end
+	local ok, reason = MilestoneTierRules.isUnlocked(
+		req,
+		SaveDataService.getHighestTier(),
+		ReleaseConfig.ENABLE_PROGRESSION_GATING,
+		EconomyService.isSandboxMode()
+	)
+	return if ok then nil else reason
+end
+
+function ProgressionService.syncRetroactiveUnlocks()
+	local synced = MilestoneTierRules.syncRetroactiveTier(SaveDataService.getHighestTier(), getTierInput())
+	if synced > SaveDataService.getHighestTier() then
+		SaveDataService.setHighestTier(synced)
+		debugLog("[ProgressionService] Retroactive tier sync ->", synced)
+	end
+end
+
 function ProgressionService.checkMilestones()
 	if not grantingEnabled or not SaveDataService.isReady() then
 		return
+	end
+	local prevTier = SaveDataService.getHighestTier()
+	local nextTier = MilestoneTierRules.evaluateHighestTier(getTierInput())
+	if nextTier > prevTier then
+		SaveDataService.setHighestTier(nextTier)
+		local def = MilestoneTierRules.getTier(nextTier)
+		if def.grantMoney > 0 and not EconomyService.isSandboxMode() then
+			EconomyService.addMoney(def.grantMoney, "Tier " .. tostring(nextTier) .. ": " .. def.title)
+		end
+		if remotes and remotes.MilestoneTierUnlocked then
+			remotes.MilestoneTierUnlocked:FireAllClients({
+				tier = def.tier,
+				id = def.id,
+				title = def.title,
+				grantMoney = def.grantMoney,
+				unlocksSummary = def.unlocksSummary,
+			})
+		end
 	end
 	for _, def in ProgressionConfig.MILESTONES do
 		if SaveDataService.hasMilestone(def.id) then
@@ -156,6 +235,8 @@ end
 
 function ProgressionService.onCityReady()
 	grantingEnabled = true
+	-- Silently unlock any tier already earned by legacy saves without double-granting cash.
+	ProgressionService.syncRetroactiveUnlocks()
 	-- Do NOT grant milestones on load — only check going forward
 	local okG, GoalService = pcall(function()
 		return require(script.Parent.GoalService)

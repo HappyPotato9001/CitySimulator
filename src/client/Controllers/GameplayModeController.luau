@@ -1036,15 +1036,25 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 		end
 	end)
 
-	-- Speed & Flight HUD
-	RunService.RenderStepped:Connect(function()
+	-- Speed & Flight HUD (throttled + dirty-checked to avoid per-frame GC churn)
+	local hudAccum = 0
+	local lastSpeedText = ""
+	local lastFlightText = ""
+	RunService.RenderStepped:Connect(function(dt)
 		if not speedLabel or mode == "Manager" or mode == "Citizen" then
 			return
 		end
+		hudAccum += dt
+		if hudAccum < 0.1 then
+			return
+		end
+		hudAccum = 0
 		local character = player.Character
 		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
 		local seat = if humanoid then humanoid.SeatPart else nil
 		local seatModel = if seat and seat.Parent and seat.Parent:IsA("Model") then seat.Parent else nil
+		local nextSpeed = lastSpeedText
+		local nextFlight = ""
 		if seatModel and seatModel:GetAttribute("VehicleKind") ~= nil then
 			local kind = seatModel:GetAttribute("VehicleKind")
 			local kmhAttr = seatModel:GetAttribute("SpeedKmh")
@@ -1054,7 +1064,7 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 				local gear = if typeof(gearAttr) == "string" then gearAttr else "N"
 				local rpmAttr = seatModel:GetAttribute("EngineRpm")
 				local rpm = if typeof(rpmAttr) == "number" then math.clamp(math.floor(rpmAttr + 0.5), 0, 6500) else 750
-				speedLabel.Text = string.format("%d km/h · %s · %d RPM", kmh, gear, rpm)
+				nextSpeed = string.format("%d km/h · %s · %d RPM", kmh, gear, rpm)
 				if rpmTrack and rpmFill then
 					rpmTrack.Visible = true
 					rpmFill.Size = UDim2.fromScale(math.clamp(rpm / 6500, 0, 1), 1)
@@ -1063,33 +1073,32 @@ function GameplayModeController.init(remoteMap: Remotes.RemoteMap)
 						elseif rpm >= 4200 then Theme.Colors.warning
 						else Theme.Colors.accent
 				end
-				if flightLabel then
-					flightLabel.Text = ""
-				end
 			else
 				if rpmTrack then
 					rpmTrack.Visible = false
 				end
-				speedLabel.Text = string.format("%d km/h", kmh)
-				if flightLabel then
-					local readout = seatModel:GetAttribute("AircraftReadout")
-					flightLabel.Text = if typeof(readout) == "string" then readout else ""
-				end
+				nextSpeed = string.format("%d km/h", kmh)
+				local readout = seatModel:GetAttribute("AircraftReadout")
+				nextFlight = if typeof(readout) == "string" then readout else ""
 			end
-			return
-		end
-		if rpmTrack then
-			rpmTrack.Visible = false
-		end
-		local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
-		if hrp and hrp:IsA("BasePart") then
-			local spd = math.floor(hrp.AssemblyLinearVelocity.Magnitude * 1.65 + 0.5)
-			speedLabel.Text = string.format("%d km/h", spd)
-			if flightLabel then
-				flightLabel.Text = if mode == "Fly"
-					then string.format("Alt %d ft", math.floor(hrp.Position.Y * 3.28))
-					else ""
+		else
+			if rpmTrack then
+				rpmTrack.Visible = false
 			end
+			local hrp = if character then character:FindFirstChild("HumanoidRootPart") else nil
+			if hrp and hrp:IsA("BasePart") then
+				local spd = math.floor(hrp.AssemblyLinearVelocity.Magnitude * 1.65 + 0.5)
+				nextSpeed = string.format("%d km/h", spd)
+				nextFlight = if mode == "Fly" then string.format("Alt %d ft", math.floor(hrp.Position.Y * 3.28)) else ""
+			end
+		end
+		if nextSpeed ~= lastSpeedText then
+			lastSpeedText = nextSpeed
+			speedLabel.Text = nextSpeed
+		end
+		if flightLabel and nextFlight ~= lastFlightText then
+			lastFlightText = nextFlight
+			flightLabel.Text = nextFlight
 		end
 	end)
 

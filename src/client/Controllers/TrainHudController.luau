@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local FeedbackSounds = require(ReplicatedStorage.Shared.FeedbackSounds)
+local Feedback = require(script.Parent.Parent.UI.Feedback)
 local RailGraphRules = require(ReplicatedStorage.Shared.RailGraphRules)
 local RailModelRules = require(ReplicatedStorage.Shared.RailModelRules)
 local RailPose = require(ReplicatedStorage.Shared.RailPose)
@@ -1722,6 +1723,174 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 		dockContextObj = ctx
 		ctx:GetPropertyChangedSignal("Visible"):Connect(pushPlacementState)
 	end
+
+	-- Station Arrival Scorecard (4-second auto-fading card for human drivers)
+	local scorecardFrame = Instance.new("Frame")
+	scorecardFrame.Name = "DriverScorecardCard"
+	scorecardFrame.Size = UDim2.fromOffset(276, 92)
+	scorecardFrame.AnchorPoint = Vector2.new(0.5, 0)
+	scorecardFrame.Position = UDim2.new(0.5, 0, 0, 68)
+	scorecardFrame.BackgroundColor3 = Theme.Colors.bgElevated
+	scorecardFrame.BackgroundTransparency = 0.08
+	scorecardFrame.BorderSizePixel = 0
+	scorecardFrame.Visible = false
+	scorecardFrame.ZIndex = 45
+	scorecardFrame.Parent = cityHud
+	local scCorner = Instance.new("UICorner")
+	scCorner.CornerRadius = UDim.new(0, 10)
+	scCorner.Parent = scorecardFrame
+	local scStroke = Instance.new("UIStroke")
+	scStroke.Color = Theme.Colors.accent
+	scStroke.Thickness = 1.5
+	scStroke.Transparency = 0.35
+	scStroke.Parent = scorecardFrame
+	local scTitle = Instance.new("TextLabel")
+	scTitle.BackgroundTransparency = 1
+	scTitle.Position = UDim2.fromOffset(12, 8)
+	scTitle.Size = UDim2.new(1, -24, 0, 20)
+	scTitle.Font = Theme.Font.bold
+	scTitle.TextSize = 14
+	scTitle.TextColor3 = Theme.Colors.textPrimary
+	scTitle.TextXAlignment = Enum.TextXAlignment.Left
+	scTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	scTitle.Text = "Station Arrival"
+	scTitle.ZIndex = 46
+	scTitle.Parent = scorecardFrame
+	local scTitleConstraint = Instance.new("UITextSizeConstraint")
+	scTitleConstraint.MinTextSize = 10
+	scTitleConstraint.MaxTextSize = 14
+	scTitleConstraint.Parent = scTitle
+	local scDetail = Instance.new("TextLabel")
+	scDetail.BackgroundTransparency = 1
+	scDetail.Position = UDim2.fromOffset(12, 30)
+	scDetail.Size = UDim2.new(1, -24, 0, 34)
+	scDetail.Font = Theme.Font.mono
+	scDetail.TextSize = 12
+	scDetail.TextColor3 = Theme.Colors.textSecondary
+	scDetail.TextXAlignment = Enum.TextXAlignment.Left
+	scDetail.TextWrapped = true
+	scDetail.Text = ""
+	scDetail.ZIndex = 46
+	scDetail.Parent = scorecardFrame
+	local scBonus = Instance.new("TextLabel")
+	scBonus.BackgroundTransparency = 1
+	scBonus.Position = UDim2.fromOffset(12, 66)
+	scBonus.Size = UDim2.new(1, -24, 0, 18)
+	scBonus.Font = Theme.Font.bold
+	scBonus.TextSize = 12
+	scBonus.TextColor3 = Theme.Colors.success
+	scBonus.TextXAlignment = Enum.TextXAlignment.Left
+	scBonus.TextTruncate = Enum.TextTruncate.AtEnd
+	scBonus.Text = ""
+	scBonus.ZIndex = 46
+	scBonus.Parent = scorecardFrame
+	local scBonusConstraint = Instance.new("UITextSizeConstraint")
+	scBonusConstraint.MinTextSize = 10
+	scBonusConstraint.MaxTextSize = 14
+	scBonusConstraint.Parent = scBonus
+	local scorecardSeq = 0
+	local payoutPill: TextLabel
+
+	local function layoutScorecardAndPayout()
+		local cam = Workspace.CurrentCamera
+		local vx = if cam then cam.ViewportSize.X else 1280
+		local cardW = math.clamp(vx - 24, 220, 276)
+		scorecardFrame.Size = UDim2.fromOffset(cardW, 92)
+		if vx < 760 then
+			payoutPill.AnchorPoint = Vector2.new(0.5, 0)
+			payoutPill.Position = UDim2.new(0.5, 0, 0, 168)
+		else
+			payoutPill.AnchorPoint = Vector2.new(1, 0)
+			payoutPill.Position = UDim2.new(1, -16, 0, 68)
+		end
+	end
+
+	remotes.DriverScorecard.OnClientEvent:Connect(function(payload)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		layoutScorecardAndPayout()
+		scorecardSeq += 1
+		local cardSeq = scorecardSeq
+		Feedback.stationScore()
+		scTitle.Text = string.format(
+			"%s · %s",
+			tostring(payload.stationName or "Station"),
+			tostring(payload.berthGrade or "Stopped")
+		)
+		scDetail.Text = string.format(
+			"Berth ±%.1f st · %s · %s%s",
+			tonumber(payload.berthErrorStuds) or 0,
+			if payload.smoothBraking then "Smooth brake" else "Hard brake",
+			if payload.onTime then "On time" else "Late",
+			if payload.weatherBonus then " · Weather +" else ""
+		)
+		scBonus.Text = string.format(
+			"+$%d city share · +%d XP (%s)",
+			math.floor(tonumber(payload.cashBonus) or 0),
+			math.floor(tonumber(payload.driverXp) or 0),
+			tostring(payload.driverRankTitle or "Trainee")
+		)
+		scorecardFrame.Visible = true
+		task.delay(4.0, function()
+			if scorecardSeq == cardSeq and scorecardFrame.Parent then
+				scorecardFrame.Visible = false
+			end
+		end)
+	end)
+
+	-- Throttled floating rail payout pill
+	payoutPill = Instance.new("TextLabel")
+	payoutPill.Name = "RailFloatingPayout"
+	payoutPill.Size = UDim2.fromOffset(220, 26)
+	payoutPill.AnchorPoint = Vector2.new(1, 0)
+	payoutPill.Position = UDim2.new(1, -16, 0, 68)
+	payoutPill.BackgroundColor3 = Theme.Colors.bgElevated
+	payoutPill.BackgroundTransparency = 0.15
+	payoutPill.Font = Theme.Font.bold
+	payoutPill.TextSize = 12
+	payoutPill.TextColor3 = Theme.Colors.success
+	payoutPill.TextTruncate = Enum.TextTruncate.AtEnd
+	payoutPill.Text = ""
+	payoutPill.Visible = false
+	payoutPill.ZIndex = 44
+	payoutPill.Parent = cityHud
+	local ppConstraint = Instance.new("UITextSizeConstraint")
+	ppConstraint.MinTextSize = 10
+	ppConstraint.MaxTextSize = 14
+	ppConstraint.Parent = payoutPill
+	local ppCorner = Instance.new("UICorner")
+	ppCorner.CornerRadius = UDim.new(0, 13)
+	ppCorner.Parent = payoutPill
+	local lastPayoutAt = 0
+	local payoutSeq = 0
+
+	remotes.FloatingPayout.OnClientEvent:Connect(function(payload)
+		if typeof(payload) ~= "table" then
+			return
+		end
+		local now = os.clock()
+		if now - lastPayoutAt < 1.2 then
+			return
+		end
+		lastPayoutAt = now
+		payoutSeq += 1
+		local pillSeq = payoutSeq
+		local amount = math.floor(tonumber(payload.amount) or 0)
+		local riders = math.floor(tonumber(payload.riders) or 0)
+		if amount <= 0 and riders <= 0 then
+			return
+		end
+		layoutScorecardAndPayout()
+		Feedback.cashTick()
+		payoutPill.Text = string.format("+$%d · %d riders", amount, riders)
+		payoutPill.Visible = true
+		task.delay(2.5, function()
+			if payoutSeq == pillSeq and payoutPill.Parent then
+				payoutPill.Visible = false
+			end
+		end)
+	end)
 
 	PlacementController.onRailPreviewChanged(function(state)
 		lastPlacementState = state

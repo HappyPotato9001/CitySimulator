@@ -19,6 +19,7 @@ local jobs: number = 0
 local remotes: any = nil
 local ownerPlayer: Player? = nil
 local initialized = false
+local sandboxMode = false
 local bond: EmergencyBondRules.BondState = EmergencyBondRules.normalize(0, 0)
 
 local taxRates: Types.TaxRates = {
@@ -245,13 +246,23 @@ function EconomyService.setTaxRates(res: number, com: number, ind: number): (boo
 	return true, "Tax rates updated", EconomyService.getTaxRates()
 end
 
+function EconomyService.isSandboxMode(): boolean
+	return sandboxMode
+end
+
+function EconomyService.setSandboxMode(enabled: boolean)
+	sandboxMode = enabled == true
+	Log.debug("[EconomyService] sandboxMode =", sandboxMode)
+	broadcastEconomy()
+end
+
 function EconomyService.trySpend(amount: number, reason: string?): boolean
 	amount = sanitizeMoney(amount)
 	if amount < 0 then
 		warn("[EconomyService] Rejected negative spend:", reason)
 		return false
 	end
-	if amount == 0 then
+	if amount == 0 or sandboxMode then
 		return true
 	end
 	if money < amount then
@@ -274,6 +285,9 @@ function EconomyService.refund(amount: number, reason: string?)
 end
 
 function EconomyService.canAfford(amount: number): boolean
+	if sandboxMode then
+		return true
+	end
 	return money >= sanitizeMoney(amount)
 end
 
@@ -324,6 +338,8 @@ function EconomyService.applySimulationTick(
 		comTaxMult: number?,
 		shortageSeverity: number?,
 		attractiveness: number?,
+		railTicketRevenue: number?,
+		driverBonusRevenue: number?,
 	}?
 ): Types.BudgetBreakdown
 	local rates = taxRates
@@ -370,10 +386,13 @@ function EconomyService.applySimulationTick(
 	local comTax = fin(agg.commercialJobsFilled * Config.TAX_PER_COMMERCIAL_JOB * (comRate / 10) * comMult)
 	local indTax = fin(agg.industrialJobsFilled * Config.TAX_PER_INDUSTRIAL_JOB * (indRate / 10))
 	local tickets = fin(ticketRevenue or 0)
+	local railTickets = fin(p9.railTicketRevenue or 0)
+	local driverBonusRev = fin(p9.driverBonusRevenue or 0)
 	local tourism = fin(p9.tourismRevenue or 0)
 	local exports = fin(p9.exportRevenue or 0)
 
 	local income = resTax + comTax + indTax + tickets + tourism + exports
+	local displayTotalIncome = income + railTickets + driverBonusRev
 	local RoadService = require(script.Parent.RoadService)
 	local TrafficControlService = require(script.Parent.TrafficControlService)
 	local roadMaint = fin(RoadService.getMaintenanceTotal() + TrafficControlService.getMaintenanceTotal())
@@ -410,6 +429,7 @@ function EconomyService.applySimulationTick(
 		+ connMaint
 		+ imports
 	local net = income - expenses
+	local displayNet = displayTotalIncome - expenses
 
 	money = sanitizeMoney(money + net)
 	local bondPayment = EmergencyBondRules.repayment(bond.remaining, income, money)
@@ -417,7 +437,7 @@ function EconomyService.applySimulationTick(
 		money = sanitizeMoney(money - bondPayment)
 		bond = { remaining = bond.remaining - bondPayment, taken = bond.taken }
 	end
-	local perMinute = net * (60 / math.max(Config.SIM_TICK_INTERVAL, 0.001))
+	local perMinute = displayNet * (60 / math.max(Config.SIM_TICK_INTERVAL, 0.001))
 
 	-- Indicators (smoothed)
 	local workers = math.max(agg.availableWorkers or agg.population * 0.6, 1)
@@ -453,10 +473,12 @@ function EconomyService.applySimulationTick(
 		residentialTax = math.floor(resTax * 100) / 100,
 		commercialTax = math.floor(comTax * 100) / 100,
 		industrialTax = math.floor(indTax * 100) / 100,
-		ticketRevenue = math.floor(tickets * 100) / 100,
+		ticketRevenue = math.floor((tickets + railTickets + driverBonusRev) * 100) / 100,
+		railTicketRevenue = math.floor(railTickets * 100) / 100,
+		driverBonusRevenue = math.floor(driverBonusRev * 100) / 100,
 		tourismRevenue = math.floor(tourism * 100) / 100,
 		exportRevenue = math.floor(exports * 100) / 100,
-		totalIncome = math.floor(income * 100) / 100,
+		totalIncome = math.floor(displayTotalIncome * 100) / 100,
 		roadMaintenance = math.floor(roadMaint * 100) / 100,
 		buildingMaintenance = math.floor(bldgMaint * 100) / 100,
 		powerMaintenance = math.floor(powerMaint * 100) / 100,
@@ -473,7 +495,7 @@ function EconomyService.applySimulationTick(
 		connectionMaintenance = math.floor(connMaint * 100) / 100,
 		importCost = math.floor(imports * 100) / 100,
 		totalExpenses = math.floor(expenses * 100) / 100,
-		netIncome = math.floor(net * 100) / 100,
+		netIncome = math.floor(displayNet * 100) / 100,
 		netPerMinute = math.floor(perMinute * 100) / 100,
 		tickIntervalSeconds = Config.SIM_TICK_INTERVAL,
 		bondRepayment = bondPayment,

@@ -200,4 +200,51 @@ check(
 	b1 == 125 - 100 and s1 == 1 and b2 == 30 and s2 == 2 and bCap == 50 and sCap == 9 and bReset == 0 and sReset == 0
 )
 
+-- Driver rank & arrival scorecard grading
+check(
+	"driverRankForXp promotes through Trainee -> Conductor -> Express Engineer -> Master Shinkansen Driver",
+	Rules.driverRankForXp(0) == "Trainee"
+		and Rules.driverRankForXp(150) == "Conductor"
+		and Rules.driverRankForXp(500) == "Express Engineer"
+		and Rules.driverRankForXp(1200) == "Master Shinkansen Driver"
+)
+
+local clearCard = Rules.gradeStationArrival({
+	berthErrorStuds = 0.4,
+	berthGrade = "Perfect",
+	hardBrakeUsed = false,
+	emergencyUsed = false,
+	onTime = true,
+	hazardousWeather = false,
+	weatherBonusMult = 1.0,
+	baseFare = 100,
+	streak = 0,
+})
+check(
+	"gradeStationArrival awards smooth + on-time bonus and 80% city share",
+	clearCard.smoothBraking
+		and clearCard.onTime
+		and not clearCard.weatherBonus
+		and clearCard.cashBonus == 60
+		and clearCard.cityShareBonus == 48
+		and clearCard.driverXp == 60
+		and clearCard.nextStreak == 1
+)
+
+local stormCard = Rules.gradeStationArrival({
+	berthErrorStuds = 0.3,
+	berthGrade = "Perfect",
+	hardBrakeUsed = false,
+	emergencyUsed = false,
+	onTime = true,
+	hazardousWeather = true,
+	weatherBonusMult = 1.35,
+	baseFare = 100,
+	streak = 0,
+})
+check(
+	"gradeStationArrival multiplies cash and XP in hazardous weather when smooth and on time",
+	stormCard.weatherBonus and stormCard.cashBonus > clearCard.cashBonus and stormCard.driverXp > clearCard.driverXp
+)
+
 print(string.format("RailDriverRules: %d checks passed", checks))

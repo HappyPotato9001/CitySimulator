@@ -386,6 +386,15 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 		end
 	end
 	blob.progression.claimedGoals = claimed
+	if blob.progression.highestTier ~= nil then
+		blob.progression.highestTier = clampInt(blob.progression.highestTier, 1, 5, 1)
+	end
+	if blob.progression.totalRidership ~= nil then
+		blob.progression.totalRidership = clampInt(blob.progression.totalRidership, 0, 100_000_000, 0)
+	end
+	if blob.progression.sandboxMode ~= nil then
+		blob.progression.sandboxMode = blob.progression.sandboxMode == true
+	end
 	blob.progression.tutorialStep = clampInt(blob.progression.tutorialStep, 0, 64, 0)
 	blob.progression.tutorialComplete = blob.progression.tutorialComplete == true
 	blob.progression.tutorialSkipped = blob.progression.tutorialSkipped == true

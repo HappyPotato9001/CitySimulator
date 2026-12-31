@@ -236,6 +236,8 @@ function RailService.init()
 	RailService.clearAll()
 end
 
+local lastSpawnAtByCell: { [string]: number } = {}
+
 function RailService.clearAll()
 	for _, model in modelsByTag do
 		model:Destroy()
@@ -246,6 +248,7 @@ function RailService.clearAll()
 	lines = {}
 	reservedCells = {}
 	segmentCenters = {}
+	table.clear(lastSpawnAtByCell)
 	graphRevision += 1
 	RailSimulationService.clearAll()
 end
@@ -691,6 +694,15 @@ function RailService.placeStation(
 	if lockReason then
 		return { ok = false, message = lockReason }
 	end
+	local okProg, ProgressionService = pcall(function()
+		return require(script.Parent.ProgressionService)
+	end)
+	if okProg and ProgressionService and ProgressionService.checkUnlock then
+		local tierLock = ProgressionService.checkUnlock("Station", kind)
+		if tierLock then
+			return { ok = false, message = tierLock }
+		end
+	end
 	if #stations >= SaveConfig.MAX_RAIL_STATIONS then
 		return { ok = false, message = "Rail station limit reached" }
 	end
@@ -1025,6 +1037,18 @@ function RailService.getStationAt(x: number, z: number): (string?, Model?)
 	return nil, nil
 end
 
+function RailService.getStations(): { { anchorX: number, anchorZ: number, kind: string } }
+	local out = {}
+	for _, stn in stations do
+		table.insert(out, {
+			anchorX = stn.anchorX,
+			anchorZ = stn.anchorZ,
+			kind = stn.kind,
+		})
+	end
+	return out
+end
+
 -- Pathfinding depends only on the rail graph. Passenger and train counts
 -- still come from the live simulation for each overview request.
 local cachedRevision = -1
@@ -1286,11 +1310,26 @@ function RailService.spawnTrainAt(
 	if not ReleaseConfig.ENABLE_TRAINS then
 		return { ok = false, message = "Trains are disabled in this version" }
 	end
+	local spawnKey = string.format("%d,%d", math.floor(x), math.floor(z))
+	local now = os.clock()
+	if now - (lastSpawnAtByCell[spawnKey] or -math.huge) < 0.5 then
+		return { ok = false, message = "A train is already spawning here — wait a moment" }
+	end
+	lastSpawnAtByCell[spawnKey] = now
 	local resolvedType = if trainType == "Express"
 		then "Express"
 		elseif trainType == "Subway" then "Subway"
 		elseif trainType == "Freight" then "Freight"
 		else "Commuter"
+	local okProg, ProgressionService = pcall(function()
+		return require(script.Parent.ProgressionService)
+	end)
+	if okProg and ProgressionService and ProgressionService.checkUnlock then
+		local trainLock = ProgressionService.checkUnlock("Train", trainModelId, resolvedType)
+		if trainLock then
+			return { ok = false, message = trainLock }
+		end
+	end
 	local resolvedCars = math.clamp(math.floor(carCount or 2), 2, 4)
 	if autoMode then
 		local candidates: { { x: number, z: number, isStation: boolean } } = {}

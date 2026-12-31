@@ -346,6 +346,8 @@ export type BudgetBreakdown = {
 	commercialTax: number,
 	industrialTax: number,
 	ticketRevenue: number,
+	railTicketRevenue: number?,
+	driverBonusRevenue: number?,
 	tourismRevenue: number?,
 	exportRevenue: number?,
 	totalIncome: number,
@@ -700,6 +702,11 @@ export type CityStateSnapshot = {
 	goals: { GoalProgress }?,
 	cityStage: CityStageInfo?,
 	happinessFactors: { { label: string, delta: number } }?,
+	-- Gameplay Loop & Progression upgrade
+	milestoneTier: number?,
+	sandboxMode: boolean?,
+	activeContracts: { any }?,
+	rushHourActive: boolean?,
 }
 
 export type SelectionInfo = {
@@ -856,6 +863,10 @@ export type SaveBlobV1 = {
 		tutorialSkipped: boolean,
 		settings: PlayerSettings?,
 		claimedGoals: { string }?, -- Phase 14
+		highestTier: number?, -- Additive optional
+		totalRidership: number?, -- Additive optional
+		sandboxMode: boolean?, -- Additive optional
+		activeContracts: { any }?, -- Additive optional
 	},
 	roads: {
 		{
