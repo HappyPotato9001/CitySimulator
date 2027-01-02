@@ -168,6 +168,10 @@ check(
 	deadmanFlag and ebHeldDeadman and not ebClearedActive
 )
 
+local nanSpd = Rules.stepTrainPhysics(10, 1, 0, 0 / 0)
+local nanEff = Rules.resolveEffectiveSpeed(10, 1, 0, 0 / 0, false, false, 0)
+check("NaN dt holds speed safely in stepTrainPhysics and resolveEffectiveSpeed", nanSpd == 10 and nanEff == 10)
+
 -- ATO Cruise Control notch selection
 check("computeAtoNotch accelerates when well below limit", Rules.computeAtoNotch(0, 40, 200) == 4)
 check("computeAtoNotch coasts when matching speed limit", Rules.computeAtoNotch(40, 40, 200) == 0)

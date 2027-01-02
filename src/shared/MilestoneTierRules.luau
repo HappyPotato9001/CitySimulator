@@ -276,4 +276,41 @@ function MilestoneTierRules.nextTierDef(currentTier: number): TierDef?
 	return MilestoneTierRules.TIERS[cur + 1]
 end
 
+export type TierProgress = {
+	nextTier: TierDef?,
+	pop01: number,
+	happy01: number,
+	riders01: number,
+	overall01: number,
+}
+
+function MilestoneTierRules.progressToNextTier(currentTier: number, input: TierInput): TierProgress
+	local nextDef = MilestoneTierRules.nextTierDef(currentTier)
+	if not nextDef then
+		return {
+			nextTier = nil,
+			pop01 = 1,
+			happy01 = 1,
+			riders01 = 1,
+			overall01 = 1,
+		}
+	end
+	local pop = cleanNum(input.population)
+	local happy = cleanNum(input.happiness)
+	local riders = cleanNum(input.totalRidership)
+	local pop01 = if nextDef.minPopulation <= 0 then 1 else math.clamp(pop / nextDef.minPopulation, 0, 1)
+	local happy01 = if nextDef.minHappiness <= 0 then 1 else math.clamp(happy / nextDef.minHappiness, 0, 1)
+	local riders01 = if nextDef.minRidership <= 0
+		then 1
+		elseif nextDef.allowActiveTransitBypass and input.hasActiveTransit == true then 1
+		else math.clamp(riders / nextDef.minRidership, 0, 1)
+	return {
+		nextTier = nextDef,
+		pop01 = pop01,
+		happy01 = happy01,
+		riders01 = riders01,
+		overall01 = (pop01 + happy01 + riders01) / 3,
+	}
+end
+
 return table.freeze(MilestoneTierRules)

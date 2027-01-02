@@ -98,13 +98,17 @@ function Components.tooltip(target: GuiObject, text: string)
 		if not hud or not caption or caption == "" then
 			return
 		end
+		if hud.AbsoluteSize.X <= 0 or hud.AbsoluteSize.Y <= 0 then
+			return
+		end
 		tip.Text = caption
 		tip.Parent = hud
 		local pos, size = target.AbsolutePosition, target.AbsoluteSize
 		local x = math.clamp(pos.X, 8, math.max(8, hud.AbsoluteSize.X - Theme.Tooltip.width - 8))
 		local above = pos.Y > hud.AbsoluteSize.Y * 0.5
+		local y = math.clamp(pos.Y + (if above then -6 else size.Y + 6), 8, math.max(8, hud.AbsoluteSize.Y - 8))
 		tip.AnchorPoint = Vector2.new(0, if above then 1 else 0)
-		tip.Position = UDim2.fromOffset(x, pos.Y + (if above then -6 else size.Y + 6))
+		tip.Position = UDim2.fromOffset(x, y)
 		tip.Visible = true
 	end
 	local function hide()

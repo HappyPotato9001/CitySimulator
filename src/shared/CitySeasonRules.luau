@@ -16,6 +16,7 @@ export type SeasonInfo = {
 	daysPerSeason: number,
 	temperatureC: number,
 	tourismMult: number,
+	utilityDemandMult: number,
 	tint: { number },
 	snowPrecip: boolean,
 }
@@ -95,6 +96,7 @@ function CitySeasonRules.resolveSeason(day: number, dayPhase: number?, weatherId
 		daysPerSeason = per,
 		temperatureC = temp,
 		tourismMult = meta.tourismMult,
+		utilityDemandMult = CitySeasonRules.utilityDemandMultiplier(id),
 		tint = table.clone(meta.tint),
 		snowPrecip = id == "Winter" and temp <= 2,
 	}

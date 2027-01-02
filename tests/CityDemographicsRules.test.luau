@@ -146,4 +146,25 @@ do
 	check(nearEqual.status == "Balanced", "Tiny floating delta inside 1% deadband reads Balanced")
 end
 
+-- 5. Zero-education baseline, mass-unemployment living standard cap, and seasonal utilityDemandMult
+do
+	local noSchools = CityDemographicsRules.computeEducationStrata(0, 120)
+	check(noSchools.educated <= 7 and noSchools.uneducated >= 113, "No-school city starts mostly uneducated")
+
+	local unemployedRich = CityDemographicsRules.computeWealthStrata(95, 0.1, 5, 100)
+	check(
+		unemployedRich.livingStandard == "Modest",
+		"Mass-unemployment city cannot be rated Comfortable/Prosperous/Affluent"
+	)
+
+	local SeasonRules = require("../src/shared/CitySeasonRules")
+	local spring = SeasonRules.resolveSeason(1)
+	local summer = SeasonRules.resolveSeason(16)
+	local winter = SeasonRules.resolveSeason(46)
+	check(
+		spring.utilityDemandMult == 1.0 and summer.utilityDemandMult == 1.10 and winter.utilityDemandMult == 1.12,
+		"resolveSeason includes utilityDemandMult for heating/cooling demand"
+	)
+end
+
 print(string.format("CityDemographicsRules: %d checks passed.", passed))

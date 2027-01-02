@@ -124,6 +124,12 @@ function StreetFurnitureService.rebuild()
 	pointLights = {}
 
 	local cells = RoadService.getAllRoadCells()
+	table.sort(cells, function(a, b)
+		if a.x ~= b.x then
+			return a.x < b.x
+		end
+		return a.z < b.z
+	end)
 	local roadGraph = if RoadService.getGraph then RoadService.getGraph() else nil
 	local lights, trees, benches, hydrants = 0, 0, 0, 0
 	local quality = currentQuality

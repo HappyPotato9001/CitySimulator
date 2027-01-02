@@ -268,6 +268,76 @@ CityDevelopmentRules.POLICIES = {
 		upkeepFlat = 35,
 		upkeepPerRes = 0,
 	},
+	{
+		id = "express_rail_subsidy",
+		title = "Express Rail Subsidy",
+		description = "$25/tick; -10% transit upkeep and +4 commercial demand.",
+		upkeepFlat = 25,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "night_train_service",
+		title = "Night Train Service",
+		description = "$20/tick; +3 residential demand, +3 commercial demand, and +2 happiness.",
+		upkeepFlat = 20,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "solar_roof_mandate",
+		title = "Solar Roof Mandate",
+		description = "$1/tick per home; -12% utility upkeep and +3 happiness.",
+		upkeepFlat = 0,
+		upkeepPerRes = 1,
+	},
+	{
+		id = "pedestrian_downtown",
+		title = "Pedestrian Downtown",
+		description = "$15/tick; +6 commercial demand, +4% commercial tax, and +4 happiness.",
+		upkeepFlat = 15,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "bike_lane_network",
+		title = "Protected Bike Lanes",
+		description = "$15/tick; +4 happiness and +3 residential demand.",
+		upkeepFlat = 15,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "smart_streetlights",
+		title = "Smart LED Streetlights",
+		description = "$10/tick; -6% utility upkeep and +2 happiness.",
+		upkeepFlat = 10,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "historic_preservation",
+		title = "Historic Preservation",
+		description = "$20/tick; +5 happiness and +5% commercial tax.",
+		upkeepFlat = 20,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "startup_incubator",
+		title = "Startup Incubator",
+		description = "$30/tick; +8% commercial tax and +6 commercial demand.",
+		upkeepFlat = 30,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "harbor_freight_priority",
+		title = "Harbor Freight Priority",
+		description = "$25/tick; +15% trade capacity and +8% industrial output.",
+		upkeepFlat = 25,
+		upkeepPerRes = 0,
+	},
+	{
+		id = "quiet_night_zones",
+		title = "Quiet Night Zones",
+		description = "$10/tick; +5 happiness and +4 residential demand.",
+		upkeepFlat = 10,
+		upkeepPerRes = 0,
+	},
 } :: { CityPolicyDef }
 
 local NODE_BY_ID: { [string]: DevNodeDef } = {}
@@ -532,6 +602,58 @@ function CityDevelopmentRules.aggregateEffects(
 			eff.comTaxMult *= 1.08
 			eff.happinessDelta += 4
 			eff.upkeepFlat += 35
+		end
+		if activePolicies.express_rail_subsidy then
+			eff.transitMaintMult *= 0.9
+			eff.demandComBonus += 4
+			eff.upkeepFlat += 25
+		end
+		if activePolicies.night_train_service then
+			eff.demandResBonus += 3
+			eff.demandComBonus += 3
+			eff.happinessDelta += 2
+			eff.upkeepFlat += 20
+		end
+		if activePolicies.solar_roof_mandate then
+			eff.utilityMaintMult *= 0.88
+			eff.happinessDelta += 3
+			eff.upkeepPerRes += 1
+		end
+		if activePolicies.pedestrian_downtown then
+			eff.demandComBonus += 6
+			eff.comTaxMult *= 1.04
+			eff.happinessDelta += 4
+			eff.upkeepFlat += 15
+		end
+		if activePolicies.bike_lane_network then
+			eff.happinessDelta += 4
+			eff.demandResBonus += 3
+			eff.upkeepFlat += 15
+		end
+		if activePolicies.smart_streetlights then
+			eff.utilityMaintMult *= 0.94
+			eff.happinessDelta += 2
+			eff.upkeepFlat += 10
+		end
+		if activePolicies.historic_preservation then
+			eff.happinessDelta += 5
+			eff.comTaxMult *= 1.05
+			eff.upkeepFlat += 20
+		end
+		if activePolicies.startup_incubator then
+			eff.comTaxMult *= 1.08
+			eff.demandComBonus += 6
+			eff.upkeepFlat += 30
+		end
+		if activePolicies.harbor_freight_priority then
+			eff.tradeCapMult *= 1.15
+			eff.indProdMult *= 1.08
+			eff.upkeepFlat += 25
+		end
+		if activePolicies.quiet_night_zones then
+			eff.happinessDelta += 5
+			eff.demandResBonus += 4
+			eff.upkeepFlat += 10
 		end
 	end
 

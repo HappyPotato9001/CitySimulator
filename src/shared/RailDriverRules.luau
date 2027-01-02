@@ -170,7 +170,7 @@ function RailDriverRules.stepTrainPhysics(
 	opts: PhysicsOpts?
 ): (number, boolean, boolean, boolean)
 	local o: PhysicsOpts = opts or {}
-	local clampedDt = math.clamp(dt, 0, 0.25)
+	local clampedDt = if isFinite(dt) then math.clamp(dt, 0, 0.25) else 0
 	local curSpeed = math.max(0, if isFinite(speed) then speed else 0)
 	local thr = if isFinite(throttle) then math.clamp(throttle, 0, 1) else 0
 	local brk = if isFinite(brake) then math.clamp(brake, 0, 1) else 0
@@ -239,7 +239,7 @@ function RailDriverRules.resolveEffectiveSpeed(
 	doorsOpen: boolean,
 	inputAge: number
 ): number
-	local clampedDt = math.clamp(dt, 0, 0.25)
+	local clampedDt = if isFinite(dt) then math.clamp(dt, 0, 0.25) else 0
 	local speed = math.max(0, curSpeed)
 	if signalRed or doorsOpen or inputAge >= RailDriverRules.DEADMAN_TIMEOUT then
 		return math.max(0, speed - RailDriverRules.BRAKE * clampedDt)
@@ -428,6 +428,205 @@ function RailDriverRules.gradeStationArrival(input: ArrivalGradeInput): ArrivalS
 		driverXp = driverXp,
 		nextStreak = nextStreak,
 	}
+end
+
+function RailDriverRules.comfortScore(hardBrakeUsed: boolean, emergencyUsed: boolean, maxJerk: number?): number
+	local score = 100
+	if hardBrakeUsed then
+		score -= 22
+	end
+	if emergencyUsed then
+		score -= 40
+	end
+	if isFinite(maxJerk) and (maxJerk :: number) > 0 then
+		score -= math.min(25, (maxJerk :: number) * 4)
+	end
+	return math.clamp(math.round(score), 0, 100)
+end
+
+function RailDriverRules.recommendedBrakeDistance(speed: number, brakeRate: number?, gripMult: number?): number
+	if not isFinite(speed) or speed <= 0 then
+		return 0
+	end
+	local b = if isFinite(brakeRate) and (brakeRate :: number) > 0 then brakeRate :: number else RailDriverRules.BRAKE
+	local grip = if isFinite(gripMult) and (gripMult :: number) > 0
+		then math.clamp(gripMult :: number, 0.25, 1.5)
+		else 1
+	local effBrake = math.max(1, b * grip * 0.78)
+	return (speed * speed) / (2 * effBrake)
+end
+
+function RailDriverRules.nextDriverRankProgress(xp: number): (string, string?, number, number)
+	local clean = if isFinite(xp) then math.max(0, math.floor(xp)) else 0
+	local rank = RailDriverRules.driverRankForXp(clean)
+	if clean >= 1200 then
+		return rank, nil, 0, 1
+	elseif clean >= 500 then
+		return rank, "Master Shinkansen Driver", 1200 - clean, (clean - 500) / 700
+	elseif clean >= 150 then
+		return rank, "Express Engineer", 500 - clean, (clean - 150) / 350
+	end
+	return rank, "Conductor", 150 - clean, clean / 150
+end
+
+function RailDriverRules.hornCadenceAllowed(lastHornAt: number, now: number): boolean
+	if not isFinite(lastHornAt) or not isFinite(now) then
+		return false
+	end
+	return (now - lastHornAt) >= RailDriverRules.HORN_COOLDOWN
+end
+
+function RailDriverRules.regenerativeBrakePowerKw(speed: number, brake: number, carCount: number): number
+	if not isFinite(speed) or not isFinite(brake) or not isFinite(carCount) then
+		return 0
+	end
+	local s = math.max(0, speed)
+	local b = math.clamp(brake, 0, 1)
+	local cars = math.max(1, math.floor(carCount))
+	return math.round(s * b * cars * 18.5)
+end
+
+function RailDriverRules.tractionAmps(speed: number, throttle: number, carCount: number): number
+	if not isFinite(speed) or not isFinite(throttle) or not isFinite(carCount) then
+		return 0
+	end
+	local s = math.max(0, speed)
+	local t = math.clamp(throttle, 0, 1)
+	local cars = math.max(1, math.floor(carCount))
+	return math.round(t * cars * (240 + s * 3.2))
+end
+
+function RailDriverRules.dynamicBrakeCurveSpeed(
+	distToLimit: number,
+	targetLimit: number,
+	brakeRate: number?,
+	gripMult: number?
+): number
+	local d = if isFinite(distToLimit) then math.max(0, distToLimit) else 0
+	local lim = if isFinite(targetLimit) then math.max(0, targetLimit) else 0
+	local b = if isFinite(brakeRate) and (brakeRate :: number) > 0 then brakeRate :: number else RailDriverRules.BRAKE
+	local grip = if isFinite(gripMult) and (gripMult :: number) > 0
+		then math.clamp(gripMult :: number, 0.25, 1.5)
+		else 1
+	return math.sqrt(lim * lim + 2 * b * grip * 0.8 * d)
+end
+
+function RailDriverRules.stopAccuracyLabel(offsetStuds: number): string
+	if not isFinite(offsetStuds) then
+		return "Missed"
+	end
+	local a = math.abs(offsetStuds)
+	if a <= 0.75 then
+		return "Pinpoint (±0.75m)"
+	elseif a <= 2.0 then
+		return "Perfect"
+	elseif a <= 5.0 then
+		return "Good"
+	elseif a <= 10.0 then
+		return "Over/Short"
+	end
+	return "Missed Berth"
+end
+
+function RailDriverRules.adhesionFactorForWeather(weatherId: string?): number
+	if weatherId == "Storm" or weatherId == "HeavySnowstorm" or weatherId == "TyphoonAdvisory" then
+		return 0.78
+	elseif weatherId == "HeavyRain" or weatherId == "Snow" then
+		return 0.84
+	elseif weatherId == "Rain" then
+		return 0.9
+	elseif weatherId == "Fog" then
+		return 0.94
+	end
+	return 1.0
+end
+
+function RailDriverRules.wheelSlipRisk(throttle: number, adhesion: number, gradeSlope: number?): number
+	local t = if isFinite(throttle) then math.clamp(throttle, 0, 1) else 0
+	local a = if isFinite(adhesion) then math.clamp(adhesion, 0.3, 1.2) else 1
+	local g = if isFinite(gradeSlope) then math.max(0, gradeSlope :: number) else 0
+	return math.clamp((t * 0.85 + g * 1.6) * (1.15 - a), 0, 1)
+end
+
+function RailDriverRules.cabLightsRecommended(clockTime: number?, weatherId: string?): boolean
+	local ct = if isFinite(clockTime) then (clockTime :: number) % 24 else 12
+	if ct >= 17.5 or ct <= 6.5 then
+		return true
+	end
+	return weatherId == "Rain" or weatherId == "HeavyRain" or weatherId == "Storm" or weatherId == "Fog"
+end
+
+function RailDriverRules.doorInterlockReason(speed: number, atBerth: boolean): string?
+	if not isFinite(speed) or math.abs(speed) > 0.05 then
+		return "Bring train to a full stop before opening doors"
+	end
+	if not atBerth then
+		return "Align with a station platform to open doors"
+	end
+	return nil
+end
+
+function RailDriverRules.consistLengthStuds(carCount: number): number
+	if not isFinite(carCount) then
+		return 0
+	end
+	return math.max(1, math.floor(carCount)) * 28
+end
+
+--[[ Computes longitudinal cab pitch impulse (positive = accel squat, negative = brake nose-dip). ]]
+function RailDriverRules.computeCabPitchRad(accelStudsPerSec2: number, brakingHard: boolean, emergency: boolean): number
+	local a = if isFinite(accelStudsPerSec2) then accelStudsPerSec2 else 0
+	if emergency then
+		return -math.rad(1.45)
+	end
+	if brakingHard then
+		return math.clamp(a * math.rad(0.055), -math.rad(1.25), -math.rad(0.45))
+	end
+	return math.clamp(a * math.rad(0.032), -math.rad(0.95), math.rad(0.55))
+end
+
+--[[ Computes speed-scaled vertical bob, lateral sway, and micro-roll keyed to real 28-stud rail joints. ]]
+function RailDriverRules.computeRailJointSuspension(distanceTraveled: number, speed: number): (number, number, number)
+	if not isFinite(speed) or speed <= 0.5 then
+		return 0, 0, 0
+	end
+	local d = if isFinite(distanceTraveled) then distanceTraveled else 0
+	local intensity = math.clamp((speed - 0.5) / 95, 0, 1) ^ 1.15
+	local jointPhase = (d / 28) * math.pi * 2
+	local bobY = (math.sin(jointPhase * 2) * 0.022 + math.sin(jointPhase) * 0.012) * intensity
+	local swayX = math.sin(jointPhase * 0.5 + 0.7) * 0.018 * intensity
+	local rollRad = math.sin(jointPhase * 0.5) * math.rad(0.28) * intensity
+	return bobY, swayX, rollRad
+end
+
+--[[ Computes longitudinal cab pitch impulse (positive = accel squat, negative = brake nose-dip). ]]
+function RailDriverRules.computeCabPitchRad(
+	accelStudsPerSec2: number,
+	brakingHard: boolean,
+	emergency: boolean
+): number
+	local a = if isFinite(accelStudsPerSec2) then accelStudsPerSec2 else 0
+	if emergency then
+		return -math.rad(1.45)
+	end
+	if brakingHard then
+		return math.clamp(a * math.rad(0.055), -math.rad(1.25), -math.rad(0.45))
+	end
+	return math.clamp(a * math.rad(0.032), -math.rad(0.95), math.rad(0.55))
+end
+
+--[[ Computes speed-scaled vertical bob, lateral sway, and micro-roll keyed to real 28-stud rail joints. ]]
+function RailDriverRules.computeRailJointSuspension(distanceTraveled: number, speed: number): (number, number, number)
+	if not isFinite(speed) or speed <= 0.5 then
+		return 0, 0, 0
+	end
+	local d = if isFinite(distanceTraveled) then distanceTraveled else 0
+	local intensity = math.clamp((speed - 0.5) / 95, 0, 1) ^ 1.15
+	local jointPhase = (d / 28) * math.pi * 2
+	local bobY = (math.sin(jointPhase * 2) * 0.022 + math.sin(jointPhase) * 0.012) * intensity
+	local swayX = math.sin(jointPhase * 0.5 + 0.7) * 0.018 * intensity
+	local rollRad = math.sin(jointPhase * 0.5) * math.rad(0.28) * intensity
+	return bobY, swayX, rollRad
 end
 
 return RailDriverRules

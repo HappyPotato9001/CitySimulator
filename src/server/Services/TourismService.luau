@@ -620,10 +620,14 @@ function TourismService.removeAt(x: number, z: number, doRefund: boolean): Types
 			end
 			attractions[id] = nil
 			GridService.setBuilding(x, z, nil)
-			if doRefund and def then
-				EconomyService.refund(math.floor(def.cost * 0.25), "Attraction refund")
+			local refundAmt = if doRefund and def then math.floor(def.cost * 0.25) else 0
+			if refundAmt > 0 then
+				EconomyService.refund(refundAmt, "Attraction refund")
 			end
-			return { ok = true, message = "Attraction removed", money = EconomyService.getMoney() }
+			local msg = if refundAmt > 0 and def
+				then string.format("%s removed (+$%d refund)", def.displayName, refundAmt)
+				else "Attraction removed"
+			return { ok = true, message = msg, money = EconomyService.getMoney() }
 		end
 	end
 	return nil
@@ -734,6 +738,10 @@ function TourismService.getStats(): Types.TourismStats
 		maintenance = TourismService.getMaintenance(),
 		note = if attractivenessScore <= 0
 			then "Build parks, museums, or hotels to attract visitors"
+			elseif sights > 0 and hotels == 0 then string.format(
+				"%d visitors · add a hotel for overnight revenue",
+				lastArrivals
+			)
 			else string.format("%d visitors · hotels %d%% full", lastArrivals, math.floor(lastOccupancy * 100)),
 	}
 end
@@ -776,14 +784,23 @@ end
 
 function TourismService.restoreState(list: { any }?, nextCounter: number?)
 	TourismService.clearAll()
-	if typeof(nextCounter) == "number" then
+	if typeof(nextCounter) == "number" and nextCounter == nextCounter and math.abs(nextCounter) < math.huge then
 		nextId = math.max(1, math.floor(nextCounter))
 	end
 	if typeof(list) ~= "table" then
 		return
 	end
 	for _, raw in list do
-		if typeof(raw) == "table" and EconomyConfig.ATTRACTIONS[raw.kind] then
+		if
+			typeof(raw) == "table"
+			and EconomyConfig.ATTRACTIONS[raw.kind]
+			and typeof(raw.x) == "number"
+			and typeof(raw.z) == "number"
+			and raw.x == raw.x
+			and raw.z == raw.z
+			and math.abs(raw.x) < math.huge
+			and math.abs(raw.z) < math.huge
+		then
 			local x, z = math.floor(raw.x), math.floor(raw.z)
 			if GridUtil.inBounds(x, z) then
 				local id = if typeof(raw.id) == "string" then raw.id else ("attr" .. tostring(nextId))

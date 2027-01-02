@@ -426,4 +426,11 @@ function ServiceUpgradeRules.computeBonuses(kind: string, installed: { string }?
 	}
 end
 
+for _, list in UPGRADES_BY_KIND do
+	for _, def in list do
+		table.freeze(def)
+	end
+	table.freeze(list)
+end
+
 return table.freeze(ServiceUpgradeRules)

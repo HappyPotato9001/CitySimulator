@@ -53,6 +53,7 @@ do
 	local defs = rules.getForKind(kind)
 	assert(#defs == 2, "Expected 2 upgrades for " .. kind)
 	for _, def in defs do
+		assert(table.isfrozen(def), "Expected frozen CivicUpgradeDef for " .. def.id)
 		local expected = string.format("+$%d", def.maintenanceDelta)
 		assert(
 			string.find(def.description, expected, 1, true) ~= nil,

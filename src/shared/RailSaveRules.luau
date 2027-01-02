@@ -320,4 +320,150 @@ function RailSaveRules.validate(
 	}, nil
 end
 
+export type LinePreset = {
+	id: string,
+	label: string,
+	trainModelId: string,
+	carCount: number,
+	trainCount: number,
+	dwellSeconds: number,
+	headwaySeconds: number,
+	ticketPrice: number,
+	servicePattern: "LOCAL" | "EXPRESS",
+}
+
+RailSaveRules.LINE_PRESETS = {
+	CommuterLocal = {
+		id = "CommuterLocal",
+		label = "Commuter Local",
+		trainModelId = "E235_Yamanote",
+		carCount = 4,
+		trainCount = 2,
+		dwellSeconds = 6,
+		headwaySeconds = 20,
+		ticketPrice = 4,
+		servicePattern = "LOCAL",
+	},
+	SuburbanRapid = {
+		id = "SuburbanRapid",
+		label = "Suburban Rapid",
+		trainModelId = "E233_Chuo",
+		carCount = 4,
+		trainCount = 2,
+		dwellSeconds = 5,
+		headwaySeconds = 18,
+		ticketPrice = 6,
+		servicePattern = "LOCAL",
+	},
+	AirportExpress = {
+		id = "AirportExpress",
+		label = "Airport Express",
+		trainModelId = "E259_Airport",
+		carCount = 4,
+		trainCount = 1,
+		dwellSeconds = 4,
+		headwaySeconds = 24,
+		ticketPrice = 10,
+		servicePattern = "EXPRESS",
+	},
+	ShinkansenBullet = {
+		id = "ShinkansenBullet",
+		label = "Shinkansen Bullet",
+		trainModelId = "N700S_Supreme",
+		carCount = 4,
+		trainCount = 1,
+		dwellSeconds = 5,
+		headwaySeconds = 28,
+		ticketPrice = 16,
+		servicePattern = "EXPRESS",
+	},
+	IndustrialFreight = {
+		id = "IndustrialFreight",
+		label = "Industrial Freight",
+		trainModelId = "Freight",
+		carCount = 4,
+		trainCount = 1,
+		dwellSeconds = 8,
+		headwaySeconds = 32,
+		ticketPrice = 0,
+		servicePattern = "LOCAL",
+	},
+} :: { [string]: LinePreset }
+
+function RailSaveRules.getLinePreset(id: string): LinePreset?
+	return RailSaveRules.LINE_PRESETS[id]
+end
+
+function RailSaveRules.estimateLineCapacityPerHour(carCount: number, trainCount: number, headwaySec: number): number
+	local hw = math.max(5, headwaySec)
+	local cars = math.max(1, math.floor(carCount))
+	local trains = math.max(1, math.floor(trainCount))
+	local tripsPerHour = 3600 / hw
+	return math.floor(tripsPerHour * cars * 24 * math.min(trains, 3))
+end
+
+function RailSaveRules.validateTicketPrice(price: any): (boolean, number)
+	if isFiniteInt(price) and price >= 0 and price <= 20 then
+		return true, price
+	end
+	return false, 4
+end
+
+function RailSaveRules.validateCarCount(cars: any, maxCars: number?): (boolean, number)
+	local cap = if maxCars and maxCars >= 2 then math.floor(maxCars) else 4
+	if isFiniteInt(cars) and cars >= 2 and cars <= cap then
+		return true, cars
+	end
+	return false, 2
+end
+
+function RailSaveRules.validateDwellSeconds(dwell: any): (boolean, number)
+	if typeof(dwell) == "number" and dwell == dwell and dwell >= 3 and dwell <= 30 then
+		return true, dwell
+	end
+	return false, 6
+end
+
+function RailSaveRules.validateHeadwaySeconds(headway: any): (boolean, number)
+	if typeof(headway) == "number" and headway == headway and headway >= 8 and headway <= 120 then
+		return true, headway
+	end
+	return false, 20
+end
+
+function RailSaveRules.summarizeNetwork(railData: RailSaveData?): {
+	segments: number,
+	stations: number,
+	lines: number,
+}
+	if not railData then
+		return { segments = 0, stations = 0, lines = 0 }
+	end
+	return {
+		segments = #railData.segments,
+		stations = #railData.stations,
+		lines = #railData.lines,
+	}
+end
+
+function RailSaveRules.isExpressEligible(stopCount: number): boolean
+	return isFiniteInt(stopCount) and stopCount >= 3
+end
+
+function RailSaveRules.defaultServicePattern(modelId: string?): "LOCAL" | "EXPRESS"
+	if typeof(modelId) == "string" then
+		if
+			string.find(modelId, "N700", 1, true) ~= nil
+			or string.find(modelId, "E5_", 1, true) ~= nil
+			or string.find(modelId, "E6_", 1, true) ~= nil
+			or string.find(modelId, "E7_", 1, true) ~= nil
+			or string.find(modelId, "E259", 1, true) ~= nil
+			or string.find(modelId, "Series500", 1, true) ~= nil
+		then
+			return "EXPRESS"
+		end
+	end
+	return "LOCAL"
+end
+
 return RailSaveRules

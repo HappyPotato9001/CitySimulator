@@ -176,7 +176,10 @@ do
 	}, 2)
 	check(hasPart(house, "CornerPilaster"), "House builds CornerPilaster")
 	check(hasPart(house, "BaseTrim"), "House builds BaseTrim")
+	check(hasPart(house, "PlinthSkirt") and hasPart(house, "RoofCoping"), "House builds PlinthSkirt & RoofCoping")
 	check(hasPart(house, "PorchRoof") and hasPart(house, "PorchLantern"), "House builds PorchRoof & PorchLantern")
+	check(hasPart(house, "GableTrim") and hasPart(house, "WindowBox"), "House builds GableTrim & WindowBox")
+	check(countPartsNamed(house, "PorchLantern") == 2, "House builds balanced pair of PorchLanterns")
 	check(hasPart(house, "FrontHedge") and hasPart(house, "RoofDormer"), "House builds FrontHedge & RoofDormer")
 	local doorLight = house:FindFirstChild("DoorLight")
 	check(
@@ -207,6 +210,10 @@ do
 		hasPart(apt, "RoofPenthouse") and hasPart(apt, "LobbyTransom"),
 		"L4 Residential builds RoofPenthouse & LobbyTransom"
 	)
+	check(
+		hasPart(apt, "FacadeFin") and hasPart(apt, "BalconyGlass") and hasPart(apt, "RoofTerrace"),
+		"L4 Residential builds FacadeFin, BalconyGlass & RoofTerrace"
+	)
 	apartment = false
 
 	-- L1 Commercial Shop
@@ -226,6 +233,10 @@ do
 	check(
 		hasPart(shop, "SignBacking") and hasPart(shop, "StorefrontKickplate"),
 		"Shop builds SignBacking & StorefrontKickplate"
+	)
+	check(
+		hasPart(shop, "StorefrontTransom") and hasPart(shop, "FasciaGlow") and hasPart(shop, "AwningBracket"),
+		"Shop builds StorefrontTransom, FasciaGlow & AwningBracket"
 	)
 	check(hasPart(shop, "EntryPlanter") and hasPart(shop, "PlanterShrub"), "Shop builds EntryPlanter & PlanterShrub")
 
@@ -251,6 +262,10 @@ do
 		hasPart(tower5, "MechFloorBand") and hasPart(tower5, "AviationBeacon"),
 		"L5 Commercial builds MechFloorBand & AviationBeacon"
 	)
+	check(
+		hasPart(tower5, "LobbyPillar") and hasPart(tower5, "CrownGlow") and hasPart(tower5, "CrownCollar"),
+		"L5 Commercial builds LobbyPillar, CrownGlow & CrownCollar"
+	)
 
 	-- L3 Industrial Warehouse / Plant
 	local factory = services.BuildingVisualFactory.build({
@@ -274,6 +289,38 @@ do
 		hasPart(factory, "IndustrialRib") and hasPart(factory, "FactorySilo"),
 		"Industrial builds IndustrialRib & FactorySilo"
 	)
+	check(
+		hasPart(factory, "DockStripe") and hasPart(factory, "RoofExhaust") and hasPart(factory, "SiloCap"),
+		"Industrial builds DockStripe, RoofExhaust & SiloCap"
+	)
+	local detailNames = {
+		"PlinthSkirt",
+		"RoofCoping",
+		"GableTrim",
+		"WindowBox",
+		"FacadeFin",
+		"BalconyGlass",
+		"RoofTerrace",
+		"StorefrontTransom",
+		"FasciaGlow",
+		"AwningBracket",
+		"LobbyPillar",
+		"CrownGlow",
+		"CrownCollar",
+		"DockStripe",
+		"RoofExhaust",
+		"SiloCap",
+	}
+	local allNonColliding = true
+	for _, mdl in { house, apt, shop, tower5, factory } do
+		for _, dn in detailNames do
+			local inst = mdl:FindFirstChild(dn, true)
+			if inst and inst:IsA("BasePart") and inst.CanCollide then
+				allNonColliding = false
+			end
+		end
+	end
+	check(allNonColliding, "All new architectural detail parts are non-colliding")
 
 	-- 2x2 Office Tower within strict part budget
 	local bigTower = services.BuildingVisualFactory.build({

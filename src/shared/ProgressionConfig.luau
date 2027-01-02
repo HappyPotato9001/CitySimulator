@@ -105,6 +105,37 @@ ProgressionConfig.MILESTONES = {
 		requirePopulation = 200,
 		requireHappiness = 55,
 	},
+	{
+		id = "metropolis_rising",
+		title = "Metropolis Rising",
+		description = "Grow your city to 500 residents with happiness above 60.",
+		rewardMoney = 20_000,
+		requirePopulation = 500,
+		requireHappiness = 60,
+	},
+	{
+		id = "master_rail_network",
+		title = "Master Rail Network",
+		description = "Operate 4 or more trains across your railway network.",
+		rewardMoney = 18_000,
+		requireActiveTrains = 4,
+	},
+	{
+		id = "green_utilities",
+		title = "Full Utility Grid",
+		description = "Serve at least 90% of power, water, and sewage demand.",
+		rewardMoney = 12_000,
+		requirePowerServed = 90,
+		requireWaterServed = 90,
+		requireSewageServed = 90,
+	},
+	{
+		id = "commercial_hub",
+		title = "Commercial Powerhouse",
+		description = "Fill 100 commercial jobs across busy retail corridors.",
+		rewardMoney = 14_000,
+		requireCommercialJobs = 100,
+	},
 } :: { MilestoneDef }
 
 ProgressionConfig.TUTORIAL_STEPS = {
@@ -157,6 +188,11 @@ ProgressionConfig.TUTORIAL_STEPS = {
 		id = "drive_train",
 		title = "Drive a train · optional",
 		description = "Press M to walk, board a train with F, and use W/S to drive and stop at berths.",
+	},
+	{
+		id = "contracts_and_tiers",
+		title = "Grow your city tier · optional",
+		description = "Raise population, happiness, and transit ridership to unlock new roads, services, and express trains.",
 	},
 	{
 		id = "save",

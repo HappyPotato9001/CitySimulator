@@ -53,11 +53,11 @@ do
 		)
 		continue
 	elseif path == "src/server/Services/EconomyService.luau" then
-		-- Reviewed: optional sandboxMode bypass and additive railTicketRevenue /
-		-- driverBonusRevenue budget reporting (without double-crediting money).
+		-- Reviewed: optional sandboxMode bypass, additive railTicketRevenue /
+		-- driverBonusRevenue budget reporting, and getFinancialHealthSummary().
 		local blob = process.exec("git", { "hash-object", "--path=" .. path, path })
 		assert(
-			blob.ok and string.match(blob.stdout, "%x+") == "b5a1f7125f2c2c39f346f100c9bf2466b1b6ec9d",
+			blob.ok and string.match(blob.stdout, "%x+") == "95a1c0c5565eea82f356a6733854b9167576f49c",
 			"Pilot parity review required for " .. path
 		)
 		continue

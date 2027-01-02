@@ -287,8 +287,20 @@ local function paintDoorLeafVisibility(doorPart: BasePart, side: number, leafSig
 	-- Top alignment header bar + bottom safety-yellow threshold
 	paintRect(gui, 0.18, 0.04, 0.64, 0.05, openGreen)
 	paintRect(gui, 0.05, 0.90, 0.90, 0.06, safetyYellow)
-	-- Subtle accent bar tying into livery
+	-- Subtle brushed-steel vertical depth gradient
+	local sheen = Instance.new("Frame")
+	sheen.BorderSizePixel = 0
+	sheen.Size = UDim2.fromScale(1, 1)
+	sheen.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	sheen.BackgroundTransparency = 0.90
+	sheen.Parent = gui
+	local sheenGrad = Instance.new("UIGradient")
+	sheenGrad.Transparency = NumberSequence.new(0.84, 0.96)
+	sheenGrad.Rotation = 90
+	sheenGrad.Parent = sheen
+	-- Subtle accent bar tying into livery + inner waist highlight
 	paintRect(gui, 0.16, 0.56, 0.68, 0.04, stripeCol)
+	paintRect(gui, 0.10, 0.61, 0.80, 0.02, Color3.fromRGB(210, 218, 224))
 end
 
 local function addRoofCantrails(
@@ -375,12 +387,23 @@ local function paintWindowRow(
 			grad.Parent = sheen
 
 			if not isHollow then
+				paintRect(
+					gui,
+					x + frameW + 0.01,
+					0.11,
+					math.max(0.02, span - 0.02),
+					0.06,
+					Color3.fromRGB(255, 246, 218)
+				)
 				paintRect(gui, x + frameW + 0.01, 0.68, math.max(0.02, span - 0.02), 0.18, Color3.fromRGB(48, 56, 70))
+			else
+				paintRect(gui, x + frameW + 0.01, 0.11, math.max(0.02, span - 0.02), 0.07, Color3.fromRGB(16, 26, 38))
 			end
 		end
 	end
 	paintRect(gui, 0, 0, 1, 0.10, DARK_METAL)
-	paintRect(gui, 0, 0.90, 1, 0.10, DARK_METAL)
+	paintRect(gui, 0, 0.88, 1, 0.03, STEEL)
+	paintRect(gui, 0, 0.91, 1, 0.09, DARK_METAL)
 end
 
 local function paintBogieDetail(bogie: BasePart)
@@ -524,9 +547,25 @@ local function paintWindscreenGlare(wind: BasePart)
 	grad.Rotation = 105
 	grad.Parent = glare
 
-	-- Wiper blades near lower bezel
+	-- Upper tinted cab sun-shield band
+	local sunShield = Instance.new("Frame")
+	sunShield.BorderSizePixel = 0
+	sunShield.Size = UDim2.fromScale(1, 0.22)
+	sunShield.BackgroundColor3 = Color3.fromRGB(16, 28, 42)
+	sunShield.BackgroundTransparency = 0.45
+	sunShield.Parent = gui
+	local ssGrad = Instance.new("UIGradient")
+	ssGrad.Transparency = NumberSequence.new(0.25, 1)
+	ssGrad.Rotation = 90
+	ssGrad.Parent = sunShield
+
+	-- Crisp bezel outline + wiper blades and pivot bosses near lower bezel
+	paintRect(gui, 0, 0, 1, 0.04, DARK_METAL)
+	paintRect(gui, 0, 0.96, 1, 0.04, DARK_METAL)
 	paintRect(gui, 0.16, 0.84, 0.22, 0.05, DARK_METAL)
+	paintRect(gui, 0.14, 0.86, 0.04, 0.08, DARK_METAL)
 	paintRect(gui, 0.60, 0.84, 0.22, 0.05, DARK_METAL)
+	paintRect(gui, 0.80, 0.86, 0.04, 0.08, DARK_METAL)
 end
 
 local function paintStyleBadges(
@@ -559,6 +598,11 @@ local function paintStyleBadges(
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0.25, 0)
 		corner.Parent = crest
+		local trim = Instance.new("UIStroke")
+		trim.Color = Color3.fromRGB(242, 198, 72)
+		trim.Thickness = 1.5
+		trim.Transparency = 0.25
+		trim.Parent = crest
 	elseif style == "Subway" then
 		local plate = Instance.new("TextLabel")
 		plate.Size = UDim2.fromScale(0.26, 0.14)
@@ -571,6 +615,11 @@ local function paintStyleBadges(
 		plate.TextColor3 = DARK_METAL
 		plate.Text = badgeText
 		plate.Parent = gui
+		local trim = Instance.new("UIStroke")
+		trim.Color = Color3.fromRGB(242, 244, 248)
+		trim.Thickness = 1.2
+		trim.Transparency = 0.3
+		trim.Parent = plate
 	else
 		local plate = Instance.new("TextLabel")
 		plate.Size = UDim2.fromScale(0.28, 0.14)
@@ -583,6 +632,11 @@ local function paintStyleBadges(
 		plate.TextColor3 = bodyCol
 		plate.Text = badgeText
 		plate.Parent = gui
+		local trim = Instance.new("UIStroke")
+		trim.Color = stripeCol
+		trim.Thickness = 1.2
+		trim.Transparency = 0.25
+		trim.Parent = plate
 	end
 end
 
@@ -3543,6 +3597,46 @@ function RailModelKit.buildCouplerLink(parent: Instance?): BasePart
 		link.Parent = parent
 	end
 	return link
+end
+
+function RailModelKit.getCabAccentColor(): Color3
+	return STEEL
+end
+
+function RailModelKit.getInteriorWarmthColor(): Color3
+	return WARM_LAMP
+end
+
+function RailModelKit.getHeadlampColor(): Color3
+	return WARM_LAMP
+end
+
+function RailModelKit.getTailLampColor(): Color3
+	return TAIL_LAMP
+end
+
+function RailModelKit.getSleeperColor(): Color3
+	return SLEEPER
+end
+
+function RailModelKit.getBallastColor(): Color3
+	return BALLAST
+end
+
+function RailModelKit.getWindowGlassColor(): Color3
+	return WINDOW_GLASS
+end
+
+function RailModelKit.getCouplerMetalColor(): Color3
+	return STEEL
+end
+
+function RailModelKit.getAmberLedColor(): Color3
+	return AMBER_LED
+end
+
+function RailModelKit.getPantographMetalColor(): Color3
+	return DARK_METAL
 end
 
 return RailModelKit

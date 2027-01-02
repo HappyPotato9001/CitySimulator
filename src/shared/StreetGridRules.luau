@@ -253,4 +253,21 @@ function StreetGridRules.buildRing(
 	}
 end
 
+function StreetGridRules.formatRingSummary(plan: RingPlan, displayName: string, costPerCell: number): string
+	if not plan.valid then
+		return plan.reason or "Invalid ring"
+	end
+	local cost = plan.perimeterCount * math.max(0, math.floor(costPerCell))
+	local size = plan.radius * 2 + 1
+	return string.format(
+		"%s · %s · %dx%d Ring · %d roads · %d lots",
+		formatCost(cost),
+		displayName,
+		size,
+		size,
+		plan.perimeterCount,
+		#plan.interiorLots
+	)
+end
+
 return table.freeze(StreetGridRules)

@@ -31,6 +31,11 @@ local TAG_TO_INFO_VIEW: { [string]: string } = {
 	["#Safety"] = "Crime",
 	["#Growth"] = "Zoning",
 	["#MayorAward"] = "Happiness",
+	["#Budget"] = "LandValue",
+	["#RushHour"] = "Traffic",
+	["#Health"] = "Healthcare",
+	["#Education"] = "Education",
+	["#Tourism"] = "LandValue",
 }
 
 function CityPulseRules.infoViewForTag(tag: string): string?
@@ -64,6 +69,10 @@ export type PulseSnapshot = {
 	railUpkeep: number?,
 	maxWaitingCommuters: number?,
 	rushHourActive: boolean?,
+	educationLevel: number?,
+	healthcareQuality: number?,
+	tourismArrivals: number?,
+	hasFreightRail: boolean?,
 }
 
 local function finiteNum(n: number?, fallback: number): number
@@ -100,6 +109,10 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 	local railUpkeep = math.max(0, finiteNum(snap.railUpkeep, 0))
 	local maxWaiting = math.max(0, math.floor(finiteNum(snap.maxWaitingCommuters, 0)))
 	local rushHourActive = snap.rushHourActive == true
+	local eduLevel = math.clamp(finiteNum(snap.educationLevel, 0), 0, 100)
+	local healthQual = math.clamp(finiteNum(snap.healthcareQuality, 0), 0, 100)
+	local tourArrivals = math.max(0, math.floor(finiteNum(snap.tourismArrivals, 0)))
+	local hasFreight = snap.hasFreightRail == true
 
 	local warnings: { PulsePost } = {}
 	local highlights: { PulsePost } = {}
@@ -338,6 +351,56 @@ function CityPulseRules.generateFeed(snap: PulseSnapshot, maxPosts: number?): { 
 			"#DevTree",
 			"positive",
 			string.format("Modern city upgrades (%d unlocked) are keeping infrastructure sharp!", unlockedDevCount)
+		)
+	end
+	if eduLevel >= 75 and pop >= 50 then
+		add(
+			highlights,
+			"edu_strong",
+			"@campus_kiko",
+			"#Education",
+			"positive",
+			string.format("Schools and universities pushed education to %d/100!", math.floor(eduLevel))
+		)
+	end
+	if healthQual >= 75 and pop >= 50 then
+		add(
+			highlights,
+			"health_strong",
+			"@clinic_nami",
+			"#Health",
+			"positive",
+			string.format("Top-rated healthcare (%d/100) is keeping residents thriving.", math.floor(healthQual))
+		)
+	end
+	if tourArrivals >= 40 then
+		add(
+			highlights,
+			"tourism_wave",
+			"@harbor_tour",
+			"#Tourism",
+			"positive",
+			string.format("%d visitors arrived to explore parks, landmarks, and local shops!", tourArrivals)
+		)
+	end
+	if hasFreight and pop > 0 then
+		add(
+			highlights,
+			"freight_boost",
+			"@cargo_jin",
+			"#Rail",
+			"positive",
+			"Freight trains are moving goods off local streets and boosting trade capacity."
+		)
+	end
+	if net >= 400 and pop >= 40 then
+		add(
+			highlights,
+			"budget_surplus",
+			"@city_treasury",
+			"#Budget",
+			"positive",
+			string.format("Strong treasury surplus (+$%d/day) ready for new avenues or express lines.", math.floor(net))
 		)
 	end
 	if happy >= 85 and pop >= 60 then

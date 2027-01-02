@@ -148,6 +148,42 @@ GoalConfig.GOALS = {
 		requireWasteBacklogMax = 5,
 		requirePopulation = 100,
 	},
+	{
+		id = "mega_pop",
+		title = "Rising Metropolis",
+		description = "Grow your city to 1,000 residents.",
+		category = "Growth",
+		rewardMoney = 18_000,
+		requirePopulation = 1_000,
+	},
+	{
+		id = "eco_surplus",
+		title = "Economic Powerhouse",
+		description = "With 500 residents, earn at least $1,200 net per budget update.",
+		category = "Economy",
+		rewardMoney = 14_000,
+		requireNetIncome = 1_200,
+		requirePopulation = 500,
+	},
+	{
+		id = "happy_metropolis",
+		title = "Happy Metropolis",
+		description = "Reach 75 happiness with at least 400 residents.",
+		category = "Satisfaction",
+		rewardMoney = 15_000,
+		requirePopulation = 400,
+		requireHappiness = 75,
+	},
+	{
+		id = "clean_megacity",
+		title = "Zero-Waste City",
+		description = "Reach cleanliness 90+ with almost no backlog at 300+ residents.",
+		category = "Environment",
+		rewardMoney = 12_000,
+		requireCleanliness = 90,
+		requireWasteBacklogMax = 2,
+		requirePopulation = 300,
+	},
 } :: { GoalDef }
 
 GoalConfig.MAX_ACTIVE_DISPLAY = 7

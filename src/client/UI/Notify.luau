@@ -263,4 +263,15 @@ function Notify.push(message: string, kind: string?)
 	end)
 end
 
+function Notify.clear()
+	if not host then
+		return
+	end
+	for _, child in host:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
 return Notify

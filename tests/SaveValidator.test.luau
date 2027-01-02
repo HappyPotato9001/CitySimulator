@@ -571,6 +571,31 @@ do
 			and #loaded.megaProjects == 1
 			and #issues >= 5
 	)
+
+	local nanSeedSave = validator.createEmpty(42, "StyleSeed and District Dedup")
+	nanSeedSave.buildings = {
+		{ id = "b1", x = 3, z = 3, zoneType = "Residential", level = 1, occupied = 2, styleSeed = 0 / 0 },
+		{ id = "b2", x = 4, z = 3, zoneType = "Residential", level = 1, occupied = 2, styleSeed = math.huge },
+		{ id = "b3", x = 5, z = 3, zoneType = "Residential", level = 1, occupied = 2, styleSeed = 42.7 },
+	}
+	nanSeedSave.districts = {
+		{
+			id = "dist1",
+			name = "Core",
+			colorIndex = 1,
+			cells = { { x = 3, z = 3 }, { x = 3, z = 3 }, { x = 4, z = 3 } },
+			policies = {},
+		},
+	}
+	local cleanNan = validator.validate(nanSeedSave, 42)
+	check(
+		"SaveValidator drops NaN/Inf styleSeed and deduplicates district cells",
+		cleanNan ~= nil
+			and cleanNan.buildings[1].styleSeed == nil
+			and cleanNan.buildings[2].styleSeed == nil
+			and cleanNan.buildings[3].styleSeed == 42
+			and #cleanNan.districts[1].cells == 2
+	)
 end
 
 print(string.format("%d SaveValidator v1-v6 checks passed", checks))

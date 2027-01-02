@@ -111,40 +111,40 @@ BuildingDefs.FAMILIES = {
 
 BuildingDefs.PALETTE_SHIFTS = {
 	Residential = {
-		Color3.fromRGB(140, 110, 95),
-		Color3.fromRGB(100, 140, 110),
-		Color3.fromRGB(150, 150, 145),
-		Color3.fromRGB(120, 95, 85),
-		Color3.fromRGB(90, 120, 140),
-		Color3.fromRGB(160, 130, 110),
-		Color3.fromRGB(168, 148, 122),
-		Color3.fromRGB(115, 132, 124),
-		Color3.fromRGB(146, 124, 134),
-		Color3.fromRGB(182, 174, 158),
+		Color3.fromRGB(196, 178, 152), -- warm travertine limestone
+		Color3.fromRGB(134, 158, 140), -- soft sage stucco
+		Color3.fromRGB(184, 182, 174), -- coastal plaster
+		Color3.fromRGB(168, 124, 106), -- terracotta clay
+		Color3.fromRGB(116, 138, 156), -- slate blue clapboard
+		Color3.fromRGB(188, 158, 128), -- warm cedar tan
+		Color3.fromRGB(204, 188, 162), -- sandstone craftsman
+		Color3.fromRGB(128, 144, 138), -- eucalyptus rowhouse
+		Color3.fromRGB(162, 144, 152), -- dusty plum stone
+		Color3.fromRGB(214, 206, 194), -- penthouse ivory
 	},
 	Commercial = {
-		Color3.fromRGB(70, 100, 150),
-		Color3.fromRGB(90, 120, 160),
-		Color3.fromRGB(55, 70, 95),
-		Color3.fromRGB(120, 140, 170),
-		Color3.fromRGB(40, 90, 130),
-		Color3.fromRGB(200, 200, 205),
-		Color3.fromRGB(158, 114, 92),
-		Color3.fromRGB(78, 132, 128),
-		Color3.fromRGB(96, 116, 148),
-		Color3.fromRGB(172, 186, 198),
+		Color3.fromRGB(76, 114, 158), -- curtain-wall cobalt
+		Color3.fromRGB(98, 134, 168), -- sky glass steel
+		Color3.fromRGB(58, 74, 96), -- architectural gunmetal
+		Color3.fromRGB(136, 158, 182), -- brushed aluminum blue
+		Color3.fromRGB(48, 98, 134), -- deep harbor glass
+		Color3.fromRGB(212, 208, 200), -- champagne limestone
+		Color3.fromRGB(174, 128, 102), -- warm brick arcade
+		Color3.fromRGB(74, 136, 132), -- sea-glass teal
+		Color3.fromRGB(92, 112, 142), -- executive slate
+		Color3.fromRGB(186, 200, 212), -- skyline pearl glass
 	},
 	Industrial = {
-		Color3.fromRGB(140, 130, 100),
-		Color3.fromRGB(110, 115, 120),
-		Color3.fromRGB(160, 140, 90),
-		Color3.fromRGB(90, 95, 100),
-		Color3.fromRGB(130, 110, 80),
-		Color3.fromRGB(100, 105, 95),
-		Color3.fromRGB(124, 136, 122),
-		Color3.fromRGB(132, 142, 154),
-		Color3.fromRGB(118, 92, 84),
-		Color3.fromRGB(106, 118, 128),
+		Color3.fromRGB(154, 146, 124), -- warm architectural concrete
+		Color3.fromRGB(116, 124, 132), -- galvanized steel
+		Color3.fromRGB(168, 148, 108), -- ochre warehouse panel
+		Color3.fromRGB(94, 102, 112), -- charcoal corrugated
+		Color3.fromRGB(140, 118, 94), -- weathered timber/steel
+		Color3.fromRGB(112, 122, 112), -- olive logistics siding
+		Color3.fromRGB(134, 148, 134), -- eco-workshop sage
+		Color3.fromRGB(142, 154, 168), -- cold-storage frost
+		Color3.fromRGB(128, 96, 86), -- foundry rust brick
+		Color3.fromRGB(108, 124, 138), -- automation alloy
 	},
 }
 

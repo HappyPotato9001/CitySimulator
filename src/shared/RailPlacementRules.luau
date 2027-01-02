@@ -263,6 +263,9 @@ function RailPlacementRules.areConnected(segA: SegmentRef, segB: SegmentRef): bo
 end
 
 function RailPlacementRules.demolishRefund(kind: string): number
+	if typeof(kind) ~= "string" then
+		return 0
+	end
 	local cost = RailPlacementRules.COSTS[kind] or 0
 	return math.floor(cost * RailPlacementRules.REFUND_RATE)
 end
@@ -831,6 +834,73 @@ function RailPlacementRules.parallelOffset(segments: { SegmentRef }, side: numbe
 		})
 	end
 	return shifted
+end
+
+function RailPlacementRules.minimumCurveRadiusStuds(trainCategory: string?): number
+	if trainCategory == "Shinkansen" then
+		return 96
+	elseif trainCategory == "LimitedExpress" then
+		return 64
+	end
+	return 32
+end
+
+function RailPlacementRules.elevationHeightStuds(elevationLevel: number): number
+	local e = if typeof(elevationLevel) == "number" and elevationLevel == elevationLevel
+		then math.clamp(math.floor(elevationLevel), RailPlacementRules.ELEVATION_MIN, RailPlacementRules.ELEVATION_MAX)
+		else 0
+	return e * RailPlacementRules.ELEVATION_STEP_STUDS
+end
+
+function RailPlacementRules.canPlaceCrossingAtElevation(elevation: number): boolean
+	return elevation == 0
+end
+
+function RailPlacementRules.stationPlatformLengthStuds(kind: string?): number
+	if kind == "Terminal" then
+		return 140
+	elseif kind == "ThroughStation" then
+		return 120
+	elseif kind == "Depot" then
+		return 96
+	end
+	return 112
+end
+
+function RailPlacementRules.maxRecommendedCarsForStation(kind: string?): number
+	if kind == "Terminal" or kind == "ThroughStation" then
+		return 8
+	end
+	return 4
+end
+
+function RailPlacementRules.doubleTrackOffsetStuds(): number
+	return RailPlacementRules.DOUBLE_TRACK_SPACING_CELLS * 16
+end
+
+function RailPlacementRules.rampClearanceCells(fromElev: number, toElev: number): number
+	return math.abs(math.floor(toElev) - math.floor(fromElev)) * 3
+end
+
+function RailPlacementRules.trackMaintenancePerSegment(shape: string?, elevation: number?): number
+	local base = if shape == "LevelCrossing" then 1.5 elseif shape == "Straight" then 0.5 else 0.8
+	local elev = if typeof(elevation) == "number" then math.max(0, math.floor(elevation)) else 0
+	return base + elev * 0.6
+end
+
+function RailPlacementRules.stationMaintenancePerTick(kind: string?): number
+	if kind == "Terminal" then
+		return 24
+	elseif kind == "ThroughStation" then
+		return 14
+	elseif kind == "Depot" then
+		return 12
+	end
+	return 6
+end
+
+function RailPlacementRules.catenaryClearanceHeight(): number
+	return 16.2
 end
 
 return RailPlacementRules

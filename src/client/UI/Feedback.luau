@@ -30,12 +30,16 @@ local function playSound(id: string, volume: number)
 	if not enabled or id == "" or masterVolume == 0 then
 		return
 	end
+	local parent = ensureFolder()
+	if #parent:GetChildren() >= 8 then
+		return
+	end
 	local sound = Instance.new("Sound")
 	sound.SoundId = id
 	sound.Volume = volume * masterVolume
-	sound.Parent = ensureFolder()
+	sound.Parent = parent
 	sound:Play()
-	sound.Ended:Connect(function()
+	sound.Ended:Once(function()
 		sound:Destroy()
 	end)
 	task.delay(2, function()
@@ -103,7 +107,39 @@ function Feedback.stationScore()
 	playSound(Sounds.stationScore, 0.2)
 end
 
+function Feedback.trainHorn()
+	playSound(Sounds.trainHorn, 0.26)
+end
+
+function Feedback.doorChime()
+	playSound(Sounds.doorChime, 0.16)
+end
+
+function Feedback.policyToggle()
+	playSound(Sounds.policyToggle, 0.14)
+end
+
+function Feedback.cameraSnap()
+	playSound(Sounds.cameraSnap, 0.12)
+end
+
+function Feedback.trackSnap()
+	playSound(Sounds.trackSnap, 0.12)
+end
+
+function Feedback.isMuted(): boolean
+	return not enabled or masterVolume == 0
+end
+
+function Feedback.toggleMute(): boolean
+	enabled = not enabled
+	return Feedback.isMuted()
+end
+
 function Feedback.setVolume(value: number)
+	if typeof(value) ~= "number" or value ~= value then
+		return
+	end
 	masterVolume = math.clamp(value, 0, 1)
 end
 

@@ -43,6 +43,8 @@ Theme.Colors = {
 	previewValid = Color3.fromRGB(86, 175, 242),
 	previewInvalid = Color3.fromRGB(239, 139, 53),
 	selection = Color3.fromRGB(255, 220, 90),
+	railAccent = Color3.fromRGB(112, 208, 255),
+	gold = Color3.fromRGB(246, 204, 96),
 }
 
 -- Semantic aliases keep UI code readable while preserving legacy token names.

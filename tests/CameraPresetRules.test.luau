@@ -10,13 +10,16 @@ local Config = luau.load(fs.readFile("src/shared/Config.luau"), {
 })()
 
 local presets = Rules.getPresets()
-assert(#presets == 4, "Expected 4 camera presets")
+assert(#presets == 7, "Expected 7 camera presets")
 
 local expectedIds = {
 	Overview = true,
 	Skyline = true,
 	Street = true,
 	TopDown = true,
+	Railfan = true,
+	Harbor = true,
+	TransitHub = true,
 }
 
 for _, preset in presets do
@@ -61,7 +64,7 @@ assert(math.abs(yaw1 - 1.35) < 1e-6, "active orbit advances yaw")
 
 -- Bookmarks
 assert(Rules.makeBookmark(0, 0, 0, 0, 0.5, 200, 58) == nil, "slot 0 rejected")
-assert(Rules.makeBookmark(4, 0, 0, 0, 0.5, 200, 58) == nil, "slot 4 rejected")
+assert(Rules.makeBookmark(7, 0, 0, 0, 0.5, 200, 58) == nil, "slot 7 rejected")
 assert(Rules.makeBookmark(1.5, 0, 0, 0, 0.5, 200, 58) == nil, "non-integer slot rejected")
 assert(Rules.makeBookmark(1, 0 / 0, 0, 0, 0.5, 200, 58) == nil, "NaN focus rejected")
 local bm = Rules.makeBookmark(2, 12, -34, 0.75, 0.6, 300, 120)

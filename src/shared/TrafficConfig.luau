@@ -46,6 +46,10 @@ TrafficConfig.CAR_COLORS = {
 	Color3.fromRGB(90, 90, 95),
 	Color3.fromRGB(240, 240, 245),
 	Color3.fromRGB(50, 160, 90),
+	Color3.fromRGB(36, 52, 82),
+	Color3.fromRGB(142, 152, 164),
+	Color3.fromRGB(128, 36, 44),
+	Color3.fromRGB(214, 198, 172),
 }
 TrafficConfig.BUS_COLOR = Color3.fromRGB(40, 90, 180)
 TrafficConfig.TRUCK_COLOR = Color3.fromRGB(180, 140, 60)
@@ -58,6 +62,7 @@ TrafficConfig.VAN_COLOR = Color3.fromRGB(160, 160, 170)
 TrafficConfig.TRIPS_PER_100_RESIDENTS = 2.5
 TrafficConfig.TRIPS_PER_100_COM_JOBS = 1.8
 TrafficConfig.TRIPS_PER_100_IND_JOBS = 1.2
+TrafficConfig.RUSH_HOUR_TRIP_MULT = 1.35
 TrafficConfig.TRANSIT_DEMAND_REDUCTION = 0.35 -- fraction of private trips removed by ridership
 TrafficConfig.MIN_TRIP_DISTANCE_CELLS = 3
 

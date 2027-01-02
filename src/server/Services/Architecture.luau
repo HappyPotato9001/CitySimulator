@@ -100,11 +100,24 @@ function Architecture.addEntrance(
 	leaf.CanTouch = false
 	local frame = leaf:Clone()
 	frame.Name = "Entrance frame"
-	frame.Size = leaf.Size + Vector3.new(0.42, 0.24, 0)
-	frame.CFrame = leaf.CFrame * CFrame.new(0, 0.12, 0.045)
-	frame.Color = Color3.fromRGB(192, 181, 151)
+	frame.Size = leaf.Size + Vector3.new(0.48, 0.28, 0)
+	frame.CFrame = leaf.CFrame * CFrame.new(0, 0.14, 0.045)
+	frame.Color = Color3.fromRGB(208, 194, 162)
 	frame.Parent = model
 	leaf.Parent = model
+	local transom = Instance.new("Part")
+	transom.Name = "EntranceTransom"
+	transom.Size = Vector3.new(doorW, 0.65, 0.14)
+	transom.CFrame = leaf.CFrame * CFrame.new(0, height / 2 + 0.36, 0.02)
+	transom.Color = Color3.fromRGB(190, 224, 240)
+	transom.Material = Enum.Material.Glass
+	transom.Transparency = 0.28
+	transom.Anchored = true
+	transom.CanCollide = false
+	transom.CanQuery = false
+	transom.CanTouch = false
+	transom.CastShadow = false
+	transom.Parent = model
 	local sign = Instance.new("SurfaceGui")
 	sign.Name = "EntranceSign"
 	sign.Face = Enum.NormalId.Front
@@ -251,6 +264,15 @@ function Architecture.decorate(
 		end
 		if (quality or 2) > 1 then
 			for _, side in { -1, 1 } do
+				if category == "Residential" and level < 3 then
+					detail(
+						"CornerTrim",
+						Vector3.new(0.28, height, 0.24),
+						CFrame.new(side * (width / 2 - 0.12), 0, facadeZ),
+						accent,
+						Enum.Material.Concrete
+					)
+				end
 				local bay = detail(
 					"Glazed bay",
 					Vector3.new(width * 0.16, math.min(height * 0.24, 1.5), 0.11),

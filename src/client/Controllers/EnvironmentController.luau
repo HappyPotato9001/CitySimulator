@@ -159,7 +159,7 @@ local function applyPostProcessing(snap: Types.EnvironmentSnapshot)
 		bloomFx.Enabled = quality >= 2
 		bloomFx.Size = 18
 		bloomFx.Threshold = 1.15
-		bloomFx.Intensity = if isNight then 0.34 else 0.22
+		bloomFx.Intensity = if isNight then (if isRainy then 0.40 else 0.34) elseif isRainy then 0.28 else 0.22
 	end
 	if colorFx then
 		colorFx.Enabled = true

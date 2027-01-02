@@ -721,6 +721,11 @@ do
 		"Building a Clinic raises healthcareQuality above neutral empty-city baseline",
 		pubSvc.getHealthcareQuality() > healthNoClinic + 10
 	)
+	local okBud = pubSvc.setBudget("Fire", 1.25)
+	check(
+		"PublicServiceService.setBudget immediately syncs getStats().budgets",
+		okBud and math.abs((pubSvc.getStats().budgets.Fire or 0) - 1.25) < 1e-4
+	)
 end
 
 -- 8. DistrictService incremental plates, unified transparency, and scaled recycling bonus
@@ -865,6 +870,44 @@ do
 		return nil
 	end, 0)
 	check("LandValueService gives identical land value to swapped-order corner lots", bA.landValue == bB.landValue)
+end
+
+-- 11. DistrictService.restoreDistricts deduplicates overlapping cells
+do
+	local city = roblox.Instance.new("Folder")
+	local distSvc = makeLoader(shared, city)("server/Services/DistrictService", {
+		MapService = {
+			getCityFolder = function()
+				return city
+			end,
+		},
+	})
+	distSvc.restoreDistricts({
+		{
+			id = "dist1",
+			name = "North",
+			colorIndex = 1,
+			cells = { { x = 5, z = 5 }, { x = 5, z = 5 }, { x = 6, z = 5 } },
+			policies = {} :: any,
+		},
+		{
+			id = "dist2",
+			name = "South",
+			colorIndex = 2,
+			cells = { { x = 5, z = 5 }, { x = 7, z = 5 } },
+			policies = {} :: any,
+		},
+	})
+	local d1 = distSvc.getDistrict("dist1")
+	local d2 = distSvc.getDistrict("dist2")
+	check(
+		"DistrictService.restoreDistricts deduplicates cells within and across districts",
+		d1 ~= nil
+			and d2 ~= nil
+			and #d1.cells == 2
+			and #d2.cells == 1
+			and distSvc.getDistrictIdAtKey(shared.GridUtil.cellKey(5, 5)) == "dist1"
+	)
 end
 
 print(string.format("AuditImprovements: %d server regression checks passed.", passed))

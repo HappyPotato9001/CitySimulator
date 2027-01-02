@@ -213,6 +213,15 @@ local function buildNameboardGui(
 	bg.BackgroundColor3 = LED_WHITE
 	bg.BorderSizePixel = 0
 	bg.Parent = gui
+	local border = Instance.new("UIStroke")
+	border.Color = Color3.fromRGB(28, 34, 44)
+	border.Thickness = 2
+	border.Parent = bg
+	local topAccent = Instance.new("Frame")
+	topAccent.Size = UDim2.fromScale(1, 0.06)
+	topAccent.BackgroundColor3 = LINE_GREEN
+	topAccent.BorderSizePixel = 0
+	topAccent.Parent = bg
 
 	local band = Instance.new("Frame")
 	band.Size = UDim2.fromScale(1, 0.24)
@@ -231,6 +240,9 @@ local function buildNameboardGui(
 	badge.TextColor3 = LED_WHITE
 	badge.TextScaled = true
 	badge.Parent = bg
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(0.16, 0)
+	badgeCorner.Parent = badge
 
 	local title = Instance.new("TextLabel")
 	title.Size = UDim2.fromScale(0.56, 0.56)

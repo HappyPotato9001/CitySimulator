@@ -109,10 +109,36 @@ function FirstCityRules.placementMessage(message: string): string
 		return "Choose Residential, Commercial, or Industrial zoning."
 	elseif string.find(normalized, "too steep", 1, true) or string.find(normalized, "slope", 1, true) then
 		return "Terrain is too steep here. Flatten the land or use a bridge."
+	elseif string.find(normalized, "curves must stay level", 1, true) then
+		return "Curves must stay level with the track they connect to."
 	elseif string.find(normalized, "curved", 1, true) then
 		return "Elevation ramps must be placed on straight track."
+	elseif string.find(normalized, "exceeds max fill area", 1, true) then
+		return "This block is too large for 1-click fill — drag a smaller zone instead."
+	elseif string.find(normalized, "not enclosed by roads", 1, true) then
+		return "Surround this area with roads to use 1-click block fill."
 	elseif string.find(normalized, "intersection", 1, true) then
 		return "Level crossings need a straight road, not an intersection."
+	elseif string.find(normalized, "unlocks at tier", 1, true) then
+		return "Grow your city tier to unlock this, or toggle Sandbox Mode in Settings."
+	elseif string.find(normalized, "already spawning", 1, true) then
+		return "Another train is spawning on this tile — wait a moment."
+	elseif string.find(normalized, "longer track", 1, true) then
+		return "Extend this track before spawning a longer train."
+	elseif string.find(normalized, "station limit", 1, true) then
+		return "Maximum station count reached for this city."
+	elseif string.find(normalized, "view-only", 1, true) then
+		return "The host has set building to view-only. You can still ride or drive trains!"
+	elseif string.find(normalized, "only the city host", 1, true) then
+		return "Only the city host can change that setting."
+	elseif string.find(normalized, "too many requests", 1, true) then
+		return "Slow down a moment and try again."
+	elseif string.find(normalized, "utilities occupy", 1, true) then
+		return "Remove the power or water line here first."
+	elseif string.find(normalized, "place at least one station", 1, true) then
+		return "Lay track and place a station first before spawning a train."
+	elseif string.find(normalized, "invalid rail elevation", 1, true) then
+		return "Choose ground level or a valid viaduct elevation step."
 	end
 	return message
 end
@@ -124,6 +150,7 @@ function FirstCityRules.nextHint(s: {
 	population: number,
 	powerMissing: number,
 	waterMissing: number,
+	sewageMissing: number?,
 	civicCount: number,
 	devPointsAvailable: number,
 	transitRoutes: number,
@@ -137,6 +164,8 @@ function FirstCityRules.nextHint(s: {
 		return "Place a Power Plant and link unpowered buildings with Power Lines."
 	elseif s.waterMissing > 0 then
 		return "Place a Water Tower and connect unwatered buildings with Water Pipes."
+	elseif (s.sewageMissing or 0) > 0 then
+		return "Place a Sewage Outlet and connect unserved buildings with Sewage Pipes."
 	elseif s.population >= 25 and s.civicCount <= 0 then
 		return "Place a Clinic or Elementary School from Services to lift city happiness."
 	elseif s.devPointsAvailable > 0 then

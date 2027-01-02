@@ -360,4 +360,6 @@ check(
 	not snappedSkip and hSkip == 90 and snappedMatch and hMatch == 0
 )
 
+check("demolishRefund guards non-string inputs", Rules.demolishRefund(nil :: any) == 0)
+
 print(string.format("RailPlacementRules: %d checks passed", checks))

@@ -641,7 +641,11 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 						abandonmentProgress = clampNum(b.abandonmentProgress, 0, 1, 0),
 						landValue = clampInt(b.landValue, 0, 100, Config.LAND_VALUE_BASE),
 						operational = b.operational ~= false,
-						styleSeed = if typeof(b.styleSeed) == "number" then math.floor(b.styleSeed) else nil,
+						styleSeed = if typeof(b.styleSeed) == "number"
+								and b.styleSeed == b.styleSeed
+								and math.abs(b.styleSeed) < math.huge
+							then math.floor(b.styleSeed)
+							else nil,
 					}
 					if largeBuilding ~= nil then
 						if b.zoneType ~= "Commercial" then
@@ -877,13 +881,21 @@ function SaveValidator.validate(raw: any, expectedOwner: number?): (Types.SaveBl
 			end
 			if typeof(d) == "table" and typeof(d.id) == "string" then
 				local cells = {}
+				local cellSeen: { [string]: boolean } = {}
 				if typeof(d.cells) == "table" then
 					for _, cell in d.cells do
+						if #cells >= SaveConfig.MAX_ZONES then
+							break
+						end
 						if typeof(cell) == "table" then
 							local x = clampInt(cell.x, 0, Config.MAP_CELLS - 1, -1)
 							local z = clampInt(cell.z, 0, Config.MAP_CELLS - 1, -1)
 							if x >= 0 and z >= 0 then
-								table.insert(cells, { x = x, z = z })
+								local key = x .. "," .. z
+								if not cellSeen[key] then
+									cellSeen[key] = true
+									table.insert(cells, { x = x, z = z })
+								end
 							end
 						end
 					end

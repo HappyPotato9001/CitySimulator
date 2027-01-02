@@ -51,6 +51,8 @@ VisualConfig.NIGHT_LIGHT_POOL_HIGH = 14
 VisualConfig.NIGHT_LIGHT_RADIUS = 90
 VisualConfig.NIGHT_LIGHT_RANGE = 26
 VisualConfig.NIGHT_LIGHT_BRIGHTNESS = 1.35
+VisualConfig.STATION_NIGHT_GLOW_BRIGHTNESS = 1.6
+VisualConfig.CROSSING_FLASHER_HZ = 1.8
 
 ----------------------------------------------------------------------
 -- Weather

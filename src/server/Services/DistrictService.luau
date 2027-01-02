@@ -497,8 +497,11 @@ function DistrictService.restoreDistricts(list: { Types.DistrictData }?)
 				if typeof(c) == "table" and typeof(c.x) == "number" and typeof(c.z) == "number" then
 					local x, z = math.floor(c.x), math.floor(c.z)
 					if GridUtil.inBounds(x, z) then
-						table.insert(cells, { x = x, z = z })
-						cellToDistrict[GridUtil.cellKey(x, z)] = raw.id
+						local key = GridUtil.cellKey(x, z)
+						if not cellToDistrict[key] then
+							cellToDistrict[key] = raw.id
+							table.insert(cells, { x = x, z = z })
+						end
 					end
 				end
 			end

@@ -15,6 +15,12 @@ export type EventId =
 	| "TechBoom"
 	| "Blackout"
 	| "Earthquake"
+	| "CherryBlossomRush"
+	| "SummerFireworks"
+	| "TyphoonAdvisory"
+	| "WinterIllumination"
+	| "GoldenWeekSurge"
+	| "RailHeritageDay"
 
 export type EventDef = {
 	id: EventId,
@@ -110,6 +116,66 @@ SeasonalEventRules.EVENTS = {
 		happinessDelta = 4,
 		chance = 0.018,
 	},
+	CherryBlossomRush = {
+		id = "CherryBlossomRush",
+		title = "Cherry Blossom Rush",
+		message = "Visitors are flocking to city parks and rail lines for blossom viewing (+5 happiness).",
+		durationTicks = 3,
+		affectedShare = 0,
+		activityCap = 1,
+		happinessDelta = 5,
+		chance = 0.03,
+	},
+	SummerFireworks = {
+		id = "SummerFireworks",
+		title = "Harbor Fireworks Night",
+		message = "Evening crowds are packing waterfront stations for the fireworks finale (+5 happiness).",
+		durationTicks = 2,
+		affectedShare = 0,
+		activityCap = 1,
+		happinessDelta = 5,
+		chance = 0.03,
+	},
+	TyphoonAdvisory = {
+		id = "TyphoonAdvisory",
+		title = "Typhoon Advisory",
+		message = "High winds and heavy rain are slowing commutes — smooth braking earns storm bonuses.",
+		durationTicks = 2,
+		affectedShare = 0.2,
+		activityCap = 0.65,
+		happinessDelta = -3,
+		chance = 0.018,
+	},
+	WinterIllumination = {
+		id = "WinterIllumination",
+		title = "Winter Illumination",
+		message = "Glowing avenues and station plazas brighten winter evenings (+4 happiness).",
+		durationTicks = 3,
+		affectedShare = 0,
+		activityCap = 1,
+		happinessDelta = 4,
+		chance = 0.03,
+	},
+	GoldenWeekSurge = {
+		id = "GoldenWeekSurge",
+		title = "Holiday Travel Surge",
+		message = "Express trains are packed with holiday travelers — extra ticket demand citywide (+4 happiness).",
+		durationTicks = 3,
+		affectedShare = 0,
+		activityCap = 1,
+		happinessDelta = 4,
+		chance = 0.025,
+	},
+	RailHeritageDay = {
+		id = "RailHeritageDay",
+		title = "Rail Heritage Day",
+		message = "Railfans are riding every line across the city (+5 happiness).",
+		durationTicks = 2,
+		affectedShare = 0,
+		activityCap = 1,
+		happinessDelta = 5,
+		chance = 0.025,
+	},
 } :: { [string]: EventDef }
 
 local ORDER: { EventId } = {
@@ -121,27 +187,74 @@ local ORDER: { EventId } = {
 	"TechBoom",
 	"Blackout",
 	"Earthquake",
+	"CherryBlossomRush",
+	"SummerFireworks",
+	"TyphoonAdvisory",
+	"WinterIllumination",
+	"GoldenWeekSurge",
+	"RailHeritageDay",
 }
 
 --- Which events are possible in a season.
 function SeasonalEventRules.eligible(seasonId: string): { EventId }
 	local out: { EventId } = {}
 	for _, id in ORDER do
-		if id == "Heatwave" and seasonId ~= "Summer" then
+		if (id == "Heatwave" or id == "SummerFireworks") and seasonId ~= "Summer" then
 			continue
 		end
-		if (id == "ColdSnap" or id == "HeavySnowstorm") and seasonId ~= "Winter" then
+		if (id == "ColdSnap" or id == "HeavySnowstorm" or id == "WinterIllumination") and seasonId ~= "Winter" then
 			continue
 		end
-		if id == "SpringFestival" and seasonId ~= "Spring" then
+		if
+			(id == "SpringFestival" or id == "CherryBlossomRush" or id == "GoldenWeekSurge")
+			and seasonId ~= "Spring"
+		then
 			continue
 		end
-		if id == "AutumnHarvestFair" and seasonId ~= "Autumn" then
+		if
+			(id == "AutumnHarvestFair" or id == "TyphoonAdvisory" or id == "RailHeritageDay")
+			and seasonId ~= "Autumn"
+		then
 			continue
 		end
 		table.insert(out, id)
 	end
 	return out
+end
+
+function SeasonalEventRules.isPositive(eventId: string): boolean
+	local def = SeasonalEventRules.EVENTS[eventId]
+	return def ~= nil and def.happinessDelta >= 0
+end
+
+function SeasonalEventRules.ridershipMult(eventId: string): number
+	if eventId == "GoldenWeekSurge" or eventId == "RailHeritageDay" then
+		return 1.5
+	elseif eventId == "CherryBlossomRush" or eventId == "SummerFireworks" or eventId == "SpringFestival" then
+		return 1.35
+	elseif eventId == "AutumnHarvestFair" or eventId == "WinterIllumination" then
+		return 1.25
+	end
+	return 1.0
+end
+
+function SeasonalEventRules.weatherSeverity(eventId: string): number
+	if eventId == "Earthquake" or eventId == "TyphoonAdvisory" then
+		return 0.9
+	elseif eventId == "HeavySnowstorm" or eventId == "Blackout" then
+		return 0.75
+	elseif eventId == "Heatwave" or eventId == "ColdSnap" then
+		return 0.5
+	end
+	return 0
+end
+
+function SeasonalEventRules.getEventSummary(eventId: string): string
+	local def = SeasonalEventRules.EVENTS[eventId]
+	if not def then
+		return "No active seasonal event"
+	end
+	return string.format("%s (%+d happy, %d ticks)", def.title, def.happinessDelta, def.durationTicks)
 end
 
 --- Deterministic pick: `roll` in [0,1). Returns nil when nothing triggers.

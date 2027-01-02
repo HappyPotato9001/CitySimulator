@@ -1365,7 +1365,7 @@ bindRF(remotes.RenameDistrict, "RenameDistrict", function(player, districtId, na
 end)
 
 bindRF(remotes.DeleteDistrict, "DeleteDistrict", function(_player, districtId)
-	if typeof(districtId) ~= "string" then
+	if typeof(districtId) ~= "string" or #districtId < 1 or #districtId > 64 then
 		return { ok = false, message = "Invalid district" }
 	end
 	local result = DistrictService.deleteDistrict(districtId)
@@ -1376,7 +1376,7 @@ bindRF(remotes.DeleteDistrict, "DeleteDistrict", function(_player, districtId)
 end)
 
 bindRF(remotes.SetActiveDistrict, "SetActiveDistrict", function(player, districtId)
-	if districtId ~= nil and typeof(districtId) ~= "string" then
+	if districtId ~= nil and (typeof(districtId) ~= "string" or #districtId > 64) then
 		return { ok = false, message = "Invalid district" }
 	end
 	local id = if typeof(districtId) == "string" then districtId else nil
@@ -1417,7 +1417,7 @@ bindRF(remotes.SetSpecialization, "SetSpecialization", function(player, spec)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set specialization" }
 	end
-	if typeof(spec) ~= "string" then
+	if typeof(spec) ~= "string" or #spec < 1 or #spec > 64 then
 		return { ok = false, message = "Invalid specialization" }
 	end
 	local result = EconomicPolicyService.setSpecialization(spec)
@@ -1506,7 +1506,7 @@ bindRF(remotes.SetWeather, "SetWeather", function(player, weatherId)
 	if not SaveDataService.isOwner(player) then
 		return { ok = false, message = "Only the host can set weather" }
 	end
-	if weatherId ~= nil and typeof(weatherId) ~= "string" then
+	if weatherId ~= nil and (typeof(weatherId) ~= "string" or #weatherId < 1 or #weatherId > 64) then
 		return { ok = false, message = "Invalid weather setting" }
 	end
 	return EnvironmentService.setManualWeather(weatherId)
@@ -1917,7 +1917,7 @@ bindRF(remotes.PlaceTree, "PlaceTree", function(player, x, z, kind)
 end)
 
 bindRF(remotes.DismissCityEvent, "DismissCityEvent", function(_player, eventId)
-	if typeof(eventId) ~= "string" then
+	if typeof(eventId) ~= "string" or #eventId < 1 or #eventId > 64 then
 		return { ok = false, message = "Invalid event id" }
 	end
 	if CityEventService and CityEventService.dismiss(eventId) then
@@ -1931,7 +1931,7 @@ bindRF(remotes.ClaimGoal, "ClaimGoal", function(player, goalId)
 	if gate then
 		return gate
 	end
-	if typeof(goalId) ~= "string" then
+	if typeof(goalId) ~= "string" or #goalId < 1 or #goalId > 64 then
 		return { ok = false, message = "Invalid goal" }
 	end
 	local result = GoalService.claim(player, goalId)

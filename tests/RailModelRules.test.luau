@@ -135,7 +135,7 @@ end
 
 local categoryMinMax: { [string]: { min: number, max: number } } = {}
 local ids = {}
-check("fourteen catalog designs", #Rules.TRAIN_MODELS == 14)
+check("twenty-four catalog designs", #Rules.TRAIN_MODELS == 24)
 check(
 	"missing and unknown IDs default to E235",
 	Rules.getTrainModel(nil).id == "E235_Yamanote" and Rules.getTrainModel("typo").id == "E235_Yamanote"
@@ -561,10 +561,10 @@ do
 	local sleeper = Rules.getTrainModel("Metro_NightSleeper")
 	local apex = Rules.getTrainModel("Shinkansen_Apex")
 	check(
-		"New flagship trains registered cleanly in TRAIN_MODELS (14 total)",
+		"New flagship trains registered cleanly in TRAIN_MODELS (24 total)",
 		Rules.isTrainModelId("Metro_NightSleeper")
 			and Rules.isTrainModelId("Shinkansen_Apex")
-			and #Rules.TRAIN_MODELS == 14
+			and #Rules.TRAIN_MODELS == 24
 			and sleeper.destLabel == "SLEEPER"
 			and apex.maxSpeed == 134
 	)

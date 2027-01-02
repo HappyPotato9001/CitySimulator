@@ -302,5 +302,10 @@ check(
 		and largePath[200].x == 102
 		and largePath[200].z == 109
 )
+local tracedLarge = Graph.traceConnectedChain(largeSegs[50], largeSegs)
+local tFirst, tLast = tracedLarge[1], tracedLarge[#tracedLarge]
+local endsMatch = (tFirst.x == 1 and tFirst.z == 10 and tLast.x == 102 and tLast.z == 109)
+	or (tFirst.x == 102 and tFirst.z == 109 and tLast.x == 1 and tLast.z == 10)
+check("traceConnectedChain traces full 200-segment chain via spatial cell lookup", #tracedLarge == 200 and endsMatch)
 
 print(string.format("RailGraphRules: %d checks passed", checks))

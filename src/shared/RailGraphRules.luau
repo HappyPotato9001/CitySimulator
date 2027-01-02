@@ -124,13 +124,49 @@ local function terminalConcourseCellSet(stations: { StationRef }?): { [string]: 
 	return blocked
 end
 
+local function indexSegmentsByCell(segments: { SegmentRef }): { [string]: { SegmentRef } }
+	local byCell: { [string]: { SegmentRef } } = {}
+	for _, seg in segments do
+		local k = seg.x .. "," .. seg.z
+		local bucket = byCell[k]
+		if bucket then
+			table.insert(bucket, seg)
+		else
+			byCell[k] = { seg }
+		end
+	end
+	return byCell
+end
+
 local function findBestConnectedNeighbor(
 	cur: SegmentRef,
 	segments: { SegmentRef },
 	seen: { [string]: boolean },
-	blocked: { [string]: boolean }
+	blocked: { [string]: boolean },
+	byCell: { [string]: { SegmentRef } }?
 ): SegmentRef?
 	local fallback: SegmentRef? = nil
+	if byCell then
+		for dx = -1, 1 do
+			for dz = -1, 1 do
+				local bucket = byCell[(cur.x + dx) .. "," .. (cur.z + dz)]
+				if bucket then
+					for _, cand in bucket do
+						local key = cand.x .. "," .. cand.z
+						if not seen[key] and not blocked[key] and areConnected(cur, cand) then
+							if isStraightLike(cand.shape) then
+								return cand
+							end
+							if not fallback then
+								fallback = cand
+							end
+						end
+					end
+				end
+			end
+		end
+		return fallback
+	end
 	for _, cand in segments do
 		local key = cand.x .. "," .. cand.z
 		if not seen[key] and not blocked[key] and areConnected(cur, cand) then
@@ -263,10 +299,11 @@ function RailGraphRules.extendPathAlongConnectedTrack(
 		seen[seg.x .. "," .. seg.z] = true
 	end
 	local blocked = terminalConcourseCellSet(stations)
+	local byCell = indexSegmentsByCell(segments)
 	local cur = if atStart then path[1] else path[#path]
 	local extra: { SegmentRef } = {}
 	for _ = 1, #segments do
-		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked)
+		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked, byCell)
 		if not nxt then
 			break
 		end
@@ -305,11 +342,12 @@ function RailGraphRules.traceConnectedChain(
 	local startKey = startSeg.x .. "," .. startSeg.z
 	blocked[startKey] = nil
 
+	local byCell = indexSegmentsByCell(segments)
 	local chain: { SegmentRef } = { startSeg }
 	local seen: { [string]: boolean } = { [startKey] = true }
 	local cur = startSeg
 	for _ = 1, #segments do
-		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked)
+		local nxt = findBestConnectedNeighbor(cur, segments, seen, blocked, byCell)
 		if not nxt then
 			break
 		end
@@ -319,7 +357,7 @@ function RailGraphRules.traceConnectedChain(
 	end
 	local backCur = chain[1]
 	for _ = 1, #segments do
-		local prev = findBestConnectedNeighbor(backCur, segments, seen, blocked)
+		local prev = findBestConnectedNeighbor(backCur, segments, seen, blocked, byCell)
 		if not prev then
 			break
 		end
@@ -768,6 +806,116 @@ function RailGraphRules.sampleGrade(poly: Polyline, distance: number): (number, 
 	local yFwd = sampleYAt(poly, d2)
 	local grade = math.clamp((yFwd - yBack) / span, -0.6, 0.6)
 	return yCenter, grade
+end
+
+function RailGraphRules.polylineAverageGrade(poly: Polyline): number
+	if #poly.points < 2 or poly.length <= 1e-5 then
+		return 0
+	end
+	local samples = 8
+	local sum = 0
+	for i = 0, samples do
+		local _, g = RailGraphRules.sampleGrade(poly, (i / samples) * poly.length)
+		sum += math.abs(g)
+	end
+	return sum / (samples + 1)
+end
+
+function RailGraphRules.polylineMaxGrade(poly: Polyline): number
+	if #poly.points < 2 or poly.length <= 1e-5 then
+		return 0
+	end
+	local samples = 12
+	local maxG = 0
+	for i = 0, samples do
+		local _, g = RailGraphRules.sampleGrade(poly, (i / samples) * poly.length)
+		maxG = math.max(maxG, math.abs(g))
+	end
+	return maxG
+end
+
+function RailGraphRules.polylineElevationSpan(poly: Polyline): number
+	if #poly.points == 0 then
+		return 0
+	end
+	local minY = poly.points[1].y or 0
+	local maxY = minY
+	for _, p in poly.points do
+		local y = p.y or 0
+		if y < minY then
+			minY = y
+		end
+		if y > maxY then
+			maxY = y
+		end
+	end
+	return maxY - minY
+end
+
+function RailGraphRules.isRouteLoop(poly: Polyline, tolerance: number?): boolean
+	if #poly.points < 3 or poly.length <= 1e-5 then
+		return false
+	end
+	local tol = tolerance or 32
+	local a = poly.points[1]
+	local b = poly.points[#poly.points]
+	local dx = a.x - b.x
+	local dz = a.z - b.z
+	return (dx * dx + dz * dz) <= tol * tol
+end
+
+function RailGraphRules.estimateTravelTimeSeconds(
+	poly: Polyline,
+	cruiseSpeed: number,
+	stopCount: number?,
+	avgDwell: number?
+): number
+	local speed = math.max(4, cruiseSpeed)
+	local stops = if stopCount then math.max(0, math.floor(stopCount)) else 0
+	local dwell = if avgDwell then math.max(0, avgDwell) else 6
+	return math.round((poly.length / speed + stops * dwell) * 10) / 10
+end
+
+function RailGraphRules.countElevatedSegments(segments: { SegmentRef }): number
+	local count = 0
+	for _, seg in segments do
+		if (seg.elevation or 0) > 0 then
+			count += 1
+		end
+	end
+	return count
+end
+
+function RailGraphRules.countCurveSegments(segments: { SegmentRef }): number
+	local count = 0
+	for _, seg in segments do
+		if seg.shape == "CurveLeft" or seg.shape == "CurveRight" then
+			count += 1
+		end
+	end
+	return count
+end
+
+function RailGraphRules.countCrossingSegments(segments: { SegmentRef }): number
+	local count = 0
+	for _, seg in segments do
+		if seg.shape == "LevelCrossing" then
+			count += 1
+		end
+	end
+	return count
+end
+
+function RailGraphRules.routeCurvatureRatio(segments: { SegmentRef }): number
+	if #segments == 0 then
+		return 0
+	end
+	return RailGraphRules.countCurveSegments(segments) / #segments
+end
+
+function RailGraphRules.stationSpacingAverage(poly: Polyline, stopCount: number): number
+	local gaps = math.max(1, math.floor(stopCount) - 1)
+	return math.round((poly.length / gaps) * 10) / 10
 end
 
 return RailGraphRules

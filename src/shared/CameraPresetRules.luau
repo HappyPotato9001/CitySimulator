@@ -6,7 +6,7 @@
 
 local CameraPresetRules = {}
 
-export type PresetId = "Overview" | "Skyline" | "Street" | "TopDown"
+export type PresetId = "Overview" | "Skyline" | "Street" | "TopDown" | "Railfan" | "Harbor" | "TransitHub"
 
 export type CameraPreset = {
 	id: PresetId,
@@ -48,7 +48,7 @@ CameraPresetRules.MAX_FOV = 85
 CameraPresetRules.DEFAULT_FOV = 58
 CameraPresetRules.FOV_STEP = 5
 CameraPresetRules.DEFAULT_ORBIT_SPEED = 0.16
-CameraPresetRules.MAX_BOOKMARKS = 3
+CameraPresetRules.MAX_BOOKMARKS = 6
 CameraPresetRules.LETTERBOX_RATIO = 0.085
 
 local PRESETS: { CameraPreset } = {
@@ -83,6 +83,30 @@ local PRESETS: { CameraPreset } = {
 		pitchRad = math.rad(80),
 		distance = 540,
 		fov = 50,
+	},
+	{
+		id = "Railfan",
+		label = "Railfan",
+		description = "Low trackside framing for passing trains",
+		pitchRad = math.rad(20),
+		distance = 95,
+		fov = 44,
+	},
+	{
+		id = "Harbor",
+		label = "Harbor",
+		description = "Wide coastal bay establishing shot",
+		pitchRad = math.rad(28),
+		distance = 620,
+		fov = 54,
+	},
+	{
+		id = "TransitHub",
+		label = "Transit Hub",
+		description = "Elevated angle over stations and avenues",
+		pitchRad = math.rad(38),
+		distance = 210,
+		fov = 52,
 	},
 }
 
@@ -230,6 +254,16 @@ function CameraPresetRules.formatPostcard(
 		title = title,
 		subtitle = table.concat(parts, " · "),
 	}
+end
+
+function CameraPresetRules.isCinematicFov(fov: number): boolean
+	return isFinite(fov) and fov <= 48
+end
+
+function CameraPresetRules.formatBookmarkSummary(bookmark: CameraBookmark): string
+	local lbl = if typeof(bookmark.label) == "string" and bookmark.label ~= "" then bookmark.label else "Saved View"
+	local dist = if isFinite(bookmark.distance) then math.floor(bookmark.distance + 0.5) else 0
+	return string.format("%s (%d st)", lbl, dist)
 end
 
 return CameraPresetRules

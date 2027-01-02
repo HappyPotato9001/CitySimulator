@@ -52,6 +52,10 @@ local atoEnabled = false
 local camBound = false
 local BASE_FOV = 70
 local currentFov = BASE_FOV
+local prevCabSpeed = 0
+local smoothCabAccel = 0
+local smoothCabPitch = 0
+local cabTravelDist = 0
 local orbitYaw = math.rad(35)
 local orbitPitch = math.rad(16)
 local orbitDist = 36
@@ -661,6 +665,10 @@ local function restoreCamera()
 	end
 	setCharacterHidden(false)
 	currentFov = BASE_FOV
+	prevCabSpeed = 0
+	smoothCabAccel = 0
+	smoothCabPitch = 0
+	cabTravelDist = 0
 	local cam = Workspace.CurrentCamera
 	if cam then
 		cam.FieldOfView = BASE_FOV
@@ -1553,8 +1561,12 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 			refreshTrainHud()
 		end,
 		onToggleAto = toggleAto,
-		onToggleDoors = toggleDoors,
+		onToggleDoors = function()
+			Feedback.doorChime()
+			toggleDoors()
+		end,
 		onHorn = function()
+			Feedback.trainHorn()
 			hornQueued = true
 		end,
 		onToggleLights = toggleLights,
@@ -1893,6 +1905,9 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 	end)
 
 	PlacementController.onRailPreviewChanged(function(state)
+		if state.snapped and (not lastPlacementState or not lastPlacementState.snapped) then
+			Feedback.trackSnap()
+		end
 		lastPlacementState = state
 		if worldPickActive and state.tool ~= "None" then
 			cancelWorldPick()
@@ -2106,13 +2121,22 @@ function TrainHudController.init(remotes: Remotes.RemoteMap)
 				applyHiddenCabModel(cabTargetCar)
 				local camPos = (cabFwd * CFrame.new(0, 1.8, noseZ)).Position
 				local camCf = CFrame.lookAt(camPos, camPos + cabFwd.LookVector, Vector3.yAxis)
-				if not reduced and spd > 12 then
-					local intensity = math.clamp((spd - 12) / 95, 0, 1) ^ 1.2
-					local now = os.clock()
-					local bobY = (math.sin(now * 28) * 0.018 + math.sin(now * 7.5) * 0.014) * intensity
-					local swayX = math.sin(now * 11.3) * 0.014 * intensity
-					local rollRad = math.sin(now * 9.2) * math.rad(0.22) * intensity
-					camCf *= CFrame.new(swayX, bobY, 0) * CFrame.Angles(0, 0, rollRad)
+				if not reduced then
+					local clampedDt = math.clamp(dt, 0.001, 0.1)
+					local rawAccel = (spd - prevCabSpeed) / clampedDt
+					prevCabSpeed = spd
+					smoothCabAccel += (rawAccel - smoothCabAccel) * math.clamp(clampedDt * 8, 0, 1)
+					local brakingHard = lead:GetAttribute("TrainBrakingHard") == true
+					local emergency = lead:GetAttribute("TrainEmergency") == true
+					local targetPitch = RailDriverRules.computeCabPitchRad(smoothCabAccel, brakingHard, emergency)
+					smoothCabPitch += (targetPitch - smoothCabPitch) * math.clamp(clampedDt * 7, 0, 1)
+					cabTravelDist += spd * clampedDt
+					local bobY, swayX, rollRad = RailDriverRules.computeRailJointSuspension(cabTravelDist, spd)
+					camCf *= CFrame.new(swayX, bobY, 0) * CFrame.Angles(smoothCabPitch, 0, rollRad)
+				else
+					prevCabSpeed = spd
+					smoothCabAccel = 0
+					smoothCabPitch = 0
 				end
 				cam.CFrame = camCf
 				local modelIdAttr = lead:GetAttribute("TrainModelId")

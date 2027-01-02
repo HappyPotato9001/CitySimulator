@@ -1049,6 +1049,31 @@ function RailService.getStations(): { { anchorX: number, anchorZ: number, kind: 
 	return out
 end
 
+function RailService.getNetworkSummary(): {
+	segments: number,
+	stations: number,
+	lines: number,
+	elevatedSegments: number,
+	curveSegments: number,
+	crossingSegments: number,
+	curvatureRatio: number,
+}
+	local base = RailSaveRules.summarizeNetwork({
+		segments = segments,
+		stations = stations,
+		lines = lines,
+	})
+	return {
+		segments = base.segments,
+		stations = base.stations,
+		lines = base.lines,
+		elevatedSegments = RailGraphRules.countElevatedSegments(segments),
+		curveSegments = RailGraphRules.countCurveSegments(segments),
+		crossingSegments = RailGraphRules.countCrossingSegments(segments),
+		curvatureRatio = RailGraphRules.routeCurvatureRatio(segments),
+	}
+end
+
 -- Pathfinding depends only on the rail graph. Passenger and train counts
 -- still come from the live simulation for each overview request.
 local cachedRevision = -1

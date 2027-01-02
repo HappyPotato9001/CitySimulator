@@ -1769,6 +1769,9 @@ function UIController.updateCityState(state: Types.CityStateSnapshot)
 		railUpkeep = if state.budget then state.budget.transitMaintenance else nil,
 		maxWaitingCommuters = if state.traffic then state.traffic.railWaiting else nil,
 		rushHourActive = state.rushHourActive == true,
+		educationLevel = if state.services then state.services.educationLevel else nil,
+		healthcareQuality = if state.services then state.services.healthcareQuality else nil,
+		tourismArrivals = if state.tourism then state.tourism.arrivals else nil,
 	}, 5)
 	local warnCount = 0
 	for _, post in feed do

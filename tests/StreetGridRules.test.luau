@@ -68,6 +68,18 @@ local badRing = Rules.buildRing(10, 10, 0, true, 64)
 assert(not badRing.valid and badRing.reason ~= nil, "radius=0 ring rejected")
 local bigRing = Rules.buildRing(10, 10, 10, true, 64)
 assert(not bigRing.valid and bigRing.perimeterCount == 80, "radius=10 ring exceeds 64 cap")
+local ringSummary = Rules.formatRingSummary(ring2, "Street", 50)
+assert(
+	string.find(ringSummary, "$800", 1, true) ~= nil
+		and string.find(ringSummary, "5x5 Ring", 1, true) ~= nil
+		and string.find(ringSummary, "16 roads", 1, true) ~= nil
+		and string.find(ringSummary, "9 lots", 1, true) ~= nil,
+	"formatRingSummary formats valid ring: " .. ringSummary
+)
+assert(
+	string.find(Rules.formatRingSummary(bigRing, "Street", 50), "80/64", 1, true) ~= nil,
+	"formatRingSummary returns reason on invalid ring"
+)
 
 print(
 	"StreetGridRules: block waypoints, perimeter cells, interior lots, ring generator, fallback, and cap checks passed"

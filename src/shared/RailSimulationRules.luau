@@ -318,7 +318,14 @@ function RailSimulationRules.nextDepartureTime(
 	lastDeparture: number?
 ): number
 	local minReady = simTime + math.max(0, dwellSeconds)
-	if lastDeparture == nil or headwaySeconds <= 0 then
+	if
+		lastDeparture == nil
+		or typeof(lastDeparture) ~= "number"
+		or lastDeparture ~= lastDeparture
+		or typeof(headwaySeconds) ~= "number"
+		or headwaySeconds ~= headwaySeconds
+		or headwaySeconds <= 0
+	then
 		return minReady
 	end
 	local slot = lastDeparture + headwaySeconds
@@ -1151,6 +1158,151 @@ function RailSimulationRules.canUncoupleConsist(unitCount: number, speed: number
 		return false, "Stop completely to uncouple"
 	end
 	return true, "Ready to uncouple"
+end
+
+function RailSimulationRules.estimateLineHeadway(routeLength: number, cruiseSpeed: number, trainCount: number): number
+	if not isFiniteNum(routeLength) or not isFiniteNum(cruiseSpeed) or not isFiniteNum(trainCount) then
+		return 0
+	end
+	local count = math.max(1, math.floor(trainCount))
+	local speed = math.max(4, cruiseSpeed)
+	local loopTime = (math.max(0, routeLength) * 2) / speed + RailSimulationRules.DEFAULT_DWELL * 2
+	return math.round((loopTime / count) * 10) / 10
+end
+
+function RailSimulationRules.fareElasticityMultiplier(ticketPrice: number): number
+	if not isFiniteNum(ticketPrice) then
+		return 1
+	end
+	local p = math.clamp(ticketPrice, RailSimulationRules.MIN_TICKET_PRICE, RailSimulationRules.MAX_TICKET_PRICE)
+	if p == 0 then
+		return 1.35
+	elseif p <= 4 then
+		return 1.1
+	elseif p <= 8 then
+		return 1.0
+	elseif p <= 12 then
+		return 0.85
+	end
+	return math.max(0.45, 0.85 - (p - 12) * 0.045)
+end
+
+function RailSimulationRules.recommendedCarsForWaiting(waitingCount: number): number
+	if not isFiniteNum(waitingCount) then
+		return 2
+	end
+	local w = math.max(0, math.floor(waitingCount))
+	if w >= 60 then
+		return 4
+	elseif w >= 30 then
+		return 3
+	end
+	return 2
+end
+
+function RailSimulationRules.signalAspectSpeedCap(aspect: SignalAspect, lineMaxSpeed: number): number
+	local base = if isFiniteNum(lineMaxSpeed) then math.max(0, lineMaxSpeed) else RailSimulationRules.CRUISE_SPEED
+	if aspect == "STOP" then
+		return 0
+	elseif aspect == "CAUTION" then
+		return math.min(base, RailSimulationRules.YELLOW_SPEED_LIMIT)
+	elseif aspect == "REDUCED" then
+		return base * 0.65
+	end
+	return base
+end
+
+function RailSimulationRules.minimumSafeHeadwaySeconds(cruiseSpeed: number, brakeRate: number?): number
+	if not isFiniteNum(cruiseSpeed) or cruiseSpeed <= 0 then
+		return 10
+	end
+	local stopDist = RailSimulationRules.stoppingDistance(cruiseSpeed, brakeRate)
+	return math.max(8, math.round(((stopDist + RailSimulationRules.SAFE_HEADWAY_GAP) / cruiseSpeed) * 10) / 10)
+end
+
+function RailSimulationRules.dwellTimeForBoarding(waitingCount: number, carCount: number, isExpress: boolean?): number
+	local w = if isFiniteNum(waitingCount) then math.max(0, math.floor(waitingCount)) else 0
+	local cars = if isFiniteNum(carCount) then math.max(1, math.floor(carCount)) else 2
+	local base = if isExpress then 4.5 else RailSimulationRules.DEFAULT_DWELL
+	return math.clamp(math.round((base + (w / (cars * 8))) * 10) / 10, RailSimulationRules.MIN_DWELL, 18)
+end
+
+function RailSimulationRules.platformOccupancyLevel(waitingCount: number, carCount: number): string
+	local w = if isFiniteNum(waitingCount) then math.max(0, math.floor(waitingCount)) else 0
+	local cap = math.max(1, (if isFiniteNum(carCount) then math.floor(carCount) else 2) * 20)
+	local ratio = w / cap
+	if ratio >= 1.0 then
+		return "Crowded"
+	elseif ratio >= 0.6 then
+		return "Busy"
+	elseif ratio >= 0.25 then
+		return "Moderate"
+	end
+	return "Quiet"
+end
+
+function RailSimulationRules.couplerAlignmentValid(
+	gapStuds: number,
+	speedA: number,
+	speedB: number,
+	headingDiffDeg: number
+): boolean
+	if
+		not isFiniteNum(gapStuds)
+		or not isFiniteNum(speedA)
+		or not isFiniteNum(speedB)
+		or not isFiniteNum(headingDiffDeg)
+	then
+		return false
+	end
+	return gapStuds >= 0
+		and gapStuds <= RailSimulationRules.COUPLE_MAX_GAP_STUDS
+		and math.abs(speedA) <= RailSimulationRules.COUPLE_MAX_SPEED
+		and math.abs(speedB) <= RailSimulationRules.COUPLE_MAX_SPEED
+		and math.abs(headingDiffDeg) <= 18
+end
+
+function RailSimulationRules.expressTimeSavingsSeconds(
+	_routeLength: number,
+	skippedStops: number,
+	dwellSec: number?
+): number
+	local skips = if isFiniteNum(skippedStops) then math.max(0, math.floor(skippedStops)) else 0
+	local dwell = if isFiniteNum(dwellSec) then math.max(0, dwellSec :: number) else RailSimulationRules.DEFAULT_DWELL
+	return math.round(skips * (dwell + 3.5))
+end
+
+function RailSimulationRules.freightRevenueForCars(carCount: number, distanceStuds: number): number
+	local cars = if isFiniteNum(carCount) then math.max(1, math.floor(carCount)) else 2
+	local dist = if isFiniteNum(distanceStuds) then math.max(0, distanceStuds) else 0
+	return math.min(900, math.round(cars * 85 + dist * 0.25))
+end
+
+function RailSimulationRules.deadlockPriorityScore(
+	waitedSeconds: number,
+	isExpress: boolean,
+	hasDriver: boolean
+): number
+	local w = if isFiniteNum(waitedSeconds) then math.max(0, waitedSeconds) else 0
+	return w + (if isExpress then 15 else 0) + (if hasDriver then 40 else 0)
+end
+
+function RailSimulationRules.turnaroundTimeForConsist(carCount: number): number
+	local cars = if isFiniteNum(carCount) then math.max(1, math.floor(carCount)) else 2
+	return RailSimulationRules.TURNAROUND_PAUSE + (cars - 1) * 0.35
+end
+
+function RailSimulationRules.energyCostPerTick(carCount: number, trainType: string, active: boolean): number
+	if not active then
+		return 0
+	end
+	local cars = if isFiniteNum(carCount) then math.max(1, math.floor(carCount)) else 2
+	local rate = if trainType == "Express"
+		then 3.2
+		elseif trainType == "Freight" then 2.8
+		elseif trainType == "Subway" then 1.9
+		else 2.1
+	return math.round(cars * rate * 10) / 10
 end
 
 return RailSimulationRules

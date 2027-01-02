@@ -136,6 +136,26 @@ local hWater = rules.nextHint({
 })
 assert(string.find(hWater, "Water Tower", 1, true) ~= nil and string.find(hWater, "Power Plant", 1, true) == nil)
 assert(string.find(rules.placementMessage("Terrain slope too steep"), "Flatten", 1, true) ~= nil)
+assert(
+	string.find(rules.placementMessage("Curves must stay level with adjacent track"), "level with the track", 1, true)
+		~= nil
+)
 assert(string.find(rules.placementMessage("Cannot ramp on curved track"), "straight track", 1, true) ~= nil)
 assert(string.find(rules.placementMessage("Cannot cross intersection"), "straight road", 1, true) ~= nil)
-print("PASS onboarding nextHint covers starter, power/water utility, civic, dev-point, and transit states")
+assert(string.find(rules.placementMessage("Block exceeds max fill area"), "1-click fill", 1, true) ~= nil)
+assert(string.find(rules.placementMessage("Area is not enclosed by roads"), "Surround this area", 1, true) ~= nil)
+local hSewage = rules.nextHint({
+	roads = 4,
+	zones = 2,
+	homes = 1,
+	population = 10,
+	powerMissing = 0,
+	waterMissing = 0,
+	sewageMissing = 2,
+	civicCount = 0,
+	devPointsAvailable = 0,
+	transitRoutes = 0,
+	activeTrains = 0,
+})
+assert(string.find(hSewage, "Sewage Outlet", 1, true) ~= nil, "nextHint surfaces sewageMissing when set")
+print("PASS onboarding nextHint covers starter, power/water/sewage utility, civic, dev-point, and transit states")

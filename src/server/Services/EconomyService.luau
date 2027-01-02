@@ -545,4 +545,27 @@ function EconomyService.broadcastMoney()
 	broadcastEconomy()
 end
 
+function EconomyService.getFinancialHealthSummary(): {
+	rating: string,
+	netIncome: number,
+	railShare01: number,
+	sandboxMode: boolean,
+}
+	local net = lastBudget.netIncome
+	local income = math.max(1, lastBudget.totalIncome)
+	local railRev = (lastBudget.railTicketRevenue or 0) + (lastBudget.driverBonusRevenue or 0)
+	local rating = if sandboxMode
+		then "Sandbox"
+		elseif net >= 400 then "Thriving"
+		elseif net >= 0 then "Balanced"
+		elseif money >= 2500 then "Deficit"
+		else "Critical"
+	return {
+		rating = rating,
+		netIncome = net,
+		railShare01 = math.clamp(railRev / income, 0, 1),
+		sandboxMode = sandboxMode,
+	}
+end
+
 return EconomyService

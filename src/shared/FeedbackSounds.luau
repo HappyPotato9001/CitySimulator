@@ -13,4 +13,9 @@ return {
 	cashTick = "",
 	contractComplete = "",
 	stationScore = "",
+	trainHorn = "",
+	doorChime = "",
+	policyToggle = "",
+	cameraSnap = "",
+	trackSnap = "",
 }

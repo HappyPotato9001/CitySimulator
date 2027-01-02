@@ -723,6 +723,9 @@ function PublicServiceService.setBudget(key: string, value: number): (boolean, s
 		return false, "Invalid budget value", nil
 	end
 	budgets[key :: Types.ServiceBudgetKey] = math.clamp(value, ServiceConfig.BUDGET_MIN, ServiceConfig.BUDGET_MAX)
+	if lastStats then
+		lastStats.budgets = PublicServiceService.getBudgets()
+	end
 	markCoverageDirty()
 	return true, "Budget updated", PublicServiceService.getBudgets()
 end

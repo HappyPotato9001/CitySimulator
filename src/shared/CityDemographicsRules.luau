@@ -67,7 +67,7 @@ function CityDemographicsRules.computeEducationStrata(educationLevel: number?, p
 	local e = edu / 100
 	local highlyShare = math.clamp((e - 0.35) * 0.52, 0, 0.34)
 	local wellShare = math.clamp((e - 0.12) * 0.58, 0, 0.38)
-	local educatedShare = math.clamp(0.18 + e * 0.45 - highlyShare * 0.35, 0.10, 0.55)
+	local educatedShare = math.clamp(0.05 + e * 0.55 - highlyShare * 0.35, 0.02, 0.55)
 	local usedShare = highlyShare + wellShare + educatedShare
 	if usedShare > 1 then
 		highlyShare /= usedShare
@@ -124,6 +124,14 @@ function CityDemographicsRules.computeWealthStrata(
 		elseif score >= 0.45 then "Comfortable"
 		elseif score >= 0.28 then "Modest"
 		else "Struggling"
+
+	if
+		pop > 0
+		and emp < 0.25
+		and (livingStandard == "Affluent" or livingStandard == "Prosperous" or livingStandard == "Comfortable")
+	then
+		livingStandard = "Modest"
+	end
 
 	if pop == 0 then
 		return {

@@ -194,8 +194,11 @@ local function computeDynamicRailModifiers(): ContractRules.DynamicModifiers
 		return {
 			rushHourActive = false,
 			rushHourLabel = nil,
+			festivalActive = false,
+			festivalLabel = nil,
 			boardingMult = 1.0,
 			fareMult = 1.0,
+			tourismMult = 1.0,
 			brakeGripMult = 1.0,
 			weatherBonusMult = 1.0,
 			hazardousWeather = false,
@@ -218,7 +221,10 @@ local function computeDynamicRailModifiers(): ContractRules.DynamicModifiers
 			activeEventId = DisasterService.getActive()
 		end
 	end)
-	return ContractRules.computeDynamicModifiers(hour, weatherId, activeEventId)
+	local mods = ContractRules.computeDynamicModifiers(hour, weatherId, activeEventId)
+	local weatherGrip = RailDriverRules.adhesionFactorForWeather(activeEventId or weatherId)
+	mods.brakeGripMult = math.min(mods.brakeGripMult, weatherGrip)
+	return mods
 end
 
 local function updatePlayerCityRole(player: Player, isDriving: boolean)
@@ -1166,6 +1172,47 @@ function RailSimulationService.getProgressionStats(): {
 		totalDriverStops = totalDriverStopsLifetime,
 		maxWaitingCommuters = maxWaiting,
 		hasFreight = hasFreight,
+	}
+end
+
+function RailSimulationService.getLinePerformanceSummary(): { { lineId: string, ridership: number, revenue: number } }
+	local out = {}
+	for lineId, rec in lineStats do
+		table.insert(out, {
+			lineId = lineId,
+			ridership = rec.ridership,
+			revenue = rec.revenue,
+		})
+	end
+	table.sort(out, function(a, b)
+		if a.revenue ~= b.revenue then
+			return a.revenue > b.revenue
+		end
+		return a.lineId < b.lineId
+	end)
+	return out
+end
+
+function RailSimulationService.getNetworkTelemetry(): {
+	activeTrains: number,
+	totalRidership: number,
+	totalDriverStops: number,
+	maxWaitingCommuters: number,
+	lineCount: number,
+	hasFreight: boolean,
+}
+	local stats = RailSimulationService.getProgressionStats()
+	local lineCount = 0
+	for _ in lineStats do
+		lineCount += 1
+	end
+	return {
+		activeTrains = RailSimulationService.getActiveCount(),
+		totalRidership = stats.totalRidership,
+		totalDriverStops = stats.totalDriverStops,
+		maxWaitingCommuters = stats.maxWaitingCommuters,
+		lineCount = lineCount,
+		hasFreight = stats.hasFreight,
 	}
 end
 

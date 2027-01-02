@@ -207,7 +207,7 @@ assert(legacyOk and legacyOk.schemaVersion == 4 and legacyOk.economyPolicy.cityP
 
 -- 6. Expanded tech tree (16 nodes / 4 tiers), 13 policies, and seasonal events
 local SeasonalEventRules = require("../src/shared/SeasonalEventRules")
-assert(#CityDevelopmentRules.NODES == 16 and #CityDevelopmentRules.POLICIES == 13, "expanded catalog sizes")
+assert(#CityDevelopmentRules.NODES == 16 and #CityDevelopmentRules.POLICIES == 23, "expanded catalog sizes")
 assert(CityDevelopmentRules.getPolicy("heavy_traffic_ban").upkeepFlat == 20)
 local branchCosts: { [string]: number } = {}
 for _, node in CityDevelopmentRules.NODES do

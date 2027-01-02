@@ -618,6 +618,11 @@ check(
 	math.abs(expPassSmall - 68.4) < 1e-4 and expPassHub == 114 and locPassSmall == 56
 )
 
+check(
+	"nextDepartureTime handles NaN lastDeparture and NaN headway safely",
+	Rules.nextDepartureTime(10, 6, 30, 0 / 0) == 16 and Rules.nextDepartureTime(10, 6, 0 / 0, 5) == 16
+)
+
 -- Dynamic curve banking (superelevation)
 check(
 	"curve banking is zero when stopped or straight",

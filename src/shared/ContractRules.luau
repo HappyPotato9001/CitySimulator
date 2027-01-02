@@ -47,8 +47,11 @@ export type ActiveContract = {
 export type DynamicModifiers = {
 	rushHourActive: boolean,
 	rushHourLabel: string?,
+	festivalActive: boolean,
+	festivalLabel: string?,
 	boardingMult: number,
 	fareMult: number,
+	tourismMult: number,
 	brakeGripMult: number,
 	weatherBonusMult: number,
 	hazardousWeather: boolean,
@@ -145,6 +148,95 @@ ContractRules.CATALOG = {
 		rewardMoney = 4_000,
 		rewardCityXp = 130,
 		rewardDriverXp = 60,
+	},
+	-- Expanded City, Rail, and Event contracts
+	{
+		id = "city_bus_network",
+		category = "City",
+		title = "Station Feeder Loop",
+		description = "Connect 4 districts or stations with an active rail line.",
+		metric = "districtsConnectedByRail",
+		target = 4,
+		rewardMoney = 8_500,
+		rewardCityXp = 220,
+		rewardDriverXp = 0,
+	},
+	{
+		id = "city_happy_boom",
+		category = "City",
+		title = "Civic Expansion",
+		description = "Welcome 80 new residents to your growing city.",
+		metric = "populationDelta",
+		target = 80,
+		rewardMoney = 9_000,
+		rewardCityXp = 240,
+		rewardDriverXp = 0,
+	},
+	{
+		id = "city_balanced_growth",
+		category = "City",
+		title = "Regional Rail Hub",
+		description = "Operate 5 rail stations across the city.",
+		metric = "stationsBuilt",
+		target = 5,
+		rewardMoney = 11_000,
+		rewardCityXp = 260,
+		rewardDriverXp = 0,
+	},
+	{
+		id = "rail_express_run",
+		category = "Rail",
+		title = "Timetable Mastery",
+		description = "Complete 10 on-time station stops.",
+		metric = "onTimeStops",
+		target = 10,
+		rewardMoney = 7_000,
+		rewardCityXp = 180,
+		rewardDriverXp = 220,
+	},
+	{
+		id = "rail_commuter_200",
+		category = "Rail",
+		title = "Mass Transit Wave",
+		description = "Carry 200 passengers across your rail network.",
+		metric = "passengersCarried",
+		target = 200,
+		rewardMoney = 8_500,
+		rewardCityXp = 200,
+		rewardDriverXp = 200,
+	},
+	{
+		id = "rail_precision_5",
+		category = "Rail",
+		title = "Golden Berth Streak",
+		description = "Hit a streak of 5 Perfect berth stops.",
+		metric = "perfectStopStreak",
+		target = 5,
+		rewardMoney = 9_500,
+		rewardCityXp = 210,
+		rewardDriverXp = 320,
+	},
+	{
+		id = "event_rush_hour_hero",
+		category = "Event",
+		title = "All-Weather Operator",
+		description = "Complete 4 smooth stops during Rain, Storm, or Snow.",
+		metric = "rainRushHourStops",
+		target = 4,
+		rewardMoney = 10_000,
+		rewardCityXp = 240,
+		rewardDriverXp = 300,
+	},
+	{
+		id = "event_festival_crowd",
+		category = "Event",
+		title = "Sustained Optimism",
+		description = "Keep city happiness at 60+ for 6 simulation updates.",
+		metric = "happyTickCount",
+		target = 6,
+		rewardMoney = 7_500,
+		rewardCityXp = 190,
+		rewardDriverXp = 100,
 	},
 } :: { ContractDef }
 
@@ -258,24 +350,43 @@ function ContractRules.computeDynamicModifiers(
 
 	local boardingMult = 1.0
 	local fareMult = 1.0
+	local tourismMult = 1.0
 	if rushHourActive then
 		boardingMult *= 1.6
 		fareMult *= 1.25
 	end
-	if ev == "SpringFestival" or ev == "AutumnHarvestFair" or ev == "TourismBoom" or ev == "VisitorSeason" then
+	local festivalActive = ev == "SpringFestival"
+		or ev == "AutumnHarvestFair"
+		or ev == "TourismBoom"
+		or ev == "VisitorSeason"
+		or ev == "SummerFireworks"
+		or ev == "GoldenWeekSurge"
+		or ev == "CherryBlossomRush"
+		or ev == "WinterIllumination"
+		or ev == "RailHeritageDay"
+	local festivalLabel: string? = if festivalActive and ev ~= "" then ev else nil
+	if festivalActive then
 		boardingMult *= 1.8
 		fareMult *= 1.15
+		tourismMult *= 1.35
 	end
 
-	local hazardous = weather == "Rain" or weather == "Storm" or weather == "Snow" or ev == "HeavySnowstorm"
+	local hazardous = weather == "Rain"
+		or weather == "Storm"
+		or weather == "Snow"
+		or ev == "HeavySnowstorm"
+		or ev == "TyphoonAdvisory"
 	local brakeGripMult = if hazardous then 0.85 else 1.0
 	local weatherBonusMult = if hazardous then 1.35 else 1.0
 
 	return {
 		rushHourActive = rushHourActive,
 		rushHourLabel = rushHourLabel,
+		festivalActive = festivalActive,
+		festivalLabel = festivalLabel,
 		boardingMult = boardingMult,
 		fareMult = fareMult,
+		tourismMult = tourismMult,
 		brakeGripMult = brakeGripMult,
 		weatherBonusMult = weatherBonusMult,
 		hazardousWeather = hazardous,

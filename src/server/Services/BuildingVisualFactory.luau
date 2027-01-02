@@ -392,6 +392,24 @@ local function decorateLotFrame(
 		Enum.Material.Concrete,
 		{ castShadow = false }
 	)
+	part(
+		model,
+		"PlinthSkirt",
+		Vector3.new(footprint * 1.055, 0.22, footprint * 1.055),
+		CFrame.new(center.X, baseY + 0.11, center.Z),
+		darkenLocal(darkTrim, 0.14),
+		Enum.Material.Slate,
+		{ castShadow = false }
+	)
+	part(
+		model,
+		"RoofCoping",
+		Vector3.new(footprint * 1.04, 0.26, footprint * 1.04),
+		CFrame.new(center.X, baseY + bodyH - 0.08, center.Z),
+		trimCol,
+		Enum.Material.Concrete,
+		{ castShadow = false }
+	)
 	local pilasterW = math.clamp(footprint * 0.05, 0.35, 0.58)
 	local cornerOff = footprint * 0.5 - pilasterW * 0.35
 	for _, sx in { -1, 1 } do
@@ -468,6 +486,51 @@ local function decorateResidential(
 			Enum.Material.Neon,
 			{ castShadow = false }
 		)
+		local lanternL = part(
+			model,
+			"PorchLantern",
+			Vector3.new(0.26, 0.34, 0.26),
+			CFrame.lookAlong(
+				center
+					+ faceDir * (footprint * 0.5 + 0.24)
+					- faceRight * (doorW * 0.5 + 0.32)
+					+ Vector3.new(0, groundFloorCenter + doorH * 0.78, 0),
+				faceDir
+			),
+			Color3.fromRGB(255, 224, 152),
+			Enum.Material.SmoothPlastic,
+			{ castShadow = false }
+		)
+		lanternL:AddTag("CityStreetLight")
+		part(
+			model,
+			"GableTrim",
+			Vector3.new(footprint * 1.08, 0.22, 0.24),
+			CFrame.lookAlong(
+				center + faceDir * (footprint * 0.54) + Vector3.new(0, roofY - center.Y + 0.08, 0),
+				faceDir
+			),
+			Color3.fromRGB(238, 234, 224),
+			Enum.Material.Wood,
+			{ castShadow = false }
+		)
+		for _, wbSide in { -1, 1 } do
+			part(
+				model,
+				"WindowBox",
+				Vector3.new(1.5, 0.34, 0.42),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (footprint * 0.5 + 0.21)
+						+ faceRight * (wbSide * (doorW * 0.5 + 1.4))
+						+ Vector3.new(0, groundFloorCenter + 2.4, 0),
+					faceDir
+				),
+				Color3.fromRGB(98, 72, 52),
+				Enum.Material.Wood,
+				{ castShadow = false }
+			)
+		end
 		local hedgeOut = math.min(0.55, apronDepth - 0.18)
 		local hedgeW = math.clamp((footprint - doorW - 1.4) * 0.38, 0.8, 2.2)
 		local hedgeOff = doorW * 0.5 + hedgeW * 0.5 + 0.45
@@ -545,6 +608,35 @@ local function decorateResidential(
 				Enum.Material.Metal,
 				{ castShadow = false }
 			)
+			part(
+				model,
+				"BalconyGlass",
+				Vector3.new(balW - 0.16, PlayerScaleRules.RAILING_HEIGHT * 0.78, 0.06),
+				CFrame.lookAlong(
+					bPos + faceDir * 0.36 + Vector3.new(0, PlayerScaleRules.RAILING_HEIGHT * 0.44 + 0.09, 0),
+					faceDir
+				),
+				Color3.fromRGB(186, 220, 236),
+				Enum.Material.Glass,
+				{ transparency = 0.45, castShadow = false }
+			)
+		end
+		for _, finSide in { -1, 1 } do
+			part(
+				model,
+				"FacadeFin",
+				Vector3.new(0.26, math.max(8, height - groundHeight), 0.42),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (footprint * 0.5 + 0.21)
+						+ faceRight * (finSide * (footprint * 0.36))
+						+ Vector3.new(0, baseY + groundHeight + (height - groundHeight) * 0.5 - center.Y, 0),
+					faceDir
+				),
+				color:Lerp(Color3.fromRGB(234, 232, 224), 0.28),
+				Enum.Material.Concrete,
+				{ castShadow = false }
+			)
 		end
 		part(
 			model,
@@ -566,6 +658,15 @@ local function decorateResidential(
 				CFrame.new(center.X - footprint * 0.14, roofPeakY + 0.9, center.Z - footprint * 0.14),
 				darkenLocal(roofColor, 0.14),
 				Enum.Material.Concrete,
+				{ castShadow = false }
+			)
+			part(
+				model,
+				"RoofTerrace",
+				Vector3.new(footprint * 0.38, 0.2, footprint * 0.34),
+				CFrame.new(center.X + footprint * 0.16, roofPeakY + 0.14, center.Z + footprint * 0.16),
+				Color3.fromRGB(78, 140, 74),
+				Enum.Material.Grass,
 				{ castShadow = false }
 			)
 		end
@@ -656,6 +757,48 @@ local function decorateCommercial(
 			Enum.Material.Metal,
 			{ castShadow = false }
 		)
+		part(
+			model,
+			"StorefrontTransom",
+			Vector3.new(math.min(footprint * 0.92, footprint - 0.5), 0.18, 0.22),
+			CFrame.lookAlong(
+				center + faceDir * (footprint * 0.5 + 0.11) + Vector3.new(0, groundFloorCenter + doorH + 0.18, 0),
+				faceDir
+			),
+			Color3.fromRGB(168, 178, 190),
+			Enum.Material.Metal,
+			{ castShadow = false }
+		)
+		local fasciaGlow = part(
+			model,
+			"FasciaGlow",
+			Vector3.new(math.min(footprint * 0.56, 6.0), 0.12, 0.12),
+			CFrame.lookAlong(
+				center + faceDir * (footprint * 0.5 + 0.14) + Vector3.new(0, groundFloorCenter + doorH + 1.48, 0),
+				faceDir
+			),
+			Color3.fromRGB(250, 220, 148),
+			Enum.Material.Neon,
+			{ transparency = 0.2, castShadow = false }
+		)
+		fasciaGlow:AddTag("CityNightSign")
+		for _, brSide in { -1, 1 } do
+			part(
+				model,
+				"AwningBracket",
+				Vector3.new(0.14, 0.14, math.min(0.8, apronDepth)),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (footprint * 0.5 + math.min(0.38, apronDepth * 0.45))
+						+ faceRight * (brSide * math.min(footprint * 0.34, 4.0))
+						+ Vector3.new(0, groundFloorCenter + doorH + 0.3, 0),
+					faceDir
+				),
+				Color3.fromRGB(54, 60, 68),
+				Enum.Material.Metal,
+				{ castShadow = false }
+			)
+		end
 	else
 		-- High-rise office: sleek vertical curtain-wall mullions, mechanical louver band & skyscraper crown
 		local mullionH = bodyH * 0.92
@@ -700,6 +843,42 @@ local function decorateCommercial(
 		)
 		part(
 			model,
+			"CrownCollar",
+			Vector3.new(topW * 1.08, 0.32, topW * 1.08),
+			CFrame.new(center.X, roofPeakY + 1.68, center.Z),
+			Color3.fromRGB(196, 208, 222),
+			Enum.Material.Metal,
+			{ castShadow = false }
+		)
+		local crownGlow = part(
+			model,
+			"CrownGlow",
+			Vector3.new(topW * 1.04, 0.22, topW * 1.04),
+			CFrame.new(center.X, roofPeakY + 1.48, center.Z),
+			Color3.fromRGB(168, 228, 255),
+			Enum.Material.Neon,
+			{ transparency = 0.15, castShadow = false }
+		)
+		crownGlow:AddTag("CityNightSign")
+		for _, pSide in { -1, 1 } do
+			part(
+				model,
+				"LobbyPillar",
+				Vector3.new(0.72, math.min(bodyH, doorH + 2.8), 0.72),
+				CFrame.lookAlong(
+					center
+						+ faceDir * (footprint * 0.5 + 0.36)
+						+ faceRight * (pSide * (doorW * 0.5 + 1.15))
+						+ Vector3.new(0, groundFloorCenter + math.min(bodyH, doorH + 2.8) * 0.5, 0),
+					faceDir
+				),
+				Color3.fromRGB(204, 212, 222),
+				Enum.Material.Concrete,
+				{ castShadow = false }
+			)
+		end
+		part(
+			model,
 			"AviationBeacon",
 			Vector3.new(0.45, 0.45, 0.45),
 			CFrame.new(center.X, roofPeakY + 2.0, center.Z),
@@ -739,6 +918,30 @@ local function decorateIndustrial(
 			faceDir
 		),
 		Color3.fromRGB(68, 76, 86),
+		Enum.Material.Metal,
+		{ castShadow = false }
+	)
+	part(
+		model,
+		"DockStripe",
+		Vector3.new(bayW + 0.4, 0.24, 0.16),
+		CFrame.lookAlong(
+			center
+				+ faceDir * (footprint * 0.5 + 0.14)
+				+ faceRight * bayOff
+				+ Vector3.new(0, groundFloorCenter + 6.42, 0),
+			faceDir
+		),
+		Color3.fromRGB(238, 192, 46),
+		Enum.Material.SmoothPlastic,
+		{ castShadow = false }
+	)
+	part(
+		model,
+		"RoofExhaust",
+		Vector3.new(math.clamp(footprint * 0.22, 2.0, 3.6), 1.1, math.clamp(footprint * 0.18, 1.8, 3.0)),
+		CFrame.new(center.X + footprint * 0.18, yBase + foundationH + bodyH + 0.65, center.Z - footprint * 0.14),
+		Color3.fromRGB(92, 100, 108),
 		Enum.Material.Metal,
 		{ castShadow = false }
 	)
@@ -786,6 +989,16 @@ local function decorateIndustrial(
 			Enum.Material.Metal
 		)
 		silo.Shape = Enum.PartType.Cylinder
+		local siloCap = part(
+			model,
+			"SiloCap",
+			Vector3.new(0.28, siloD * 1.08, siloD * 1.08),
+			CFrame.new(siloPos.X, yBase + foundationH + siloH + 0.12, siloPos.Z) * CFrame.Angles(0, 0, math.pi * 0.5),
+			Color3.fromRGB(118, 126, 136),
+			Enum.Material.Metal,
+			{ castShadow = false }
+		)
+		siloCap.Shape = Enum.PartType.Cylinder
 		local stack = model:FindFirstChild("Smokestack")
 		if stack and stack:IsA("BasePart") then
 			pcall(function()
@@ -1580,7 +1793,7 @@ local function attachUpgradeScaffold(model: Model, data: Types.BuildingData)
 	local halfX = body.Size.X * 0.48
 	local halfZ = body.Size.Z * 0.48
 	local topY = body.Position.Y + body.Size.Y * 0.5
-	local bandY = body.Position.Y + body.Size.Y * (0.35 + 0.4 * math.clamp(progress, 0, 1))
+	local bandY = math.min(body.Position.Y + body.Size.Y * (0.35 + 0.4 * math.clamp(progress, 0, 1)), topY - 0.4)
 	local poleH = math.clamp(body.Size.Y * 0.55, 3.2, 14)
 
 	local scaffoldOpts = { collide = false, castShadow = false, transparency = 0.1 }
@@ -1607,7 +1820,7 @@ local function attachUpgradeScaffold(model: Model, data: Types.BuildingData)
 		folder,
 		"ScaffoldBand",
 		Vector3.new(body.Size.X * 0.92, 0.35, body.Size.Z * 0.92),
-		CFrame.new(body.Position.X, math.min(bandY, topY - 0.4), body.Position.Z),
+		CFrame.new(body.Position.X, bandY, body.Position.Z),
 		wood,
 		Enum.Material.Wood,
 		{ collide = false, castShadow = false, transparency = 0.35 }
